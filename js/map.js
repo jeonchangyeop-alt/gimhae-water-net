@@ -4785,9 +4785,9 @@ class WaterMapManager {
         // 지도 화면이 아직 숨겨져 있으면 offsetWidth 가 0 이므로 CSS 와 같은 값으로 대신 계산
         const mobile = () => window.innerWidth <= 768;
         const handleW = () => (handle ? (handle.offsetWidth || (mobile() ? 18 : 16)) : 0);
-        const panelW = () => panel.offsetWidth || (mobile() ? Math.min(250, Math.round(window.innerWidth * 0.8)) : 250);
+        const panelW = () => panel.offsetWidth || (mobile() ? Math.min(200, Math.round(window.innerWidth * 0.72)) : 250);
         const apply = (open, save) => {
-            panel.classList.toggle('drawer-closed', !open);
+            panel.classList.toggle('drawer-open', open);
             if (handle) {
                 handle.classList.toggle('open', open);
                 handle.setAttribute('aria-expanded', open ? 'true' : 'false');
@@ -4806,7 +4806,7 @@ class WaterMapManager {
             open = v === null ? window.innerWidth > 768 : v === 'true';
         } catch (e) { open = window.innerWidth > 768; }
         apply(open, false);
-        this.isLayerDrawerOpen = () => !panel.classList.contains('drawer-closed');
+        this.isLayerDrawerOpen = () => panel.classList.contains('drawer-open');
         this.setLayerDrawerOpen = (v) => apply(!!v, true);
 
         if (handle) {
@@ -4816,7 +4816,7 @@ class WaterMapManager {
             }
             handle.addEventListener('click', (e) => {
                 e.stopPropagation();
-                apply(panel.classList.contains('drawer-closed'), true);
+                apply(!panel.classList.contains('drawer-open'), true);
             });
         }
         // 패널 머리의 ✕ 버튼 = 접기
@@ -4829,7 +4829,7 @@ class WaterMapManager {
             });
         }
         // 화면 크기가 바뀌면 서랍 폭(휴대폰 80vw 등) 다시 계산
-        window.addEventListener('resize', () => apply(!panel.classList.contains('drawer-closed'), false));
+        window.addEventListener('resize', () => apply(panel.classList.contains('drawer-open'), false));
     }
 
     initDraggableControls() {

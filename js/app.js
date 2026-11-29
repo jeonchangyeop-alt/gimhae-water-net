@@ -25,6 +25,25 @@ window.onCloudDataRefreshed = function() {
     }
 };
 
+// 지도 초기화에 실패하면 빈 화면 대신 원인과 새로고침 버튼을 지도 위에 표시
+function showMapLoadError(detail) {
+    try {
+        const host = document.querySelector('#mapViewContainer .main-content') || document.getElementById('map');
+        if (!host || document.getElementById('mapLoadError')) return;
+        const box = document.createElement('div');
+        box.id = 'mapLoadError';
+        box.className = 'map-load-error';
+        box.innerHTML = '<div class="mle-card"><i class="fa-solid fa-triangle-exclamation"></i>' +
+            '<b>지도를 불러오지 못했습니다</b>' +
+            '<span>인터넷 연결을 확인한 뒤 새로고침해 주세요.</span>' +
+            '<small></small>' +
+            '<button type="button">새로고침</button></div>';
+        box.querySelector('small').textContent = detail || '';
+        box.querySelector('button').onclick = () => location.reload();
+        host.appendChild(box);
+    } catch (e) {}
+}
+
 document.addEventListener('DOMContentLoaded', async () => {
     try {
         // 1. IndexedDB 초기화 (대기 지연 방지 타임아웃 적용)
@@ -46,9 +65,11 @@ document.addEventListener('DOMContentLoaded', async () => {
             window.mapManager = mapManager;
         } else {
             console.error('[App] WaterMapManager 클래스를 찾을 수 없습니다.');
+            showMapLoadError('지도 프로그램(Leaflet)을 불러오지 못했습니다.');
         }
     } catch (e) {
         console.error('[App] 지도 초기화 오류:', e);
+        showMapLoadError((e && e.message) || String(e));
     }
 
     try {

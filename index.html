@@ -6,7 +6,7 @@
     <title>김해시 상수도 관망관리 시스템</title>
     
     <!-- Leaflet GIS CSS -->
-    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" onerror="this.onerror=null;this.href='https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css';"/>
     <!-- FontAwesome 아이콘 -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"/>
     <!-- Firebase App & Realtime Database SDK (v8 compat) -->
@@ -23,7 +23,7 @@
     <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0"></script>
     <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.0.1"></script>
     <!-- 커스텀 스타일 -->
-    <link rel="stylesheet" href="css/style.css?v=20261129I">
+    <link rel="stylesheet" href="css/style.css?v=20261129J">
 </head>
 <body>
 
@@ -3340,6 +3340,12 @@
 
 <!-- Leaflet GIS JS -->
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<!-- 휴대폰 통신망 등에서 unpkg 가 안 열리면 같은 파일을 jsdelivr 에서 불러옴 (지도 전체가 안 뜨는 현상 방지) -->
+<script>
+    if (!window.L) {
+        document.write('<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"><\/script>');
+    }
+</script>
 
 <!-- 모바일(터치 기기) 전용 지도 회전 플러그인: PC 에서는 불러오지 않아 기존 동작 그대로 유지 -->
 <script>
@@ -3368,7 +3374,7 @@
 <script src="js/offlineStore.js?v=20261112f"></script>
 <!-- 김해시 실제 관망 GIS 공간데이터셋 (WGS84 변환) -->
 <script src="data/gimhae_gis_dataset.js?v=20261128G"></script>
-<script src="js/map.js?v=20261129K"></script>
+<script src="js/map.js?v=20261129L"></script>
 <!-- 수용가 부과량 데이터 (file:// 환경 CORS 차단 방지 및 고속 로드) -->
 <script defer src="data/consumer_charge_data.js"></script>
 <!-- 1. 유량 및 유수율 관리(수정작업) 100% 검증 기준 데이터셋 -->
@@ -3380,7 +3386,7 @@
 <script src="js/standardsLm.js?v=20261113Q"></script>
 <script src="js/facilityEditor.js?v=20261129G"></script>
 <script src="js/fieldAdd.js?v=20261129K"></script>
-<script src="js/app.js?v=20261129G"></script>
+<script src="js/app.js?v=20261129H"></script>
 
 <script>
     // 카카오톡 인앱 브라우저 감지 시 안내 및 크롬 전환

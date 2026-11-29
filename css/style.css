@@ -12171,7 +12171,7 @@ body.theme-navy .fe-input {
 }
 
 /* ===================== 왼쪽 레이어 서랍 (손잡이를 누르면 펼침/접힘) ===================== */
-#gisLayerControlPanel.glc-drawer {
+#gisLayerControlPanel {
     top: 0 !important;
     left: 0 !important;
     bottom: 0;
@@ -12182,18 +12182,20 @@ body.theme-navy .fe-input {
     border-radius: 0 12px 12px 0;
     border-left: none;
     z-index: 620;
-    transform: translateX(0);
-    visibility: visible;
-    transition: transform 0.25s cubic-bezier(0.4, 0, 0.2, 1), visibility 0s linear 0s;
-}
-#gisLayerControlPanel.glc-drawer.drawer-closed {
+    /* 기본은 접힘: 스크립트를 불러오기 전에도 지도를 가리지 않음 */
     transform: translateX(-102%);
     visibility: hidden;
     box-shadow: none;
     transition: transform 0.25s cubic-bezier(0.4, 0, 0.2, 1), visibility 0s linear 0.25s;
 }
-#gisLayerControlPanel.glc-drawer .glc-header { cursor: default; touch-action: auto; }
-#gisLayerControlPanel.glc-drawer .glc-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+#gisLayerControlPanel.drawer-open {
+    transform: translateX(0);
+    visibility: visible;
+    box-shadow: 0 4px 20px rgba(15, 23, 42, 0.14), 0 1px 3px rgba(15, 23, 42, 0.08);
+    transition: transform 0.25s cubic-bezier(0.4, 0, 0.2, 1), visibility 0s linear 0s;
+}
+#gisLayerControlPanel .glc-header { cursor: default; touch-action: auto; }
+#gisLayerControlPanel .glc-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
 
 .glc-drawer-handle {
     position: absolute;
@@ -12237,12 +12239,60 @@ body.theme-navy .glc-drawer-handle {
 body.theme-navy .glc-drawer-handle .glc-dh-text { color: #E2E8F0; }
 
 @media (max-width: 768px) {
-    #gisLayerControlPanel.glc-drawer {
-        width: min(250px, 80vw) !important;
+    /* 휴대폰: 개수 칸을 숨기고 그만큼 창 폭을 줄임 */
+    #gisLayerControlPanel {
+        width: min(200px, 72vw) !important;
         max-height: none !important;
     }
+    #gisLayerControlPanel .glc-count-badge { display: none !important; }
+    #gisLayerControlPanel .glc-sub-badge { display: none !important; }
+    #gisLayerControlPanel .glc-header { padding: 6px 6px 6px 8px; gap: 4px; }
+    #gisLayerControlPanel .glc-title { font-size: 12px; white-space: nowrap; }
+    #gisLayerControlPanel #btnGlcExportGeoJson { font-size: 0; padding: 3px 6px; }
+    #gisLayerControlPanel #btnGlcToggleAll { white-space: nowrap; }
+    #gisLayerControlPanel #btnGlcExportGeoJson i { font-size: 11px; }
     .glc-drawer-handle {
         width: 18px;
         left: calc(var(--glc-edge, 18px) - 18px);
     }
+}
+
+/* 지도 초기화 실패 안내 (빈 화면 대신) */
+.map-load-error {
+    position: absolute;
+    inset: 0;
+    z-index: 900;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(248, 250, 252, 0.92);
+    padding: 16px;
+}
+.map-load-error .mle-card {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    max-width: 320px;
+    text-align: center;
+    background: #FFFFFF;
+    border: 1px solid #FCA5A5;
+    border-radius: 14px;
+    padding: 18px 16px;
+    box-shadow: 0 10px 30px rgba(15, 23, 42, 0.15);
+    color: #334155;
+    font-size: 13px;
+}
+.map-load-error .mle-card i { font-size: 26px; color: #DC2626; }
+.map-load-error .mle-card b { font-size: 15px; color: #0F172A; }
+.map-load-error .mle-card small { color: #94A3B8; font-size: 11px; word-break: break-all; }
+.map-load-error .mle-card button {
+    margin-top: 4px;
+    border: none;
+    background: #2563EB;
+    color: #FFFFFF;
+    font-weight: 700;
+    border-radius: 9px;
+    padding: 9px 22px;
+    font-size: 14px;
 }
