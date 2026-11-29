@@ -838,6 +838,136 @@ function gisPipeLabelText(lbl) {
 }
 
 /**
+ * 다각형(화면 픽셀 좌표 [[x,y],...])을 사각형으로 잘라 보이는 부분만 반환 (Sutherland–Hodgman)
+ */
+function gisClipPolygonToRect(pts, x0, y0, x1, y1) {
+    const clipEdge = (input, inside, intersect) => {
+        const out = [];
+        const n = input.length;
+        if (!n) return out;
+        let prev = input[n - 1];
+        let prevIn = inside(prev);
+        for (let i = 0; i < n; i++) {
+            const cur = input[i];
+            const curIn = inside(cur);
+            if (curIn) {
+                if (!prevIn) out.push(intersect(prev, cur));
+                out.push(cur);
+            } else if (prevIn) {
+                out.push(intersect(prev, cur));
+            }
+            prev = cur;
+            prevIn = curIn;
+        }
+        return out;
+    };
+    const atX = (a, b, x) => [x, a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0])];
+    const atY = (a, b, y) => [a[0] + (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]), y];
+    let p = pts;
+    p = clipEdge(p, q => q[0] >= x0, (a, b) => atX(a, b, x0));
+    p = clipEdge(p, q => q[0] <= x1, (a, b) => atX(a, b, x1));
+    p = clipEdge(p, q => q[1] >= y0, (a, b) => atY(a, b, y0));
+    p = clipEdge(p, q => q[1] <= y1, (a, b) => atY(a, b, y1));
+    return p;
+}
+
+/**
+ * 다각형 안에서 가장 넓게 트인 지점(가장자리에서 가장 먼 점) 계산 — 라벨 중앙 위치용
+ * (pole of inaccessibility, 격자 분할 + 우선순위 큐). 반환: [x, y, 가장자리까지 거리]
+ */
+function gisPolylabel(ring, precision = 2) {
+    const n = ring.length;
+    if (n < 3) return null;
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (let i = 0; i < n; i++) {
+        const x = ring[i][0], y = ring[i][1];
+        if (x < minX) minX = x; if (y < minY) minY = y;
+        if (x > maxX) maxX = x; if (y > maxY) maxY = y;
+    }
+    const w = maxX - minX, h = maxY - minY;
+    const cellSize = Math.min(w, h);
+    if (cellSize <= 0) return [minX, minY, 0];
+
+    // 점에서 다각형 가장자리까지의 거리 (안쪽 +, 바깥 -)
+    const dist = (x, y) => {
+        let inside = false, minSq = Infinity;
+        for (let i = 0, j = n - 1; i < n; j = i++) {
+            const a = ring[i], b = ring[j];
+            if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) inside = !inside;
+            let px = b[0], py = b[1], dx = a[0] - px, dy = a[1] - py;
+            if (dx !== 0 || dy !== 0) {
+                const t = ((x - px) * dx + (y - py) * dy) / (dx * dx + dy * dy);
+                if (t > 1) { px = a[0]; py = a[1]; } else if (t > 0) { px += dx * t; py += dy * t; }
+            }
+            dx = x - px; dy = y - py;
+            const sq = dx * dx + dy * dy;
+            if (sq < minSq) minSq = sq;
+        }
+        return (inside ? 1 : -1) * Math.sqrt(minSq);
+    };
+    const mkCell = (x, y, hh) => { const d = dist(x, y); return { x, y, h: hh, d, max: d + hh * Math.SQRT2 }; };
+
+    // 최대 힙 (max 기준)
+    const heap = [];
+    const push = (c) => {
+        heap.push(c);
+        let i = heap.length - 1;
+        while (i > 0) {
+            const p = (i - 1) >> 1;
+            if (heap[p].max >= heap[i].max) break;
+            [heap[p], heap[i]] = [heap[i], heap[p]];
+            i = p;
+        }
+    };
+    const pop = () => {
+        const top = heap[0];
+        const last = heap.pop();
+        if (heap.length) {
+            heap[0] = last;
+            let i = 0;
+            for (;;) {
+                const l = 2 * i + 1, r = l + 1;
+                let m = i;
+                if (l < heap.length && heap[l].max > heap[m].max) m = l;
+                if (r < heap.length && heap[r].max > heap[m].max) m = r;
+                if (m === i) break;
+                [heap[m], heap[i]] = [heap[i], heap[m]];
+                i = m;
+            }
+        }
+        return top;
+    };
+
+    const half = cellSize / 2;
+    for (let x = minX; x < maxX; x += cellSize) {
+        for (let y = minY; y < maxY; y += cellSize) push(mkCell(x + half, y + half, half));
+    }
+    // 무게중심 후보
+    let area = 0, cx = 0, cy = 0;
+    for (let i = 0, j = n - 1; i < n; j = i++) {
+        const a = ring[i], b = ring[j];
+        const f = a[0] * b[1] - b[0] * a[1];
+        cx += (a[0] + b[0]) * f; cy += (a[1] + b[1]) * f; area += f * 3;
+    }
+    let best = area !== 0 ? mkCell(cx / area, cy / area, 0) : mkCell(ring[0][0], ring[0][1], 0);
+    const bboxCell = mkCell(minX + w / 2, minY + h / 2, 0);
+    if (bboxCell.d > best.d) best = bboxCell;
+
+    let guard = 0;
+    while (heap.length && guard++ < 4000) {
+        const c = pop();
+        if (c.d > best.d) best = c;
+        if (c.max - best.d <= precision) continue;
+        const hh = c.h / 2;
+        push(mkCell(c.x - hh, c.y - hh, hh));
+        push(mkCell(c.x + hh, c.y - hh, hh));
+        push(mkCell(c.x - hh, c.y + hh, hh));
+        push(mkCell(c.x + hh, c.y + hh, hh));
+    }
+    return [best.x, best.y, best.d];
+}
+
+/**
  * QGIS 표준 밸브류 SA코드별 특화 심볼 렌더러 (사용자 제공 도식 100% 일치)
  */
 function drawValveSymbol(ctx, v, x, y, r) {
@@ -4071,6 +4201,7 @@ class WaterMapManager {
         if (!this.gisData || !this.gisData.blocks) return;
         const size = (this.labelSizes && this.labelSizes.blocks) || 10;
 
+        this._blockLabelEntries = [];
         this.gisData.blocks.forEach(b => {
             if (!b.centroid && b.coordinates && b.coordinates.length > 2) {
                 let latSum = 0, lngSum = 0;
@@ -4082,7 +4213,7 @@ class WaterMapManager {
                 b.centroid = [latSum / n, lngSum / n];
             }
             if (b.centroid) {
-const blkFld = (this.labelFields && this.labelFields.blocks) || 'name';
+                const blkFld = (this.labelFields && this.labelFields.blocks) || 'name';
                 const blkText = blkFld === 'id' ? (b.id || b.name) : (b.name || b.id);
                 const icon = L.divIcon({
                     className: 'gis-div-label-container',
@@ -4092,8 +4223,98 @@ const blkFld = (this.labelFields && this.labelFields.blocks) || 'name';
                 });
                 const m = L.marker(b.centroid, { icon: icon, interactive: false });
                 this.labelLayers.blocks.addLayer(m);
+                this._blockLabelEntries.push({ b, marker: m });
             }
         });
+
+        // 확대·이동·회전이 끝날 때마다 블록명을 '화면에 보이는 블록 영역의 중앙'으로 옮김 (이벤트는 1회만 등록)
+        if (!this._blockLabelEventsBound && this.map) {
+            this._blockLabelEventsBound = true;
+            const schedule = () => {
+                if (this._blockLabelRaf) cancelAnimationFrame(this._blockLabelRaf);
+                this._blockLabelRaf = requestAnimationFrame(() => {
+                    this._blockLabelRaf = null;
+                    this.updateBlockLabelPositions();
+                });
+            };
+            this.map.on('moveend', schedule);
+            this.map.on('resize', schedule);
+            this.map.on('rotate', () => {
+                if (this._blockLabelRotTimer) clearTimeout(this._blockLabelRotTimer);
+                this._blockLabelRotTimer = setTimeout(schedule, 200);
+            });
+            this.labelLayers.blocks.on('add', schedule);
+        }
+        this.updateBlockLabelPositions();
+    }
+
+    /**
+     * 블록명 위치 갱신: 화면에 보이는 블록 영역 안에서 가장 넓게 트인 지점(중앙)에 표시
+     * - 블록 전체가 화면 안: 블록 전체의 중앙(1회 계산 후 저장)
+     * - 블록 일부만 보임: 화면 사각형으로 잘라낸 '보이는 부분'의 중앙 → 확대해도 블록명이 화면에 보임
+     * - 보이는 부분이 너무 가늘면(폭 24px 미만) 라벨을 숨김
+     */
+    updateBlockLabelPositions() {
+        const map = this.map;
+        const entries = this._blockLabelEntries;
+        if (!map || !entries || !entries.length) return;
+        if (!this.labelLayers || !this.labelLayers.blocks || !map.hasLayer(this.labelLayers.blocks)) return;
+
+        const size = map.getSize();
+        const M = 10; // 화면 가장자리 여백
+        const rx0 = M, ry0 = M, rx1 = size.x - M, ry1 = size.y - M;
+        const vb = map.getBounds();
+        const vS = vb.getSouth(), vN = vb.getNorth(), vW = vb.getWest(), vE = vb.getEast();
+
+        for (let i = 0; i < entries.length; i++) {
+            const { b, marker } = entries[i];
+            const coords = b.coordinates;
+            if (!coords || coords.length < 3) continue;
+            if (!b._bbox) {
+                let s = Infinity, n = -Infinity, w = Infinity, e = -Infinity;
+                for (let k = 0; k < coords.length; k++) {
+                    const la = coords[k][0], ln = coords[k][1];
+                    if (la < s) s = la; if (la > n) n = la;
+                    if (ln < w) w = ln; if (ln > e) e = ln;
+                }
+                b._bbox = [s, n, w, e];
+            }
+            const bb = b._bbox;
+            if (bb[1] < vS || bb[0] > vN || bb[3] < vW || bb[2] > vE) continue; // 화면 밖 블록은 그대로
+
+            const pts = new Array(coords.length);
+            let allInside = true;
+            for (let k = 0; k < coords.length; k++) {
+                const p = map.latLngToContainerPoint(coords[k]);
+                pts[k] = [p.x, p.y];
+                if (allInside && (p.x < rx0 || p.x > rx1 || p.y < ry0 || p.y > ry1)) allInside = false;
+            }
+
+            let ll = null;
+            if (allInside) {
+                if (!b._poleLL) {
+                    // 블록 전체 중앙: 줌 18 투영 좌표에서 1회 계산해 저장
+                    const proj = coords.map(c => { const q = map.project(c, 18); return [q.x, q.y]; });
+                    const pole = gisPolylabel(proj, 2);
+                    b._poleLL = pole ? map.unproject([pole[0], pole[1]], 18) : L.latLng(b.centroid);
+                }
+                ll = b._poleLL;
+                marker.setOpacity(1);
+            } else {
+                const clipped = gisClipPolygonToRect(pts, rx0, ry0, rx1, ry1);
+                const pole = clipped.length >= 3 ? gisPolylabel(clipped, 2) : null;
+                if (!pole || pole[2] < 12) {
+                    marker.setOpacity(0); // 보이는 부분이 거의 없음
+                    continue;
+                }
+                ll = map.containerPointToLatLng([pole[0], pole[1]]);
+                marker.setOpacity(1);
+            }
+            const cur = marker.getLatLng();
+            if (!cur || Math.abs(cur.lat - ll.lat) > 1e-9 || Math.abs(cur.lng - ll.lng) > 1e-9) {
+                marker.setLatLng(ll);
+            }
+        }
     }
 
     /**
