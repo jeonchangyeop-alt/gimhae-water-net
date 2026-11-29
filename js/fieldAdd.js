@@ -142,6 +142,96 @@
         const on = show !== undefined ? show : menu.style.display === 'none';
         menu.style.display = on ? 'block' : 'none';
         $('btnFieldAdd') && $('btnFieldAdd').classList.toggle('active', on);
+        if (on) placeMenu();
+    }
+
+    // 메뉴는 + 버튼 옆(공간이 없으면 왼쪽·위쪽)으로 표시
+    function placeMenu() {
+        const menu = $('fieldAddMenu'), fab = $('btnFieldAdd');
+        if (!menu || !fab) return;
+        const host = fab.offsetParent || fab.parentElement;
+        const hw = host.clientWidth, hh = host.clientHeight;
+        const mw = menu.offsetWidth || 180, mh = menu.offsetHeight || 260;
+        // 버튼이 서랍을 따라 움직이는 중이어도 도착할 위치 기준으로 계산
+        const fcs = getComputedStyle(fab);
+        const fx = drawerEdge(host) + (parseFloat(fcs.getPropertyValue('--fab-dx')) || 10);
+        const fy = parseFloat(fcs.getPropertyValue('--fab-y')) || fab.offsetTop;
+        const fw = fab.offsetWidth;
+        let left = fx + fw + 8;
+        if (left + mw > hw - 6) left = Math.max(6, fx - mw - 8);
+        let top = Math.min(Math.max(6, fy), Math.max(6, hh - mh - 6));
+        menu.style.left = left + 'px';
+        menu.style.top = top + 'px';
+    }
+
+    // ───────────────────────── + 버튼 위치 (레이어 서랍 끝을 따라 움직이고, 끌어서 옮길 수 있음) ─────────────────────────
+    const LS_FAB = 'field_add_fab_pos_v1';
+    let fabPos = { dx: 10, y: 14 };
+    try {
+        const v = JSON.parse(localStorage.getItem(LS_FAB) || 'null');
+        if (v && typeof v.dx === 'number' && typeof v.y === 'number') fabPos = v;
+    } catch (e) {}
+    function drawerEdge(host) {
+        const v = parseFloat(getComputedStyle(host).getPropertyValue('--glc-edge'));
+        return isNaN(v) ? 16 : v;
+    }
+    // 저장한 위치는 그대로 두고, 화면 밖으로 나가는 경우에만 보이는 위치를 안쪽으로 당김
+    function applyFabPos() {
+        const fab = $('btnFieldAdd');
+        if (!fab) return;
+        const host = fab.offsetParent || fab.parentElement;
+        if (!host) return;
+        const edge = drawerEdge(host);
+        const w = fab.offsetWidth || 44, h = fab.offsetHeight || 44;
+        const maxLeft = host.clientWidth - w - 6, maxTop = host.clientHeight - h - 6;
+        const left = Math.min(Math.max(edge + 4, edge + fabPos.dx), Math.max(edge + 4, maxLeft));
+        const top = Math.min(Math.max(6, fabPos.y), Math.max(6, maxTop));
+        fab.style.setProperty('--fab-dx', (left - edge) + 'px');
+        fab.style.setProperty('--fab-y', top + 'px');
+    }
+    let fabJustDragged = false;
+    function initFabDrag(fab) {
+        let down = null, dragging = false;
+        fab.addEventListener('pointerdown', (e) => {
+            if (e.button && e.button !== 0) return;
+            const host = fab.offsetParent || fab.parentElement;
+            down = { x: e.clientX, y: e.clientY, left: fab.offsetLeft, top: fab.offsetTop, id: e.pointerId, host };
+            dragging = false;
+            // 손가락·마우스를 빠르게 움직여도 버튼 밖으로 놓치지 않게 바로 포인터를 붙잡음
+            try { fab.setPointerCapture(e.pointerId); } catch (err) {}
+        });
+        fab.addEventListener('pointermove', (e) => {
+            if (!down) return;
+            const dx = e.clientX - down.x, dy = e.clientY - down.y;
+            if (!dragging && Math.hypot(dx, dy) > 6) {
+                dragging = true;
+                fab.classList.add('fab-dragging');
+                toggleMenu(false);
+            }
+            if (!dragging) return;
+            e.preventDefault();
+            const host = down.host, edge = drawerEdge(host);
+            const w = fab.offsetWidth, h = fab.offsetHeight;
+            const left = Math.min(Math.max(edge + 4, down.left + dx), host.clientWidth - w - 6);
+            const top = Math.min(Math.max(6, down.top + dy), host.clientHeight - h - 6);
+            fabPos = { dx: Math.round(left - edge), y: Math.round(top) };
+            fab.style.setProperty('--fab-dx', fabPos.dx + 'px');
+            fab.style.setProperty('--fab-y', fabPos.y + 'px');
+        });
+        const end = (e) => {
+            if (!down) return;
+            try { fab.releasePointerCapture(down.id); } catch (err) {}
+            down = null;
+            if (dragging) {
+                dragging = false;
+                fab.classList.remove('fab-dragging');
+                fabJustDragged = true; // 끌어 놓은 직후의 클릭은 메뉴를 열지 않음
+                setTimeout(() => { fabJustDragged = false; }, 350);
+                try { localStorage.setItem(LS_FAB, JSON.stringify(fabPos)); } catch (err) {}
+            }
+        };
+        fab.addEventListener('pointerup', end);
+        fab.addEventListener('pointercancel', end);
     }
 
     function setHint() {
@@ -496,8 +586,13 @@
     function init() {
         const fab = $('btnFieldAdd');
         if (!fab) return;
+        initFabDrag(fab);
+        applyFabPos();
+        document.addEventListener('glc-drawer-change', () => { applyFabPos(); toggleMenu(false); });
+        window.addEventListener('resize', applyFabPos);
         fab.addEventListener('click', (e) => {
             e.stopPropagation();
+            if (fabJustDragged) return;
             if (st && st.phase === 'draw') {
                 if (st.pts.length && !confirm('그리던 내용을 취소할까요?')) return;
                 stop();

@@ -3807,32 +3807,9 @@ class WaterMapManager {
             });
         });
 
-        // 모바일 기본값: 화면 너비가 768px 이하이면 접힌 상태로 시작하여 지도 가림 완전 방지
-        if (window.innerWidth <= 768) {
-            panel.classList.add('collapsed');
-        }
-
-        // 1. 접기 / 펼치기 버튼 (✕ 닫기)
-        const btnCollapse = document.getElementById('btnGlcCollapse');
-        if (btnCollapse) {
-            btnCollapse.addEventListener('click', (e) => {
-                e.stopPropagation();
-                panel.classList.toggle('collapsed');
-            });
-        }
-
-        // 접혀있는 작은 레이어 아이콘을 클릭/터치하면 즉시 전체 패널 펼치기
-        panel.addEventListener('click', (e) => {
-            if (panel.classList.contains('collapsed')) {
-                e.stopPropagation();
-                panel.classList.remove('collapsed');
-                const rect = panel.getBoundingClientRect();
-                if (rect.right > window.innerWidth - 8) {
-                    const newLeft = Math.max(8, window.innerWidth - (panel.offsetWidth || 242) - 8);
-                    panel.style.left = newLeft + 'px';
-                }
-            }
-        });
+        // 1. 레이어 창 = 지도 왼쪽 가장자리 서랍: 얇은 손잡이(#glcDrawerHandle)를 누르면 펼치고, 다시 누르면 접음
+        //    (펼침 상태는 기기에 저장, 처음에는 PC 펼침 · 휴대폰 접힘)
+        this.initLayerDrawer(panel);
 
         // 2. 전체 일괄 켜기 / 끄기 토글 버튼
         const btnToggleAll = document.getElementById('btnGlcToggleAll');
@@ -4789,6 +4766,72 @@ class WaterMapManager {
      * - 지도 설정 툴바 (#mapTopRightControls)
      * - 현재 위치 바로가기 FAB (#btnMapCurrentLocation)
      */
+    /**
+     * 왼쪽 레이어 서랍: 패널이 왼쪽 가장자리에서 미끄러져 나오고, 손잡이는 패널 오른쪽 끝을 따라 움직임
+     * - .main-content 의 CSS 변수 --glc-edge (서랍 오른쪽 끝 x, px) 를 다른 버튼(현장 추가 + 등)이 따라 씀
+     */
+    initLayerDrawer(panel) {
+        const handle = document.getElementById('glcDrawerHandle');
+        const host = panel.closest('.main-content') || panel.parentElement;
+        const LS = 'glc_drawer_open_v1';
+        // 예전 떠 있는 창 방식의 위치·접힘 흔적 정리
+        panel.classList.remove('collapsed');
+        panel.classList.add('glc-drawer');
+        panel.style.left = '';
+        panel.style.top = '';
+        panel.style.right = '';
+        panel.style.bottom = '';
+
+        // 지도 화면이 아직 숨겨져 있으면 offsetWidth 가 0 이므로 CSS 와 같은 값으로 대신 계산
+        const mobile = () => window.innerWidth <= 768;
+        const handleW = () => (handle ? (handle.offsetWidth || (mobile() ? 18 : 16)) : 0);
+        const panelW = () => panel.offsetWidth || (mobile() ? Math.min(250, Math.round(window.innerWidth * 0.8)) : 250);
+        const apply = (open, save) => {
+            panel.classList.toggle('drawer-closed', !open);
+            if (handle) {
+                handle.classList.toggle('open', open);
+                handle.setAttribute('aria-expanded', open ? 'true' : 'false');
+                handle.title = open ? '레이어 창 접기' : '레이어 창 펼치기';
+            }
+            const edge = (open ? panelW() : 0) + handleW();
+            if (host) host.style.setProperty('--glc-edge', edge + 'px');
+            if (save) {
+                try { localStorage.setItem(LS, open ? 'true' : 'false'); } catch (e) {}
+            }
+            document.dispatchEvent(new CustomEvent('glc-drawer-change', { detail: { open, edge } }));
+        };
+        let open;
+        try {
+            const v = localStorage.getItem(LS);
+            open = v === null ? window.innerWidth > 768 : v === 'true';
+        } catch (e) { open = window.innerWidth > 768; }
+        apply(open, false);
+        this.isLayerDrawerOpen = () => !panel.classList.contains('drawer-closed');
+        this.setLayerDrawerOpen = (v) => apply(!!v, true);
+
+        if (handle) {
+            if (window.L && L.DomEvent) {
+                L.DomEvent.disableClickPropagation(handle);
+                L.DomEvent.disableScrollPropagation(handle);
+            }
+            handle.addEventListener('click', (e) => {
+                e.stopPropagation();
+                apply(panel.classList.contains('drawer-closed'), true);
+            });
+        }
+        // 패널 머리의 ✕ 버튼 = 접기
+        const btnCollapse = document.getElementById('btnGlcCollapse');
+        if (btnCollapse) {
+            btnCollapse.title = '레이어 창 접기';
+            btnCollapse.addEventListener('click', (e) => {
+                e.stopPropagation();
+                apply(false, true);
+            });
+        }
+        // 화면 크기가 바뀌면 서랍 폭(휴대폰 80vw 등) 다시 계산
+        window.addEventListener('resize', () => apply(!panel.classList.contains('drawer-closed'), false));
+    }
+
     initDraggableControls() {
         const makeDraggable = (el, storageKey) => {
             if (!el) return;
@@ -4905,7 +4948,6 @@ class WaterMapManager {
             el.addEventListener('pointercancel', endDrag);
         };
 
-        makeDraggable(document.getElementById('gisLayerControlPanel'), 'gis_layer_panel');
         makeDraggable(document.getElementById('mapTopRightControls'), 'map_top_controls');
         makeDraggable(document.getElementById('btnMapCurrentLocation'), 'map_gps_btn');
     }

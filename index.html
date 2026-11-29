@@ -23,7 +23,7 @@
     <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0"></script>
     <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.0.1"></script>
     <!-- 커스텀 스타일 -->
-    <link rel="stylesheet" href="css/style.css?v=20261129H">
+    <link rel="stylesheet" href="css/style.css?v=20261129I">
 </head>
 <body>
 
@@ -1256,6 +1256,12 @@
                 </div>
             </div>
 
+            <!-- 왼쪽 가장자리 얇은 손잡이: 누르면 레이어 창(서랍)이 옆으로 펼쳐지고, 다시 누르면 접힘 -->
+            <button type="button" id="glcDrawerHandle" class="glc-drawer-handle" title="레이어 창 펼치기" aria-controls="gisLayerControlPanel" aria-expanded="false">
+                <i class="fa-solid fa-chevron-right"></i>
+                <span class="glc-dh-text">레이어</span>
+                <i class="fa-solid fa-chevron-right"></i>
+            </button>
             <!-- 좌측 GIS 관망 8대 레이어 On/Off 컨트롤러 (사용자 맞춤형 표출) -->
             <div id="gisLayerControlPanel" class="gis-layer-control-panel">
                 <div class="glc-header" id="glcHeader">
@@ -3362,7 +3368,7 @@
 <script src="js/offlineStore.js?v=20261112f"></script>
 <!-- 김해시 실제 관망 GIS 공간데이터셋 (WGS84 변환) -->
 <script src="data/gimhae_gis_dataset.js?v=20261128G"></script>
-<script src="js/map.js?v=20261129J"></script>
+<script src="js/map.js?v=20261129K"></script>
 <!-- 수용가 부과량 데이터 (file:// 환경 CORS 차단 방지 및 고속 로드) -->
 <script defer src="data/consumer_charge_data.js"></script>
 <!-- 1. 유량 및 유수율 관리(수정작업) 100% 검증 기준 데이터셋 -->
@@ -3373,7 +3379,7 @@
 <!-- 9. 기준 및 근거 AI 어시스턴트 (노트북LM Grounded Engine) -->
 <script src="js/standardsLm.js?v=20261113Q"></script>
 <script src="js/facilityEditor.js?v=20261129G"></script>
-<script src="js/fieldAdd.js?v=20261129H"></script>
+<script src="js/fieldAdd.js?v=20261129K"></script>
 <script src="js/app.js?v=20261129G"></script>
 
 <script>
