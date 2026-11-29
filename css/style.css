@@ -12250,6 +12250,9 @@ body.theme-navy .glc-drawer-handle .glc-dh-text { color: #E2E8F0; }
     #gisLayerControlPanel .glc-title { font-size: 12px; white-space: nowrap; }
     #gisLayerControlPanel #btnGlcExportGeoJson { font-size: 0; padding: 3px 6px; }
     #gisLayerControlPanel #btnGlcToggleAll { white-space: nowrap; }
+    #gisLayerControlPanel .glc-title-group { min-width: 0; flex: 1 1 auto; overflow: hidden; }
+    #gisLayerControlPanel .glc-title { overflow: hidden; text-overflow: ellipsis; }
+    #gisLayerControlPanel .glc-header-btns { flex: 0 0 auto; }
     #gisLayerControlPanel #btnGlcExportGeoJson i { font-size: 11px; }
     .glc-drawer-handle {
         width: 18px;
@@ -12296,3 +12299,54 @@ body.theme-navy .glc-drawer-handle .glc-dh-text { color: #E2E8F0; }
     padding: 9px 22px;
     font-size: 14px;
 }
+
+/* 레이어 창 아래: 배경지도 선택 (일반지도 / 항공위성) + 김해시 중심 복귀 */
+.glc-base-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+    margin: 2px 0 6px;
+}
+.glc-base-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 7px 4px;
+    border-radius: 8px;
+    border: 1px solid #CBD5E1;
+    background: #FFFFFF;
+    color: #334155;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    touch-action: manipulation;
+}
+.glc-base-btn i { font-size: 13px; color: #64748B; }
+.glc-base-btn.active {
+    border-color: #2563EB;
+    background: #EFF6FF;
+    color: #1D4ED8;
+    box-shadow: 0 0 0 1px #2563EB inset;
+}
+.glc-base-btn.active i { color: #2563EB; }
+.glc-reset-btn {
+    margin-top: 8px;
+    width: 100%;
+    padding: 7px 6px;
+    border-radius: 8px;
+    border: 1px solid #BFDBFE;
+    background: #F8FAFC;
+    color: #1D4ED8;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    touch-action: manipulation;
+}
+.glc-reset-btn:hover, .glc-reset-btn:active { background: #EFF6FF; }
+body.theme-navy .glc-base-btn, body.theme-navy .glc-reset-btn {
+    background: #0F172A;
+    border-color: #334155;
+    color: #E2E8F0;
+}
+body.theme-navy .glc-base-btn.active { background: #1E3A8A; border-color: #38BDF8; color: #FFFFFF; }

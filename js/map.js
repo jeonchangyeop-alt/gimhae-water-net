@@ -3816,12 +3816,9 @@ class WaterMapManager {
         if (btnToggleAll) {
             btnToggleAll.addEventListener('click', (e) => {
                 e.stopPropagation();
-                const anyOn = Object.keys(this.layerVisibility)
-                    .filter(k => k !== 'hybrid' && k !== 'cadastral')
-                    .some(k => this.layerVisibility[k] === true);
-                const newState = !anyOn;
-                this.toggleAllGisLayers(newState);
-                btnToggleAll.textContent = newState ? '전체' : '전체';
+                // 관망 레이어가 하나라도 켜져 있으면 모두 끄고, 모두 꺼져 있으면 모두 켬 (배경지도 라벨·지적도는 제외)
+                const anyOn = this.gisNetworkLayerKeys().some(k => this.layerVisibility[k] === true);
+                this.toggleAllGisLayers(!anyOn);
             });
         }
 
@@ -5046,8 +5043,12 @@ class WaterMapManager {
     /**
      * 전체 GIS 9대 레이어 일괄 On/Off (단 1회의 캔버스 재렌더링으로 렉 완전 차단)
      */
+    gisNetworkLayerKeys() {
+        return ['blocks', 'reservoirs', 'boosters', 'meters', 'pipesLm', 'pipesLm2', 'servicePipes', 'valves', 'billing', 'fieldLeaks'];
+    }
+
     toggleAllGisLayers(turnOn) {
-        const keys = ['blocks', 'reservoirs', 'boosters', 'meters', 'pipesLm', 'pipesLm2', 'servicePipes', 'valves', 'billing'];
+        const keys = this.gisNetworkLayerKeys();
         keys.forEach(k => {
             const chk = document.getElementById(`chkLayer_${k}`);
             if (chk) chk.checked = turnOn;

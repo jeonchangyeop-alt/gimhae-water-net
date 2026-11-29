@@ -23,7 +23,7 @@
     <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0"></script>
     <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.0.1"></script>
     <!-- 커스텀 스타일 -->
-    <link rel="stylesheet" href="css/style.css?v=20261129J">
+    <link rel="stylesheet" href="css/style.css?v=20261129L">
 </head>
 <body>
 
@@ -1875,7 +1875,15 @@
                     </div>
 
                     <div class="glc-divider"></div>
-                    <div class="glc-section-heading">국토교통부 배경지도</div>
+                    <div class="glc-section-heading">배경지도 (국토교통부)</div>
+                    <div class="glc-base-grid">
+                        <button type="button" class="glc-base-btn active" id="btnTileBase" title="VWorld 2D 표준 배경지도">
+                            <i class="fa-solid fa-map-location-dot"></i><span>일반지도</span>
+                        </button>
+                        <button type="button" class="glc-base-btn" id="btnTileSat" title="VWorld 고해상도 항공위성 사진">
+                            <i class="fa-solid fa-earth-asia"></i><span>항공위성</span>
+                        </button>
+                    </div>
 
                     <!-- 하이브리드 지명/도로 라벨 -->
                     <label class="glc-layer-item">
@@ -1890,6 +1898,9 @@
                         <span class="glc-indicator" style="background:#EF4444; border-radius:3px;"></span>
                         <span class="glc-name">연속지적도 (필지)</span>
                     </label>
+                    <button type="button" class="glc-reset-btn" id="btnResetMapView" title="김해시 전체 관망 중심으로 지도 줌 이동">
+                        <i class="fa-solid fa-crosshairs"></i> 김해시 중심으로 줌 복귀
+                    </button>
                 </div>
             </div>
 
@@ -2007,71 +2018,6 @@
                         <i class="fa-solid fa-expand" id="mapFullscreenIcon"></i>
                     </button>
 
-                    <!-- 4. 최신 GIS 파일(GeoJSON/QGIS/SHP) 내보내기 버튼 -->
-                    <button type="button" id="btnExportGisGeoJson" class="btn-map-ctrl-fab" title="현장 수정내역(수정일시, 수정자)이 반영된 최신 GIS 파일(GeoJSON/QGIS) 다운로드" style="color:#10B981;">
-                        <i class="fa-solid fa-file-export"></i>
-                    </button>
-
-                    <!-- 5. 지도 레이어 설정 드롭다운 (아이콘 모양만 남김) -->
-                    <div class="map-layer-dropdown-container" id="mapLayerContainer">
-                        <button type="button" id="btnMapLayerToggle" class="btn-map-ctrl-fab" title="배경지도 및 공간정보 레이어 설정">
-                            <i class="fa-solid fa-layer-group"></i>
-                        </button>
-
-                        <!-- 클릭 시 펼쳐지는 지도 설정 드롭다운 메뉴 -->
-                        <div class="map-layer-menu" id="mapLayerMenu" style="display:none;">
-                            <!-- 1. 배경지도 선택 (일반지도 vs 항공위성) -->
-                            <div class="mlm-section">
-                                <div class="mlm-section-header">
-                                    <i class="fa-solid fa-map"></i> 배경지도 선택
-                                </div>
-                                <div class="mlm-base-grid">
-                                    <button type="button" class="mlm-base-btn active" id="btnTileBase" title="VWorld 2D 표준 배경지도">
-                                        <div class="mlm-thumb mlm-thumb-base">
-                                            <i class="fa-solid fa-map-location-dot"></i>
-                                        </div>
-                                        <span class="mlm-label">일반지도</span>
-                                    </button>
-                                    <button type="button" class="mlm-base-btn" id="btnTileSat" title="VWorld 고해상도 항공위성 사진">
-                                        <div class="mlm-thumb mlm-thumb-sat">
-                                            <i class="fa-solid fa-earth-asia"></i>
-                                        </div>
-                                        <span class="mlm-label">항공위성</span>
-                                    </button>
-                                </div>
-                            </div>
-
-                            <!-- 2. 부가 정보 오버레이 (연속지적도 & 도로명 라벨) -->
-                            <div class="mlm-section">
-                                <div class="mlm-section-header">
-                                    <i class="fa-solid fa-draw-polygon"></i> 공간정보 레이어
-                                </div>
-                                <div class="mlm-overlay-list">
-                                    <button type="button" class="mlm-overlay-row" id="btnToggleCadastral" title="국토교통부 연속지적도(필지선) ON/OFF">
-                                        <div class="mlm-row-left">
-                                            <i class="fa-solid fa-border-all" style="color:#8B5CF6;"></i>
-                                            <span>연속지적도 (필지선)</span>
-                                        </div>
-                                        <span class="mlm-toggle-switch" id="cadastralSwitch">OFF</span>
-                                    </button>
-                                    <button type="button" class="mlm-overlay-row active" id="btnToggleHybrid" title="VWorld 도로명/지명 하이브리드 라벨 ON/OFF">
-                                        <div class="mlm-row-left">
-                                            <i class="fa-solid fa-tags" style="color:#0284C7;"></i>
-                                            <span>지명 / 도로명 라벨</span>
-                                        </div>
-                                        <span class="mlm-toggle-switch on" id="hybridSwitch">ON</span>
-                                    </button>
-                                </div>
-                            </div>
-
-                            <!-- 3. 중심 복귀 액션 -->
-                            <div class="mlm-footer">
-                                <button type="button" class="btn-mlm-reset" id="btnResetMapView" title="김해시 전체 관망 중심으로 지도 줌 이동">
-                                    <i class="fa-solid fa-crosshairs"></i> 김해시 중심으로 줌 복귀
-                                </button>
-                            </div>
-                        </div>
-                    </div>
                 </div>
             </div>
 
@@ -3374,7 +3320,7 @@
 <script src="js/offlineStore.js?v=20261112f"></script>
 <!-- 김해시 실제 관망 GIS 공간데이터셋 (WGS84 변환) -->
 <script src="data/gimhae_gis_dataset.js?v=20261128G"></script>
-<script src="js/map.js?v=20261129L"></script>
+<script src="js/map.js?v=20261129M"></script>
 <!-- 수용가 부과량 데이터 (file:// 환경 CORS 차단 방지 및 고속 로드) -->
 <script defer src="data/consumer_charge_data.js"></script>
 <!-- 1. 유량 및 유수율 관리(수정작업) 100% 검증 기준 데이터셋 -->
