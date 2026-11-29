@@ -23,7 +23,7 @@
     <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0"></script>
     <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.0.1"></script>
     <!-- 커스텀 스타일 -->
-    <link rel="stylesheet" href="css/style.css?v=20261129B">
+    <link rel="stylesheet" href="css/style.css?v=20261129E">
 </head>
 <body>
 
@@ -2093,8 +2093,9 @@
 
                 <div class="panel-tabs">
                     <button class="tab-btn active" data-tab="surveyTab"><i class="fa-solid fa-circle-info"></i> 상세정보·DB</button>
-                    <button class="tab-btn" data-tab="searchTab"><i class="fa-solid fa-list-check"></i> <span id="tabSearchLabel">시설물 목록</span></button>
-                    <button class="tab-btn" data-tab="historyTab"><i class="fa-solid fa-clock-rotate-left"></i> 조사 이력 (<span id="historyCountBadge">0</span>)</button>
+                    <!-- '시설물 목록' 탭은 사용하지 않아 숨김 (목록 기능 코드 호환을 위해 요소는 유지) -->
+                    <button class="tab-btn" data-tab="searchTab" style="display:none;"><i class="fa-solid fa-list-check"></i> <span id="tabSearchLabel">시설물 목록</span></button>
+                    <button class="tab-btn" data-tab="historyTab"><i class="fa-solid fa-clock-rotate-left"></i> 수정 이력 (<span id="historyCountBadge">0</span>)</button>
                 </div>
 
                 <div class="panel-body">
@@ -3326,7 +3327,7 @@
 <script src="js/offlineStore.js?v=20261112f"></script>
 <!-- 김해시 실제 관망 GIS 공간데이터셋 (WGS84 변환) -->
 <script src="data/gimhae_gis_dataset.js?v=20261128G"></script>
-<script src="js/map.js?v=20261129D"></script>
+<script src="js/map.js?v=20261129E"></script>
 <!-- 수용가 부과량 데이터 (file:// 환경 CORS 차단 방지 및 고속 로드) -->
 <script defer src="data/consumer_charge_data.js"></script>
 <!-- 1. 유량 및 유수율 관리(수정작업) 100% 검증 기준 데이터셋 -->
@@ -3336,7 +3337,8 @@
 <script src="js/targetManager.js?v=20261121C"></script>
 <!-- 9. 기준 및 근거 AI 어시스턴트 (노트북LM Grounded Engine) -->
 <script src="js/standardsLm.js?v=20261113Q"></script>
-<script src="js/app.js?v=20261129B"></script>
+<script src="js/facilityEditor.js?v=20261129E"></script>
+<script src="js/app.js?v=20261129E"></script>
 
 <script>
     // 카카오톡 인앱 브라우저 감지 시 안내 및 크롬 전환

@@ -1732,7 +1732,7 @@ function initGisCanvasLayerClass() {
                         const lm2Fld = (mm.labelFields && mm.labelFields.pipesLm2) || 'pip_lbl';
                         const lm2Text = (p) => {
                             const dia = p.dia || p.d || 80;
-                            if (lm2Fld === 'pip_lbl') return gisPipeLabelText(p.pip_lbl) || ('D' + dia);
+                            if (lm2Fld === 'pip_lbl') return gisPipeLabelText(p._editLbl || p.pip_lbl) || ('D' + dia);
                             if (lm2Fld === 'dia') return 'D' + dia;
                             if (lm2Fld === 'mat') return p.mat || 'DCIP';
                             if (lm2Fld === 'len') return p.len ? p.len + 'm' : '-';
@@ -1881,7 +1881,7 @@ function initGisCanvasLayerClass() {
                         const lmFld = (mm.labelFields && mm.labelFields.pipesLm) || 'pip_lbl';
                         const lmText = (p) => {
                             const dia = p.dia || p.d || 100;
-                            if (lmFld === 'pip_lbl') return gisPipeLabelText(p.pip_lbl) || ('D' + dia);
+                            if (lmFld === 'pip_lbl') return gisPipeLabelText(p._editLbl || p.pip_lbl) || ('D' + dia);
                             if (lmFld === 'dia') return 'D' + dia;
                             if (lmFld === 'mat') return p.mat || 'DCIP';
                             if (lmFld === 'len') return p.len ? p.len + 'm' : '-';
@@ -7181,7 +7181,49 @@ class WaterMapManager {
     /**
      * 좌표로부터 가장 가까운 소블록명 탐색
      */
+    /**
+     * 실제 블록경계(GIS 103개)에서 해당 지점을 포함하는 블록 찾기
+     * - 여러 블록이 겹치면(중블록 안 소블록) 면적이 가장 작은 블록 = 소블록을 반환
+     */
+    findContainingBlock(lat, lng) {
+        const blocks = this.gisData && this.gisData.blocks;
+        if (!blocks || isNaN(lat) || isNaN(lng)) return null;
+        let best = null, bestArea = Infinity;
+        for (let i = 0; i < blocks.length; i++) {
+            const b = blocks[i];
+            const cs = b.coordinates;
+            if (!cs || cs.length < 3) continue;
+            if (!b._bbox) {
+                let s = Infinity, n = -Infinity, w = Infinity, e = -Infinity;
+                for (let k = 0; k < cs.length; k++) {
+                    const la = cs[k][0], ln = cs[k][1];
+                    if (la < s) s = la; if (la > n) n = la;
+                    if (ln < w) w = ln; if (ln > e) e = ln;
+                }
+                b._bbox = [s, n, w, e];
+            }
+            const bb = b._bbox;
+            if (lat < bb[0] || lat > bb[1] || lng < bb[2] || lng > bb[3]) continue;
+            let inside = false;
+            for (let k = 0, j = cs.length - 1; k < cs.length; j = k++) {
+                const a = cs[k], c = cs[j];
+                if ((a[0] > lat) !== (c[0] > lat) && lng < (c[1] - a[1]) * (lat - a[0]) / (c[0] - a[0]) + a[1]) inside = !inside;
+            }
+            if (!inside) continue;
+            if (b._area === undefined) {
+                let ar = 0;
+                for (let k = 0, j = cs.length - 1; k < cs.length; j = k++) ar += (cs[j][1] + cs[k][1]) * (cs[j][0] - cs[k][0]);
+                b._area = Math.abs(ar / 2);
+            }
+            if (b._area < bestArea) { bestArea = b._area; best = b; }
+        }
+        return best ? best.name : null;
+    }
+
     findNearestBlockName(lat, lng) {
+        // 실제 블록경계 안에 있으면 그 블록(소블록 우선)을 사용
+        const real = this.findContainingBlock(lat, lng);
+        if (real) return real;
         const blocks = [
             { name: "구산3 (소블록)", lat: 35.2495, lng: 128.8745 },
             { name: "구산1 (소블록)", lat: 35.2440, lng: 128.8720 },

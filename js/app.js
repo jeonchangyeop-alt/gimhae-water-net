@@ -4545,7 +4545,8 @@ function setWorkMode(mode, modeTitle, modeDesc) {
         }
         
         openSidePanel();
-        switchTab('searchTab');
+        // '시설물 목록' 탭은 사용하지 않으므로 상세정보 탭 유지
+        switchTab('surveyTab');
     }
 
     renderFacilityList();
@@ -4701,6 +4702,14 @@ async function onFacilitySelected(facility) {
     const surveySection = document.getElementById('surveySectionForm');
     if (surveySection) surveySection.style.display = 'block';
 
+    // 관로·밸브·수용가: 레이어별 상세정보 + 수정(원본 비교) + 수정 이력 (js/facilityEditor.js)
+    if (window.FacilityEditor && window.FacilityEditor.handles(facility)) {
+        renderPhotoThumbs();
+        await window.FacilityEditor.show(facility);
+        return;
+    }
+    if (window.FacilityEditor) window.FacilityEditor.restoreBottomLabels();
+
     const mods = await window.offlineStore.getAllFacilityModifications();
     if (mods[facility.id]) {
         facility = { ...facility, ...mods[facility.id], isModified: true };
@@ -4729,6 +4738,12 @@ window.showLocationOnRightPanel = function(item, nearbySummary, matchedBlock) {
     }
 
     if (isFieldSurvey) {
+        if (window.FacilityEditor && window.FacilityEditor.handles(item)) {
+            currentPhotos = [];
+            renderPhotoThumbs();
+            window.FacilityEditor.show(item);
+            return;
+        }
         renderFacilityDetail(item);
         setupSurveyForm(item);
         return;
@@ -5393,6 +5408,11 @@ async function saveCurrentSurvey() {
         alert("먼저 조사할 대상을 선택해주세요.");
         return;
     }
+    // 관로·밸브·수용가: 기본정보 수정 저장 (수정자·메모·사진 포함, 클라우드 공유)
+    if (window.FacilityEditor && window.FacilityEditor.handles(currentFacility)) {
+        await window.FacilityEditor.saveFromForm();
+        return;
+    }
 
     const surveyor = document.getElementById('inputSurveyor')?.value || localStorage.getItem('last_surveyor_name') || '현장조사원';
     localStorage.setItem('last_surveyor_name', surveyor);
@@ -5465,7 +5485,17 @@ async function saveCurrentSurvey() {
 /**
  * 조사 이력 탭 렌더링
  */
+// facilityEditor.js 에서 현재 첨부 사진을 쓰고 비울 수 있게 연결
+window.__getCurrentPhotos = () => currentPhotos;
+window.__clearCurrentPhotos = () => { currentPhotos = []; renderPhotoThumbs(); };
+
 async function loadSurveysList() {
+    // 수정 이력 탭: 선택한 시설물의 기본정보 수정 이력 + 최근 전체 수정
+    if (window.FacilityEditor) {
+        const f = (currentFacility && window.FacilityEditor.handles(currentFacility)) ? currentFacility : null;
+        await window.FacilityEditor.renderHistory(f);
+        return;
+    }
     const listEl = document.getElementById('historyListContainer');
     listEl.innerHTML = '';
 
@@ -6138,6 +6168,7 @@ function initUIEvents() {
 function switchTab(tabId) {
     document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tabId));
     document.querySelectorAll('.tab-content-pane').forEach(p => p.style.display = p.id === tabId ? 'flex' : 'none');
+    if (tabId === 'historyTab') loadSurveysList();
 }
 window.switchTab = switchTab;
 

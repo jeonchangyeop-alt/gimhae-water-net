@@ -11687,3 +11687,286 @@ body.theme-navy .ov-empty-msg {
         max-height: 240px;
     }
 }
+
+/* ========================================================================== */
+/* 시설물 상세정보(레이어별) · 기본정보 수정(원본 비교) · 수정 이력 (facilityEditor.js) */
+/* ========================================================================== */
+.fe-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    padding-bottom: 10px;
+    margin-bottom: 10px;
+    border-bottom: 1px solid #E2E8F0;
+}
+
+.fe-head-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    min-width: 0;
+}
+
+.fe-layer-tag {
+    font-size: 11.5px;
+    font-weight: 700;
+    color: #6D28D9;
+    background: #F3E8FF;
+    border-radius: 6px;
+    padding: 3px 8px;
+}
+
+.fe-code {
+    font-size: 17px;
+    font-weight: 800;
+    color: #0F172A;
+    letter-spacing: 0.2px;
+}
+
+.fe-code-name {
+    font-size: 12px;
+    font-weight: 700;
+    color: #1D4ED8;
+    background: #EFF6FF;
+    border-radius: 6px;
+    padding: 2px 7px;
+}
+
+.fe-actions {
+    display: flex;
+    gap: 6px;
+    flex-shrink: 0;
+}
+
+.fe-btn {
+    border: 1px solid #CBD5E1;
+    background: #FFFFFF;
+    color: #334155;
+    border-radius: 8px;
+    padding: 6px 10px;
+    font-size: 12.5px;
+    font-weight: 700;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+}
+
+.fe-btn-edit {
+    border-color: #3B82F6;
+    color: #1D4ED8;
+}
+
+.fe-btn-cancel {
+    border-color: #F87171;
+    color: #B91C1C;
+}
+
+.fe-btn-rv {
+    color: #D97706;
+    border-color: #FCD34D;
+    background: #FFFBEB;
+}
+
+.fe-title {
+    font-size: 14px;
+    font-weight: 800;
+    color: #0F172A;
+    margin-bottom: 8px;
+}
+
+.fe-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px 12px;
+}
+
+.fe-item {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.fe-item.fe-span2 {
+    grid-column: span 2;
+}
+
+.fe-item.edited {
+    background: #FFF7ED;
+    border: 1px solid #FED7AA;
+    border-radius: 6px;
+    padding: 4px 6px;
+}
+
+.fe-label {
+    font-size: 11.5px;
+    color: #64748B;
+    font-weight: 600;
+}
+
+.fe-val {
+    font-size: 14px;
+    font-weight: 800;
+    color: #0F172A;
+    word-break: keep-all;
+}
+
+.fe-val-sm {
+    font-size: 12.5px;
+    font-weight: 700;
+}
+
+.fe-sub {
+    font-size: 11px;
+    font-weight: 600;
+    color: #94A3B8;
+}
+
+.fe-orig {
+    font-size: 11px;
+    color: #9A3412;
+    font-weight: 600;
+}
+
+.fe-edited-badge {
+    font-size: 10px;
+    font-weight: 800;
+    color: #FFFFFF;
+    background: #EA580C;
+    border-radius: 4px;
+    padding: 0 4px;
+    margin-left: 2px;
+}
+
+.fe-input {
+    width: 100%;
+    box-sizing: border-box;
+    border: 1px solid #93C5FD;
+    border-radius: 6px;
+    padding: 6px 8px;
+    font-size: 14px;
+    font-weight: 700;
+    color: #0F172A;
+    background: #FFFFFF;
+}
+
+.fe-last {
+    margin-top: 10px;
+    font-size: 11.5px;
+    color: #475569;
+    background: #F8FAFC;
+    border: 1px solid #E2E8F0;
+    border-radius: 6px;
+    padding: 6px 8px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+.fe-hint {
+    margin-top: 8px;
+    font-size: 11.5px;
+    color: #1D4ED8;
+}
+
+.fe-link {
+    border: none;
+    background: transparent;
+    color: #2563EB;
+    font-weight: 700;
+    font-size: 11.5px;
+    cursor: pointer;
+    padding: 0;
+    margin-left: auto;
+}
+
+.fe-empty {
+    text-align: center;
+    padding: 24px 10px;
+    color: #94A3B8;
+    font-size: 12.5px;
+}
+
+.fe-hist-title {
+    font-size: 12.5px;
+    font-weight: 800;
+    color: #0F172A;
+    margin: 4px 0 6px;
+}
+
+.fe-hist-card {
+    border: 1px solid #E2E8F0;
+    border-radius: 8px;
+    padding: 8px 10px;
+    background: #FFFFFF;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 12.5px;
+    margin-bottom: 6px;
+}
+
+.fe-hist-recent {
+    cursor: pointer;
+}
+
+.fe-hist-top {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    color: #334155;
+    font-size: 12px;
+}
+
+.fe-hist-changes {
+    color: #0F172A;
+    line-height: 1.5;
+}
+
+.fe-hist-k {
+    display: inline-block;
+    min-width: 52px;
+    color: #64748B;
+    font-weight: 700;
+}
+
+.fe-hist-memo {
+    color: #475569;
+    background: #F8FAFC;
+    border-radius: 6px;
+    padding: 4px 6px;
+}
+
+.fe-photo-box {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+.fe-photo {
+    width: 84px;
+    height: 84px;
+    object-fit: cover;
+    border-radius: 6px;
+    border: 1px solid #E2E8F0;
+    cursor: pointer;
+}
+
+body.theme-navy .fe-val,
+body.theme-navy .fe-code,
+body.theme-navy .fe-title,
+body.theme-navy .fe-hist-title {
+    color: #F1F5F9;
+}
+
+body.theme-navy .fe-hist-card,
+body.theme-navy .fe-btn,
+body.theme-navy .fe-input {
+    background: #0F172A;
+    color: #E2E8F0;
+    border-color: #334155;
+}
