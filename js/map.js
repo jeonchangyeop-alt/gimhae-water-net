@@ -2046,10 +2046,10 @@ function initGisCanvasLayerClass() {
                         cs.forEach((c, j) => { const q = toLocal(c); if (j === 0) selPath.moveTo(q.x, q.y); else selPath.lineTo(q.x, q.y); });
                     }
                     ctx.strokeStyle = 'rgba(20, 20, 20, 0.55)';
-                    ctx.lineWidth = 10;
+                    ctx.lineWidth = 6;
                     ctx.stroke(selPath);
                     ctx.strokeStyle = '#FFEB00';
-                    ctx.lineWidth = 7;
+                    ctx.lineWidth = 4;
                     ctx.stroke(selPath);
                 } else if (sel.kind === 'point') {
                     const q = toLocal([sel.lat, sel.lng]);
