@@ -3450,13 +3450,10 @@ class WaterMapManager {
                         fillColor: colorStyle.fill,
                         fillOpacity: blockOpacity,
                         dashArray: '5, 4',
-                        originalColorStyle: colorStyle
+                        originalColorStyle: colorStyle,
+                        blockName: b.name // 블록 선택·강조 시 이 이름으로 찾음
                     });
-                    poly.bindTooltip(`<div style="padding:2px 6px; font-weight:700; font-size:12px; color:#0F172A;">${b.name}</div>`, {
-                        sticky: true,
-                        direction: 'top',
-                        className: 'gis-block-tooltip'
-                    });
+                    // 블록명은 블록 중앙 라벨로 표시하므로, 마우스 커서를 따라다니는 툴팁은 쓰지 않음
                     poly.on('mouseover', (e) => {
                         if (this.activeBlock !== b.name) {
                             e.target.setStyle({
@@ -5314,7 +5311,7 @@ class WaterMapManager {
             const blockWeight = (this.symbolSizes && this.symbolSizes.facilities && this.symbolSizes.facilities.blocks) || 2.2;
             const blockOpacity = (this.symbolSizes && this.symbolSizes.facilities && this.symbolSizes.facilities.blockOpacity) || 0.24;
             this.layers.blocks.eachLayer(l => {
-                const tooltipContent = (l.getTooltip && l.getTooltip().getContent()) || '';
+                const tooltipContent = String((l.options && l.options.blockName) || (l.getTooltip && l.getTooltip() && l.getTooltip().getContent()) || '');
                 const isMatch = tooltipContent.includes(blockName);
                 if (isMatch) {
                     l.setStyle({
@@ -5381,7 +5378,7 @@ class WaterMapManager {
             }
             let found = false;
             this.layers.blocks.eachLayer(l => {
-                const tooltipContent = (l.getTooltip && l.getTooltip().getContent()) || '';
+                const tooltipContent = String((l.options && l.options.blockName) || (l.getTooltip && l.getTooltip() && l.getTooltip().getContent()) || '');
                 const isMatch = tooltipContent.includes(blockCode);
                 if (isMatch) {
                     l.setStyle({
