@@ -11970,3 +11970,196 @@ body.theme-navy .fe-input {
     color: #E2E8F0;
     border-color: #334155;
 }
+
+/* ===================== 현장 추가 (js/fieldAdd.js) ===================== */
+.btn-field-add-fab {
+    position: absolute;
+    left: 12px;
+    top: 72px;
+    z-index: 600;
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    border: none;
+    background: #EC4899;
+    color: #FFFFFF;
+    font-size: 20px;
+    box-shadow: 0 4px 14px rgba(236, 72, 153, 0.4), 0 1px 3px rgba(0, 0, 0, 0.15);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    touch-action: manipulation;
+    transition: transform 0.15s ease, background 0.15s ease;
+}
+.btn-field-add-fab i { transition: transform 0.2s ease; }
+.btn-field-add-fab.active i,
+.btn-field-add-fab.drawing i { transform: rotate(45deg); }
+.btn-field-add-fab.drawing { background: #475569; }
+.btn-field-add-fab:active { transform: scale(0.94); }
+
+.field-add-menu {
+    position: absolute;
+    left: 64px;
+    top: 72px;
+    z-index: 650;
+    background: #FFFFFF;
+    border: 1px solid #E2E8F0;
+    border-radius: 12px;
+    box-shadow: 0 10px 30px rgba(15, 23, 42, 0.18);
+    padding: 8px;
+    min-width: 170px;
+}
+.field-add-menu .fam-title {
+    font-size: 13px;
+    font-weight: 800;
+    color: #0F172A;
+    padding: 4px 6px 8px;
+}
+.field-add-menu .fam-title small {
+    display: block;
+    font-size: 11px;
+    font-weight: 500;
+    color: #64748B;
+    margin-top: 2px;
+}
+.field-add-menu .fam-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    border: none;
+    background: transparent;
+    padding: 9px 8px;
+    border-radius: 8px;
+    font-size: 14px;
+    font-weight: 600;
+    color: #1E293B;
+    cursor: pointer;
+    text-align: left;
+}
+.field-add-menu .fam-item:hover,
+.field-add-menu .fam-item:active { background: #F1F5F9; }
+.field-add-menu .fam-ic {
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    color: #FFFFFF;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 12px;
+    flex: 0 0 auto;
+}
+
+.field-add-bar {
+    position: absolute;
+    left: 64px;
+    right: 64px;
+    margin: 0 auto;
+    width: fit-content;
+    top: 12px;
+    z-index: 640;
+    background: rgba(15, 23, 42, 0.92);
+    color: #FFFFFF;
+    border-radius: 14px;
+    padding: 8px 10px;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.3);
+    flex-direction: column;
+    gap: 6px;
+}
+.field-add-bar .fab-msg {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 8px;
+    font-size: 13px;
+    line-height: 1.35;
+}
+.field-add-bar .fab-msg b { color: #F9A8D4; font-size: 14px; }
+.field-add-bar .fab-msg span { color: #E2E8F0; }
+.field-add-bar .fab-tools { display: flex; gap: 6px; flex-wrap: nowrap; }
+.field-add-bar .fa-tool {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    min-width: 52px;
+    padding: 6px 6px 5px;
+    border-radius: 9px;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    background: rgba(255, 255, 255, 0.08);
+    color: #F1F5F9;
+    font-size: 15px;
+    cursor: pointer;
+    touch-action: manipulation;
+}
+.field-add-bar .fa-tool span { font-size: 11px; font-weight: 600; }
+.field-add-bar .fa-tool.active { background: #2563EB; border-color: #60A5FA; }
+.field-add-bar .fa-tool.primary { background: #EC4899; border-color: #F9A8D4; color: #FFFFFF; }
+.field-add-bar .fa-tool:disabled { opacity: 0.4; cursor: default; }
+
+#map.field-add-drawing, #map.field-add-drawing .leaflet-interactive { cursor: crosshair !important; }
+.fa-vertex-wrap { background: transparent !important; border: none !important; }
+.fa-vertex {
+    display: block;
+    width: 14px;
+    height: 14px;
+    margin: 4px;
+    border-radius: 50%;
+    background: #FFFFFF;
+    border: 3px solid #EC4899;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+    box-sizing: border-box;
+}
+.fa-vertex.first { background: #EC4899; }
+.fa-vertex.snapped-vertex { border-color: #16A34A; }
+.fa-vertex.snapped-edge { border-color: #2563EB; }
+.fa-snap-ind {
+    display: block;
+    width: 22px;
+    height: 22px;
+    margin: 2px;
+    border-radius: 50%;
+    box-sizing: border-box;
+    border: 3px solid #16A34A;
+    background: rgba(22, 163, 74, 0.18);
+}
+.fa-snap-ind.edge { border-color: #2563EB; background: rgba(37, 99, 235, 0.18); border-radius: 4px; transform: rotate(45deg) scale(0.85); }
+
+/* 상세정보: 현장 추가 표시 */
+.fe-new-tag {
+    font-size: 11px;
+    font-weight: 700;
+    color: #BE185D;
+    background: #FCE7F3;
+    border: 1px solid #F9A8D4;
+    border-radius: 999px;
+    padding: 1px 8px;
+}
+.fe-auto-badge {
+    font-size: 10px;
+    font-weight: 700;
+    color: #0369A1;
+    background: #E0F2FE;
+    border-radius: 4px;
+    padding: 0 4px;
+    margin-left: 2px;
+}
+.fe-btn-del { color: #DC2626 !important; border-color: #FCA5A5 !important; background: #FFF1F2 !important; }
+
+@media (max-width: 768px) {
+    .btn-field-add-fab { width: 42px; height: 42px; font-size: 19px; left: 10px; top: 66px; }
+    .field-add-menu { left: 60px; top: 66px; }
+    .field-add-bar {
+        top: 8px;
+        left: 60px;
+        right: 8px;
+        width: auto;
+        margin: 0;
+        padding: 7px 8px;
+    }
+    .field-add-bar .fab-msg { font-size: 12px; }
+    .field-add-bar .fa-tool { min-width: 0; flex: 1 1 0; padding: 6px 2px 4px; }
+}

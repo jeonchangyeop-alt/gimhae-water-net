@@ -1,0 +1,557 @@
+/**
+ * 김해관망관리 - 현장 추가 (관로·밸브·누수지점·수용가 새로 그리기)
+ *
+ * - 지도 왼쪽 위 [+] 버튼 → 추가할 항목 선택 → 지도에서 위치를 누름
+ *   · 점(밸브·누수지점·수용가): 한 번 누르면 위치 지정, 다시 누르면 옮김, 점을 끌어서 미세 조정
+ *   · 선(상수관로·급수관로): 차례로 눌러 꼭지점 추가, 꼭지점을 끌어서 조정, [완료]
+ * - 스냅: 화면에 보이는 관로의 꼭지점(우선)·선 위에 자동으로 붙음 (자석 버튼으로 켜고 끔)
+ * - [내 위치]: GPS 현재 위치에 점을 찍음 (스냅 적용)
+ * - 위치를 확정하면 주소·소블록·인근 관로(관리번호·용도·관종·구경)를 자동으로 채운 속성 입력창이 열리고,
+ *   [신규 등록 저장]을 누르면 해당 레이어(밸브는 밸브류, 누수는 누수지점 …)에 추가됨 (저장: js/facilityEditor.js)
+ */
+(function () {
+    'use strict';
+
+    const TYPES = {
+        lm: { name: '상수관로', geom: 'line', snap: true, color: '#0040FF' },
+        sp: { name: '급수관로', geom: 'line', snap: true, color: '#06B6D4' },
+        valve: { name: '밸브', geom: 'point', snap: true, color: '#F59E0B' },
+        leak: { name: '누수지점', geom: 'point', snap: true, color: '#DC2626' },
+        consumer: { name: '수용가', geom: 'point', snap: false, color: '#10B981' }
+    };
+    const LS_SNAP = 'field_add_snap_v1';
+    const isTouch = () => (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) || ('ontouchstart' in window);
+
+    let st = null; // { t, type, pts:[{lat,lng,snap}], phase:'draw'|'form', group, line, rubber, ind, markers:[] }
+    let snapOn = true;
+    try { snapOn = localStorage.getItem(LS_SNAP) !== 'false'; } catch (e) {}
+
+    const $ = (id) => document.getElementById(id);
+    const mm = () => window.mapManager;
+    const map = () => (window.mapManager && window.mapManager.map) || null;
+
+    // ───────────────────────── 스냅 ─────────────────────────
+    // 화면 픽셀 기준 반경 안의 관로 꼭지점(우선) 또는 선 위 가장 가까운 점
+    function snapLatLng(ll, opts) {
+        const m = mm(), mp = map();
+        const out = { lat: ll.lat, lng: ll.lng, kind: null, pipe: null };
+        if (!m || !mp) return out;
+        const useSnap = opts && opts.force !== undefined ? opts.force : (snapOn && st && st.type.snap !== false);
+        if (!useSnap) return out;
+        const tol = isTouch() ? 24 : 14;
+        const cp = mp.latLngToContainerPoint(ll);
+        const mpp = 40075016.686 * Math.cos(ll.lat * Math.PI / 180) / Math.pow(2, mp.getZoom() + 8);
+        const dLat = (tol * mpp * 1.6) / 111320;
+        const dLng = dLat / Math.cos(ll.lat * Math.PI / 180);
+        const vis = m.layerVisibility || {};
+        const cands = [];
+        if (vis.pipesLm && m.spatialIndexLm) m.spatialIndexLm.query(ll.lat - dLat, ll.lat + dLat, ll.lng - dLng, ll.lng + dLng, cands);
+        if (vis.pipesLm2 && m.spatialIndexLm2) m.spatialIndexLm2.query(ll.lat - dLat, ll.lat + dLat, ll.lng - dLng, ll.lng + dLng, cands);
+        if (vis.servicePipes && m.spatialIndexSp) m.spatialIndexSp.query(ll.lat - dLat, ll.lat + dLat, ll.lng - dLng, ll.lng + dLng, cands);
+        const FE = window.FacilityEditor;
+        if (FE) FE.addedFeatures().forEach(a => {
+            if (a._geom !== 'line' || !a._bb) return;
+            if (a._vis && vis[a._vis] === false) return;
+            const bb = a._bb;
+            if (bb[1] < ll.lat - dLat || bb[0] > ll.lat + dLat || bb[3] < ll.lng - dLng || bb[2] > ll.lng + dLng) return;
+            cands.push(a);
+        });
+        // 그리는 중인 선의 앞 꼭지점에도 붙음 (닫힌 선·되돌아가기)
+        const own = st && st.type.geom === 'line' && st.pts.length >= 2 ? st.pts.slice(0, -1) : [];
+
+        let bestV = null, bv = tol, bestE = null, be = tol;
+        const seen = new Set();
+        for (let i = 0; i < cands.length; i++) {
+            const p = cands[i];
+            if (seen.has(p)) continue;
+            seen.add(p);
+            const cs = p.coordinates || p.c;
+            if (!cs || cs.length < 2) continue;
+            let prev = mp.latLngToContainerPoint(cs[0]);
+            for (let j = 0; j < cs.length; j++) {
+                const q = j === 0 ? prev : mp.latLngToContainerPoint(cs[j]);
+                const dv = Math.hypot(q.x - cp.x, q.y - cp.y);
+                if (dv < bv) { bv = dv; bestV = { lat: cs[j][0], lng: cs[j][1], pipe: p }; }
+                if (j > 0) {
+                    const dx = q.x - prev.x, dy = q.y - prev.y;
+                    const L2 = dx * dx + dy * dy;
+                    if (L2 > 0) {
+                        const t = Math.max(0, Math.min(1, ((cp.x - prev.x) * dx + (cp.y - prev.y) * dy) / L2));
+                        const de = Math.hypot(prev.x + t * dx - cp.x, prev.y + t * dy - cp.y);
+                        if (de < be) {
+                            be = de;
+                            const a = cs[j - 1], b = cs[j];
+                            bestE = { lat: a[0] + (b[0] - a[0]) * t, lng: a[1] + (b[1] - a[1]) * t, pipe: p };
+                        }
+                    }
+                }
+                prev = q;
+            }
+        }
+        own.forEach(pt => {
+            const q = mp.latLngToContainerPoint([pt.lat, pt.lng]);
+            const dv = Math.hypot(q.x - cp.x, q.y - cp.y);
+            if (dv < bv) { bv = dv; bestV = { lat: pt.lat, lng: pt.lng, pipe: null }; }
+        });
+        // 꼭지점이 반경 안에 있으면 꼭지점 우선
+        if (bestV) return { lat: bestV.lat, lng: bestV.lng, kind: 'vertex', pipe: bestV.pipe };
+        if (bestE) return { lat: bestE.lat, lng: bestE.lng, kind: 'edge', pipe: bestE.pipe };
+        return out;
+    }
+
+    // 레이어 켜짐과 상관없이 가장 가까운 관로 (자동 기입용)
+    function nearestPipeAny(lat, lng, maxM) {
+        const m = mm();
+        if (!m) return null;
+        const dLat = (maxM / 111000) * 1.5;
+        const dLng = dLat / Math.cos(lat * Math.PI / 180);
+        const cands = [];
+        [m.spatialIndexLm, m.spatialIndexLm2, m.spatialIndexSp].forEach(ix => {
+            if (ix) ix.query(lat - dLat, lat + dLat, lng - dLng, lng + dLng, cands);
+        });
+        const FE = window.FacilityEditor;
+        if (FE) FE.addedFeatures().forEach(a => { if (a._geom === 'line') cands.push(a); });
+        let best = null, bd = maxM;
+        for (const p of cands) {
+            const cs = p.coordinates || p.c;
+            if (!cs || cs.length < 2) continue;
+            for (let j = 0; j < cs.length - 1; j++) {
+                const d = m.distToSegmentMeters(lat, lng, cs[j][0], cs[j][1], cs[j + 1][0], cs[j + 1][1]);
+                if (d < bd) { bd = d; best = p; }
+            }
+        }
+        return best ? { pipe: best, dist: bd } : null;
+    }
+
+    function lengthM(pts) {
+        let s = 0;
+        for (let i = 1; i < pts.length; i++) {
+            const a = pts[i - 1], b = pts[i];
+            const R = 6371008.8, toR = Math.PI / 180;
+            const dLat = (b.lat - a.lat) * toR, dLng = (b.lng - a.lng) * toR;
+            const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * toR) * Math.cos(b.lat * toR) * Math.sin(dLng / 2) ** 2;
+            s += 2 * R * Math.asin(Math.sqrt(h));
+        }
+        return s;
+    }
+
+    // ───────────────────────── 화면 (메뉴·도구 막대·미리보기) ─────────────────────────
+    function toggleMenu(show) {
+        const menu = $('fieldAddMenu');
+        if (!menu) return;
+        const on = show !== undefined ? show : menu.style.display === 'none';
+        menu.style.display = on ? 'block' : 'none';
+        $('btnFieldAdd') && $('btnFieldAdd').classList.toggle('active', on);
+    }
+
+    function setHint() {
+        if (!st) return;
+        const t = st.type;
+        const n = st.pts.length;
+        $('fieldAddTitle').textContent = `${t.name} 추가`;
+        let hint;
+        if (t.geom === 'point') {
+            hint = n ? '위치를 옮기려면 다시 누르거나 점을 끄세요 · [완료]로 속성 입력' : '지도에서 위치를 누르세요';
+        } else {
+            hint = n === 0 ? '시작점을 누르세요' : n === 1 ? '다음 꼭지점을 누르세요' : `꼭지점 ${n}개 · ${lengthM(st.pts).toFixed(1)}m · [완료]로 속성 입력`;
+        }
+        if (snapOn && t.snap !== false) hint += ' · 관로에 자동으로 붙음';
+        $('fieldAddHint').textContent = hint;
+        const done = $('faDone');
+        if (done) done.disabled = t.geom === 'point' ? n < 1 : n < 2;
+        const undo = $('faUndo');
+        if (undo) undo.style.display = t.geom === 'line' ? '' : 'none';
+        const snapBtn = $('faSnap');
+        if (snapBtn) snapBtn.classList.toggle('active', snapOn);
+    }
+
+    function vertexIcon(snapKind, first) {
+        return L.divIcon({
+            className: 'fa-vertex-wrap',
+            html: `<span class="fa-vertex ${snapKind ? 'snapped-' + snapKind : ''} ${first ? 'first' : ''}"></span>`,
+            iconSize: [22, 22],
+            iconAnchor: [11, 11]
+        });
+    }
+
+    function redrawPreview() {
+        if (!st || !st.group) return;
+        const mp = map();
+        st.markers.forEach(mk => st.group.removeLayer(mk));
+        st.markers = [];
+        const lls = st.pts.map(p => [p.lat, p.lng]);
+        if (st.type.geom === 'line') {
+            if (!st.line) {
+                st.line = L.polyline([], { color: '#EC4899', weight: 4, opacity: 0.95, interactive: false }).addTo(st.group);
+            }
+            st.line.setLatLngs(lls);
+        }
+        st.pts.forEach((p, i) => {
+            const mk = L.marker([p.lat, p.lng], {
+                icon: vertexIcon(p.snap, st.type.geom === 'line' && i === 0),
+                draggable: true,
+                autoPan: true,
+                zIndexOffset: 1000,
+                keyboard: false
+            });
+            mk.on('drag', (e) => {
+                const ll = e.target.getLatLng();
+                const s = snapLatLng(ll);
+                st.pts[i] = { lat: ll.lat, lng: ll.lng, snap: null, pipe: null };
+                if (st.line) st.line.setLatLngs(st.pts.map(q => [q.lat, q.lng]));
+                showIndicator(s.kind ? s : null);
+            });
+            mk.on('dragend', (e) => {
+                const ll = e.target.getLatLng();
+                const s = snapLatLng(ll);
+                st.pts[i] = { lat: s.lat, lng: s.lng, snap: s.kind, pipe: s.pipe };
+                showIndicator(null);
+                redrawPreview();
+                setHint();
+            });
+            mk.addTo(st.group);
+            st.markers.push(mk);
+        });
+        if (mp) updateRubber(null);
+    }
+
+    function showIndicator(s) {
+        if (!st || !st.group) return;
+        if (!s) {
+            if (st.ind) { st.group.removeLayer(st.ind); st.ind = null; }
+            return;
+        }
+        const icon = L.divIcon({ className: 'fa-vertex-wrap', html: `<span class="fa-snap-ind ${s.kind}"></span>`, iconSize: [26, 26], iconAnchor: [13, 13] });
+        if (!st.ind) st.ind = L.marker([s.lat, s.lng], { icon, interactive: false, keyboard: false, zIndexOffset: 900 }).addTo(st.group);
+        else { st.ind.setLatLng([s.lat, s.lng]); st.ind.setIcon(icon); }
+    }
+
+    function updateRubber(ll) {
+        if (!st || st.type.geom !== 'line' || !st.group) return;
+        const last = st.pts[st.pts.length - 1];
+        if (!ll || !last) {
+            if (st.rubber) { st.group.removeLayer(st.rubber); st.rubber = null; }
+            return;
+        }
+        const lls = [[last.lat, last.lng], [ll.lat, ll.lng]];
+        if (!st.rubber) st.rubber = L.polyline(lls, { color: '#EC4899', weight: 2, dashArray: '6 5', opacity: 0.9, interactive: false }).addTo(st.group);
+        else st.rubber.setLatLngs(lls);
+    }
+
+    // ───────────────────────── 그리기 진행 ─────────────────────────
+    function start(t) {
+        const mp = map();
+        if (!mp || !TYPES[t]) return;
+        if (st) stop();
+        // 이미 열린 신규 등록 입력창이 있으면 정리
+        if (window.FacilityEditor && window.FacilityEditor.cancelDraft) window.FacilityEditor.cancelDraft();
+        toggleMenu(false);
+        if (typeof window.closeSidePanel === 'function') window.closeSidePanel();
+        st = { t, type: TYPES[t], pts: [], phase: 'draw', group: L.layerGroup().addTo(mp), line: null, rubber: null, ind: null, markers: [] };
+        if (mp.doubleClickZoom) mp.doubleClickZoom.disable();
+        mp.getContainer().classList.add('field-add-drawing');
+        $('fieldAddBar').style.display = 'flex';
+        $('btnFieldAdd') && $('btnFieldAdd').classList.add('drawing');
+        mp.on('click', onMapClick);
+        mp.on('mousemove', onMouseMove);
+        mp.on('dblclick', onDblClick);
+        mp.on('zoomend', onZoomEnd);
+        // 점 레이어는 확대해야 보이므로 너무 넓게 보고 있으면 확대
+        if (mp.getZoom() < 17) mp.setZoom(17);
+        setHint();
+    }
+
+    function stop() {
+        const mp = map();
+        if (mp) {
+            mp.off('click', onMapClick);
+            mp.off('mousemove', onMouseMove);
+            mp.off('dblclick', onDblClick);
+            mp.off('zoomend', onZoomEnd);
+            if (mp.doubleClickZoom) mp.doubleClickZoom.enable();
+            mp.getContainer().classList.remove('field-add-drawing');
+        }
+        if (st && st.group && mp) mp.removeLayer(st.group);
+        st = null;
+        if ($('fieldAddBar')) $('fieldAddBar').style.display = 'none';
+        $('btnFieldAdd') && $('btnFieldAdd').classList.remove('drawing');
+    }
+
+    function addPoint(ll) {
+        if (!st || st.phase !== 'draw') return;
+        const s = snapLatLng(ll);
+        const pt = { lat: s.lat, lng: s.lng, snap: s.kind, pipe: s.pipe };
+        if (st.type.geom === 'point') st.pts = [pt];
+        else {
+            const last = st.pts[st.pts.length - 1];
+            if (last && Math.abs(last.lat - pt.lat) < 1e-9 && Math.abs(last.lng - pt.lng) < 1e-9) return; // 같은 점 두 번
+            st.pts.push(pt);
+        }
+        showIndicator(null);
+        redrawPreview();
+        setHint();
+    }
+
+    function onMapClick(e) { addPoint(e.latlng); }
+
+    let moveRaf = 0, moveLL = null;
+    function onMouseMove(e) {
+        if (!st || st.phase !== 'draw' || isTouch()) return;
+        moveLL = e.latlng;
+        if (moveRaf) return;
+        moveRaf = requestAnimationFrame(() => {
+            moveRaf = 0;
+            if (!st || !moveLL) return;
+            const s = snapLatLng(moveLL);
+            showIndicator(s.kind ? s : null);
+            updateRubber(s.kind ? s : moveLL);
+        });
+    }
+    function onDblClick(e) {
+        if (st && st.type.geom === 'line' && st.pts.length >= 2) finish();
+    }
+    function onZoomEnd() { if (st) setHint(); }
+
+    function undo() {
+        if (!st || !st.pts.length) return;
+        st.pts.pop();
+        redrawPreview();
+        setHint();
+    }
+
+    function useGps() {
+        const m = mm();
+        const go = (lat, lng) => {
+            const mp = map();
+            if (mp) mp.setView([lat, lng], Math.max(mp.getZoom(), 18));
+            setTimeout(() => addPoint(L.latLng(lat, lng)), 350);
+        };
+        if (m && m.currentUserLatLng) {
+            const c = m.currentUserLatLng;
+            go(c.lat !== undefined ? c.lat : c[0], c.lng !== undefined ? c.lng : c[1]);
+            return;
+        }
+        if (!navigator.geolocation) { alert('이 기기에서는 위치(GPS)를 사용할 수 없습니다.'); return; }
+        $('fieldAddHint').textContent = '내 위치를 찾는 중…';
+        navigator.geolocation.getCurrentPosition(
+            (pos) => go(pos.coords.latitude, pos.coords.longitude),
+            () => { alert('현재 위치를 가져오지 못했습니다. 위치 권한을 확인해 주세요.'); setHint(); },
+            { enableHighAccuracy: true, timeout: 10000, maximumAge: 5000 }
+        );
+    }
+
+    // ───────────────────────── 위치 확정 → 자동 기입 → 속성 입력창 ─────────────────────────
+    async function finish() {
+        if (!st || st.phase !== 'draw') return;
+        const t = st.t, type = st.type;
+        if (type.geom === 'point' ? st.pts.length < 1 : st.pts.length < 2) return;
+        const FE = window.FacilityEditor;
+        if (!FE) return;
+        await FE.loadAttrs();
+        const m = mm();
+        const pts = st.pts.slice();
+        const id = 'ADD-' + Date.now().toString(36).toUpperCase() + Math.random().toString(36).slice(2, 5).toUpperCase();
+        const mid = type.geom === 'point' ? pts[0] : pts[Math.floor((pts.length - 1) / 2)];
+        let midLat = mid.lat, midLng = mid.lng;
+        if (type.geom === 'line' && pts.length % 2 === 0) {
+            const a = pts[pts.length / 2 - 1], b = pts[pts.length / 2];
+            midLat = (a.lat + b.lat) / 2; midLng = (a.lng + b.lng) / 2;
+        }
+
+        const auto = { addrPending: true };
+        auto.blk = (m && m.findContainingBlock && m.findContainingBlock(midLat, midLng)) || '';
+        const info = (p, d) => (p ? FE.pipeInfo(p, d) : null);
+        const init = {};
+        const year = String(new Date().getFullYear());
+        if (type.geom === 'point') {
+            const p0 = pts[0];
+            const near = p0.pipe ? { pipe: p0.pipe, dist: 0 } : nearestPipeAny(p0.lat, p0.lng, 30);
+            auto.near = near ? info(near.pipe, near.dist) : null;
+            const n = auto.near;
+            if (t === 'valve') {
+                Object.assign(init, { cde: 'SA200', year, dia: n && n.dia ? n.dia : '', turn: '', state: '열림' });
+            } else if (t === 'leak') {
+                const today = new Date();
+                const pad = (x) => String(x).padStart(2, '0');
+                Object.assign(init, {
+                    date: `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`,
+                    part: n ? (n.layer === '급수관로' ? '급수관' : '배수관(본관)') : '',
+                    cause: '', mat: n ? n.mat : '', dia: n ? n.dia : '', qty: '', state: '미복구', rdate: ''
+                });
+            } else if (t === 'consumer') {
+                Object.assign(init, { name: '', cno: '', mno: '', dia: '', cat: '' });
+            }
+        } else {
+            const a = pts[0], b = pts[pts.length - 1];
+            auto.start = a.pipe ? info(a.pipe, 0) : null;
+            auto.end = b.pipe ? info(b.pipe, 0) : null;
+            const ref = auto.start || auto.end;
+            Object.assign(init, {
+                year,
+                mat: ref ? ref.mat : '',
+                dia: ref ? ref.dia : '',
+                len: lengthM(pts).toFixed(1),
+                dep: ''
+            });
+        }
+
+        const draft = {
+            id, t, _draft: true, _added: true, _geom: type.geom, auto, init,
+            facilityType: { valve: 'VALVE', leak: 'LEAK', consumer: 'CONSUMER' }[t] || 'PIPE'
+        };
+        if (type.geom === 'point') { draft.lat = pts[0].lat; draft.lng = pts[0].lng; }
+        else draft.coordinates = pts.map(p => [p.lat, p.lng]);
+
+        // 그리기 끝: 미리보기 대신 선택 표시(노란색)로 위치 표시, 속성 입력창 열기
+        st.phase = 'form';
+        st.draft = draft;
+        const mp = map();
+        if (mp) {
+            mp.off('click', onMapClick);
+            mp.off('mousemove', onMouseMove);
+            mp.off('dblclick', onDblClick);
+            if (mp.doubleClickZoom) mp.doubleClickZoom.enable();
+            mp.getContainer().classList.remove('field-add-drawing');
+            if (st.group) mp.removeLayer(st.group);
+            st.group = null;
+        }
+        $('fieldAddBar').style.display = 'none';
+        $('btnFieldAdd') && $('btnFieldAdd').classList.remove('drawing');
+        if (m) {
+            if (type.geom === 'point') m.setGisSelection({ kind: 'point', lat: draft.lat, lng: draft.lng, item: draft });
+            else m.setGisSelection({ kind: 'line', item: draft });
+        }
+        if (typeof window.onFacilitySelected === 'function') await window.onFacilitySelected(draft);
+        // 패널이 열려 지도 크기가 바뀐 뒤, 추가한 위치가 보이게 이동
+        setTimeout(() => {
+            const mp2 = map();
+            if (mp2 && st && st.draft === draft) mp2.panTo([midLat, midLng], { animate: true });
+        }, 450);
+
+        // 주소는 인터넷 조회라 나중에 채움
+        if (m && typeof m.resolveAddressAt === 'function') {
+            const timeout = new Promise(r => setTimeout(() => r(null), 5000));
+            let ad = null;
+            try { ad = await Promise.race([m.resolveAddressAt(midLat, midLng), timeout]); } catch (e) { ad = null; }
+            draft.auto.road = (ad && ad.road) || '';
+            draft.auto.parcel = (ad && ad.parcel) || '';
+            if (ad && ad.nearRoad) draft.auto.nearRoad = ad.nearRoad;
+            delete draft.auto.addrPending;
+            FE.refreshDraftAddress(draft);
+        }
+    }
+
+    // ───────────────────────── 지도에서 현장 추가 시설물 선택 ─────────────────────────
+    function hitTest(ll) {
+        const FE = window.FacilityEditor, mp = map(), m = mm();
+        if (!FE || !mp || !m) return null;
+        const list = FE.addedFeatures();
+        if (!list.length) return null;
+        const vis = m.layerVisibility || {};
+        const z = mp.getZoom();
+        const cp = mp.latLngToContainerPoint(ll);
+        let best = null, bd = isTouch() ? 22 : 16;
+        for (const a of list) {
+            if (a._vis && vis[a._vis] === false) continue;
+            if (a._geom === 'point') {
+                if (z < 15) continue;
+                const q = mp.latLngToContainerPoint([a.lat, a.lng]);
+                const d = Math.hypot(q.x - cp.x, q.y - cp.y);
+                if (d < bd) { bd = d; best = a; }
+            }
+        }
+        if (best) return best;
+        bd = isTouch() ? 16 : 10;
+        for (const a of list) {
+            if (a._geom !== 'line' || z < 14) continue;
+            if (a._vis && vis[a._vis] === false) continue;
+            const cs = a.coordinates;
+            let prev = mp.latLngToContainerPoint(cs[0]);
+            for (let j = 1; j < cs.length; j++) {
+                const q = mp.latLngToContainerPoint(cs[j]);
+                const dx = q.x - prev.x, dy = q.y - prev.y, L2 = dx * dx + dy * dy;
+                const t = L2 ? Math.max(0, Math.min(1, ((cp.x - prev.x) * dx + (cp.y - prev.y) * dy) / L2)) : 0;
+                const d = Math.hypot(prev.x + t * dx - cp.x, prev.y + t * dy - cp.y);
+                if (d < bd) { bd = d; best = a; }
+                prev = q;
+            }
+        }
+        return best;
+    }
+
+    // ───────────────────────── 등록 결과 연동 ─────────────────────────
+    function onDraftSaved() { stop(); }
+    function onDraftCancelled() {
+        if (!st) return;
+        const m = mm();
+        if (st.phase === 'form' && m) m.clearGisSelection();
+        stop();
+    }
+    function onPanelClosed() {
+        if (st && st.phase === 'form' && window.FacilityEditor) window.FacilityEditor.cancelDraft();
+        if (st && st.phase === 'form') stop();
+    }
+
+    // ───────────────────────── 초기화 ─────────────────────────
+    function init() {
+        const fab = $('btnFieldAdd');
+        if (!fab) return;
+        fab.addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (st && st.phase === 'draw') {
+                if (st.pts.length && !confirm('그리던 내용을 취소할까요?')) return;
+                stop();
+                return;
+            }
+            toggleMenu();
+        });
+        document.querySelectorAll('#fieldAddMenu .fam-item').forEach(b => {
+            b.addEventListener('click', (e) => { e.stopPropagation(); start(b.dataset.t); });
+        });
+        document.addEventListener('click', (e) => {
+            const menu = $('fieldAddMenu');
+            if (menu && menu.style.display !== 'none' && !menu.contains(e.target) && e.target !== fab) toggleMenu(false);
+        });
+        const bar = $('fieldAddBar');
+        if (bar) {
+            // 도구 막대를 누를 때 지도 클릭으로 전달되지 않게
+            L.DomEvent.disableClickPropagation(bar);
+            L.DomEvent.disableScrollPropagation(bar);
+        }
+        $('faSnap').addEventListener('click', () => {
+            snapOn = !snapOn;
+            try { localStorage.setItem(LS_SNAP, snapOn ? 'true' : 'false'); } catch (e) {}
+            setHint();
+        });
+        $('faGps').addEventListener('click', useGps);
+        $('faUndo').addEventListener('click', undo);
+        $('faCancel').addEventListener('click', () => {
+            if (st && st.pts.length && !confirm('그리던 내용을 취소할까요?')) return;
+            stop();
+        });
+        $('faDone').addEventListener('click', finish);
+        document.addEventListener('keydown', (e) => {
+            if (!st || st.phase !== 'draw') return;
+            if (e.key === 'Escape') stop();
+            else if (e.key === 'Enter') finish();
+            else if ((e.key === 'Backspace' || (e.key === 'z' && (e.ctrlKey || e.metaKey))) && !/INPUT|TEXTAREA|SELECT/.test((e.target && e.target.tagName) || '')) { e.preventDefault(); undo(); }
+        });
+    }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+    else init();
+
+    window.FieldAdd = {
+        start,
+        stop,
+        finish,
+        undo,
+        addPoint: (lat, lng) => addPoint(L.latLng(lat, lng)),
+        isDrawing: () => !!(st && st.phase === 'draw'),
+        hitTest,
+        snapLatLng,
+        onDraftSaved,
+        onDraftCancelled,
+        onPanelClosed,
+        _state: () => st
+    };
+})();

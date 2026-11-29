@@ -23,7 +23,7 @@
     <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0"></script>
     <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.0.1"></script>
     <!-- 커스텀 스타일 -->
-    <link rel="stylesheet" href="css/style.css?v=20261129E">
+    <link rel="stylesheet" href="css/style.css?v=20261129H">
 </head>
 <body>
 
@@ -1203,6 +1203,29 @@
                 <i class="fa-solid fa-location-crosshairs"></i>
             </button>
 
+            <!-- 현장 추가: 관로·밸브·누수지점·수용가를 지도에 새로 그려 넣기 (js/fieldAdd.js) -->
+            <button type="button" id="btnFieldAdd" class="btn-field-add-fab" title="현장에서 시설물 추가 (관로·밸브·누수지점·수용가)">
+                <i class="fa-solid fa-plus"></i>
+            </button>
+            <div id="fieldAddMenu" class="field-add-menu" style="display:none;">
+                <div class="fam-title">현장 추가 <small>추가할 항목을 고르세요</small></div>
+                <button type="button" class="fam-item" data-t="lm"><span class="fam-ic" style="background:#0040FF;"><i class="fa-solid fa-grip-lines"></i></span>상수관로</button>
+                <button type="button" class="fam-item" data-t="sp"><span class="fam-ic" style="background:#06B6D4;"><i class="fa-solid fa-minus"></i></span>급수관로</button>
+                <button type="button" class="fam-item" data-t="valve"><span class="fam-ic" style="background:#F59E0B;"><i class="fa-solid fa-arrows-split-up-and-left"></i></span>밸브</button>
+                <button type="button" class="fam-item" data-t="leak"><span class="fam-ic" style="background:#DC2626;"><i class="fa-solid fa-droplet"></i></span>누수지점</button>
+                <button type="button" class="fam-item" data-t="consumer"><span class="fam-ic" style="background:#10B981;"><i class="fa-solid fa-house-user"></i></span>수용가</button>
+            </div>
+            <div id="fieldAddBar" class="field-add-bar" style="display:none;">
+                <div class="fab-msg"><b id="fieldAddTitle">밸브 추가</b><span id="fieldAddHint">지도에서 위치를 누르세요</span></div>
+                <div class="fab-tools">
+                    <button type="button" id="faSnap" class="fa-tool active" title="관로 꼭지점·선에 자동으로 붙이기"><i class="fa-solid fa-magnet"></i><span>스냅</span></button>
+                    <button type="button" id="faGps" class="fa-tool" title="내 현재 위치(GPS)에 찍기"><i class="fa-solid fa-location-crosshairs"></i><span>내 위치</span></button>
+                    <button type="button" id="faUndo" class="fa-tool" title="마지막 점 지우기"><i class="fa-solid fa-rotate-left"></i><span>되돌리기</span></button>
+                    <button type="button" id="faCancel" class="fa-tool" title="추가 취소"><i class="fa-solid fa-xmark"></i><span>취소</span></button>
+                    <button type="button" id="faDone" class="fa-tool primary" title="위치 확정 후 속성 입력"><i class="fa-solid fa-check"></i><span>완료</span></button>
+                </div>
+            </div>
+
             <!-- 모바일 전용: 지도 회전 나침반(북쪽 복귀) + 회전 잠금 버튼 (PC 에서는 숨김) -->
             <div id="mapRotateControls" class="map-rotate-controls" style="display:none;">
                 <button type="button" id="btnMapCompass" class="btn-map-rotate-fab" title="북쪽이 위로 오게 되돌리기">
@@ -1828,8 +1851,20 @@
                                     </label>
                                     <span class="glc-sub-badge">746</span>
                                 </div>
-                                
+
                             </div>
+                        </div>
+                    </div>
+
+                    <!-- 10. 누수지점 (현장에서 추가한 지점, 향후 원본 레이어도 이 레이어로 통합 예정) -->
+                    <div class="glc-layer-group" id="grpLayer_fieldLeaks">
+                        <div class="glc-layer-row">
+                            <label class="glc-layer-item">
+                                <input type="checkbox" id="chkLayer_fieldLeaks" class="glc-checkbox" checked data-layer="fieldLeaks">
+                                <span class="glc-indicator" style="background:#DC2626; border-radius:50%;"><i class="fa-solid fa-droplet" style="font-size:7px; color:#fff;"></i></span>
+                                <span class="glc-name">누수지점</span>
+                                <span class="glc-count-badge" id="cntLayer_fieldLeaks">0</span>
+                            </label>
                         </div>
                     </div>
 
@@ -3327,7 +3362,7 @@
 <script src="js/offlineStore.js?v=20261112f"></script>
 <!-- 김해시 실제 관망 GIS 공간데이터셋 (WGS84 변환) -->
 <script src="data/gimhae_gis_dataset.js?v=20261128G"></script>
-<script src="js/map.js?v=20261129G"></script>
+<script src="js/map.js?v=20261129J"></script>
 <!-- 수용가 부과량 데이터 (file:// 환경 CORS 차단 방지 및 고속 로드) -->
 <script defer src="data/consumer_charge_data.js"></script>
 <!-- 1. 유량 및 유수율 관리(수정작업) 100% 검증 기준 데이터셋 -->
@@ -3337,8 +3372,9 @@
 <script src="js/targetManager.js?v=20261121C"></script>
 <!-- 9. 기준 및 근거 AI 어시스턴트 (노트북LM Grounded Engine) -->
 <script src="js/standardsLm.js?v=20261113Q"></script>
-<script src="js/facilityEditor.js?v=20261129F"></script>
-<script src="js/app.js?v=20261129F"></script>
+<script src="js/facilityEditor.js?v=20261129G"></script>
+<script src="js/fieldAdd.js?v=20261129H"></script>
+<script src="js/app.js?v=20261129G"></script>
 
 <script>
     // 카카오톡 인앱 브라우저 감지 시 안내 및 크롬 전환

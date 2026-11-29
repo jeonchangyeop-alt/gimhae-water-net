@@ -28,9 +28,25 @@
         'VLV-': { key: 'valves', name: '밸브류', kind: 'valve' },
         'BIL-': { key: 'billingConsumers', name: '부과 수용가', kind: 'consumer' }
     };
+    // 현장에서 새로 추가한 시설물 (id 'ADD-…', 종류 f.t) → 원래 레이어에 속하게 표시
+    const ADD_TYPES = {
+        lm: { key: 'pipesLm', name: '상수관로', kind: 'pipe', geom: 'line', vis: 'pipesLm', added: true },
+        sp: { key: 'servicePipes', name: '급수관로', kind: 'pipe', geom: 'line', vis: 'servicePipes', added: true },
+        valve: { key: 'valves', name: '밸브류', kind: 'valveNew', geom: 'point', vis: 'valves', added: true },
+        leak: { key: 'fieldLeaks', name: '누수지점', kind: 'leak', geom: 'point', vis: 'fieldLeaks', added: true },
+        consumer: { key: 'billingConsumers', name: '부과 수용가', kind: 'consumerNew', geom: 'point', vis: 'billing', added: true }
+    };
+    const VALVE_TYPES = [
+        { v: 'SA200', l: '제수변' }, { v: 'SA910', l: '제수변(원형)' }, { v: 'SA201', l: '제수변(특수)' },
+        { v: 'SA119', l: '소화전' }, { v: 'SA203', l: '공기변' }, { v: 'SA202', l: '역지변' },
+        { v: 'SA205', l: '이토변' }, { v: 'SA204', l: '감압변' }, { v: 'SA220', l: '밸브기타' }
+    ];
+    const valveTypeName = (cde) => (VALVE_TYPES.find(x => x.v === cde) || {}).l || '';
+
     function layerOf(f) {
         if (!f || !f.id) return null;
         const id = String(f.id);
+        if (id.startsWith('ADD-')) return ADD_TYPES[f.t] || null;
         for (const p of ['LM2-', 'LM-', 'SP-', 'VLV-', 'BIL-']) {
             if (id.startsWith(p)) return LAYERS[p];
         }
@@ -56,8 +72,35 @@
             { key: 'mno', label: '계량기번호', type: 'text' },
             { key: 'dia', label: '계량기 구경', unit: 'mm', type: 'number' },
             { key: 'cat', label: '업종', type: 'text' }
+        ],
+        // 현장 추가 전용
+        valveNew: [
+            { key: 'cde', label: '밸브 종류', type: 'select', options: VALVE_TYPES },
+            { key: 'year', label: '설치년도', type: 'text', placeholder: '예: 2026' },
+            { key: 'dia', label: '구경', unit: 'mm', type: 'number' },
+            { key: 'turn', label: '회전수', unit: '회', type: 'number' },
+            { key: 'state', label: '개폐 상태', type: 'select', options: ['', '열림', '닫힘', '일부 열림'] }
+        ],
+        leak: [
+            { key: 'date', label: '발견일', type: 'date' },
+            { key: 'part', label: '누수 부위', type: 'select', options: ['', '배수관(본관)', '급수관', '계량기', '밸브', '소화전', '기타'] },
+            { key: 'cause', label: '누수 원인', type: 'select', options: ['', '관 파손', '이음부 이탈', '부식', '균열', '외부 충격', '기타'] },
+            { key: 'mat', label: '관종', type: 'text', placeholder: '예: PE' },
+            { key: 'dia', label: '구경', unit: 'mm', type: 'number' },
+            { key: 'qty', label: '추정 누수량', unit: 'm³/일', type: 'number', step: '0.1' },
+            { key: 'state', label: '복구 상태', type: 'select', options: ['미복구', '복구 완료'] },
+            { key: 'rdate', label: '복구일', type: 'date' }
+        ],
+        consumerNew: [
+            { key: 'name', label: '수용가명', type: 'text' },
+            { key: 'cno', label: '수용가번호', type: 'text' },
+            { key: 'mno', label: '계량기번호', type: 'text' },
+            { key: 'dia', label: '계량기 구경', unit: 'mm', type: 'number' },
+            { key: 'cat', label: '업종', type: 'text' }
         ]
     };
+    const optVal = (o) => (typeof o === 'object' ? o.v : o);
+    const optLabel = (o) => (typeof o === 'object' ? `${o.l} (${o.v})` : o);
 
     // ───────────────────────── 추가 속성 (data/gis_attrs.json, 최초 1회 로드) ─────────────────────────
     let attrs = null;
@@ -98,6 +141,12 @@
     }
 
     function originalValues(f, layer, at) {
+        if (layer.added) {
+            // 현장 추가 시설물의 '원본' = 처음 등록할 때 입력한 값
+            const o = {};
+            FIELDS[layer.kind].forEach(fd => { o[fd.key] = (f.init && f.init[fd.key] !== undefined) ? String(f.init[fd.key]) : ''; });
+            return o;
+        }
         if (layer.kind === 'pipe') {
             const p = parsePipeLabel(f.pip_lbl || at.lbl || '');
             return {
@@ -121,6 +170,7 @@
 
     function displayValue(field, v) {
         if (v === undefined || v === null || v === '') return '-';
+        if (field.key === 'cde') return valveTypeName(v) ? `${valveTypeName(v)} (${v})` : String(v);
         if (field.key === 'year' && /^(1900|0000)$/.test(String(v))) return `${v} (미상)`;
         return field.unit ? `${v} ${field.unit}` : String(v);
     }
@@ -138,6 +188,69 @@
         } catch (e) {}
         return null;
     }
+    // ── 현장 추가 시설물: added/{id} = { t, lat,lng | c, auto, init, createdAt, createdBy, deleted? } ──
+    const LS_ADDED = 'gis_added_v1' + (IS_DEV ? '_dev' : '');
+    let addedRaw = {};
+    try { addedRaw = JSON.parse(localStorage.getItem(LS_ADDED) || '{}') || {}; } catch (e) { addedRaw = {}; }
+    let addedObjs = new Map();   // id → 지도용 객체 (삭제 포함)
+    let addedActive = [];        // 지도에 그릴 목록 (삭제 제외)
+    function saveLocalAdded() {
+        try { localStorage.setItem(LS_ADDED, JSON.stringify(addedRaw)); } catch (e) {}
+    }
+    function bboxOf(cs) {
+        let a = Infinity, b = -Infinity, c = Infinity, d = -Infinity;
+        cs.forEach(p => { a = Math.min(a, p[0]); b = Math.max(b, p[0]); c = Math.min(c, p[1]); d = Math.max(d, p[1]); });
+        return [a, b, c, d];
+    }
+    function featureFromRec(id, rec) {
+        const type = ADD_TYPES[rec.t];
+        if (!type) return null;
+        const prev = addedObjs.get(id);
+        const f = prev || { id };
+        Object.assign(f, {
+            t: rec.t, auto: rec.auto || {}, init: rec.init || {}, createdAt: rec.createdAt, createdBy: rec.createdBy,
+            deleted: rec.deleted || null, _rec: rec, _added: true, _geom: type.geom, _vis: type.vis
+        });
+        if (type.geom === 'line') {
+            const cs = (rec.c || []).map(p => [Number(p[0]), Number(p[1])]);
+            f.coordinates = cs;
+            if (typeof window.gisPreprojectCoords === 'function') f._normCoords = window.gisPreprojectCoords(cs);
+            f._bb = cs.length ? bboxOf(cs) : null;
+        } else {
+            f.lat = Number(rec.lat); f.lng = Number(rec.lng);
+            if (typeof window.gisProjectLatLngToNorm === 'function') {
+                const n = window.gisProjectLatLngToNorm(f.lat, f.lng);
+                f._nx = n[0]; f._ny = n[1];
+            }
+        }
+        refreshAddedLook(f);
+        return f;
+    }
+    // 수정값까지 반영한 지도 표시용 값(관경 색상·밸브 심볼·관로 라벨)
+    function refreshAddedLook(f) {
+        const layer = ADD_TYPES[f.t];
+        const v = { ...originalValues(f, layer, {}), ...((current[f.id] && current[f.id].fields) || {}) };
+        f.dia = parseFloat(v.dia) || 0;
+        if (layer.kind === 'valveNew') f.cde = v.cde || 'SA200';
+        if (layer.kind === 'leak') f.state = v.state || '미복구';
+        if (layer.kind === 'pipe') {
+            f.pip_lbl = `${v.year || ''}/${v.mat || ''}/Ø${v.dia || ''}/L${v.len || ''}/D${v.dep || ''}`;
+            delete f._editLbl;
+        }
+    }
+    function rebuildAdded() {
+        const next = new Map();
+        Object.keys(addedRaw || {}).forEach(id => {
+            const f = featureFromRec(id, addedRaw[id]);
+            if (f) next.set(id, f);
+        });
+        addedObjs = next;
+        addedActive = [...next.values()].filter(f => !f.deleted);
+        const cnt = document.getElementById('cntLayer_fieldLeaks');
+        if (cnt) cnt.textContent = addedActive.filter(f => f.t === 'leak').length.toLocaleString();
+        redrawMap();
+    }
+
     let listening = false;
     function listen() {
         if (listening) return;
@@ -148,11 +261,20 @@
             current = snap.val() || {};
             saveLocalCurrent();
             applyAllToMap();
-            if (selected) {
+            if (selected && !selected._draft) {
                 renderDetail(selected);
                 updateHistoryBadge(selected);
             }
         }, () => { listening = false; });
+        db.ref(BASE + '/added').on('value', (snap) => {
+            addedRaw = snap.val() || {};
+            saveLocalAdded();
+            rebuildAdded();
+            if (selected && selected._added && !selected._draft) {
+                const f = addedObjs.get(selected.id);
+                if (f) { selected = f; renderDetail(f); }
+            }
+        });
     }
     // Firebase 초기화가 늦을 수 있어 몇 번 재시도
     let listenTries = 0;
@@ -184,6 +306,7 @@
     // ───────────────────────── 지도 라벨 반영 ─────────────────────────
     let idIndex = null;
     function itemById(id) {
+        if (String(id).startsWith('ADD-')) return addedObjs.get(id) || null;
         const gis = (window.mapManager && window.mapManager.gisData) || window.GIMHAE_GIS_DATA;
         if (!gis) return null;
         if (!idIndex) {
@@ -202,6 +325,11 @@
     function applyToMap(fid, redraw = true) {
         const it = itemById(fid);
         if (!it) return;
+        if (it._added) {
+            refreshAddedLook(it);
+            if (redraw) redrawMap();
+            return;
+        }
         const layer = layerOf(it);
         if (!layer || layer.kind !== 'pipe' || !it.pip_lbl) return;
         const ed = current[fid] && current[fid].fields;
@@ -246,6 +374,7 @@
     }
 
     function subBlockOf(f, layer) {
+        if (layer.added && f.auto && f.auto.blk) return f.auto.blk;
         const mm = window.mapManager;
         const p = midPoint(f);
         if (mm && p && typeof mm.findContainingBlock === 'function') {
@@ -256,6 +385,13 @@
     }
 
     function headerInfo(f, layer, at) {
+        if (layer.added) {
+            const v = { ...originalValues(f, layer, at), ...((current[f.id] && current[f.id].fields) || {}) };
+            if (layer.kind === 'valveNew') return { code: v.cde || '-', codeName: valveTypeName(v.cde) };
+            if (layer.kind === 'leak') return { code: '누수지점', codeName: v.state || '' };
+            if (layer.kind === 'consumerNew') return { code: v.cat || '수용가', codeName: v.name || '' };
+            return { code: layer.name, codeName: v.dia ? `Ø${v.dia}` : '' };
+        }
         if (layer.kind === 'pipe') {
             const code = at.saa || '';
             const names = (attrs && attrs.saaNames) || {};
@@ -273,6 +409,71 @@
         return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
     }
 
+    // ───────────────────────── 현장 추가 시설물: 자동 기입 정보 ─────────────────────────
+    function pipeInfo(p, dist) {
+        const layer = layerOf(p);
+        if (!layer) return null;
+        const at = attrOf(p, layer);
+        const v = effectiveValues(p, layer, at).eff;
+        const saa = at.saa || '';
+        const names = (attrs && attrs.saaNames) || {};
+        return {
+            id: String(p.id), layer: layer.name, ftr: at.ftr ? String(at.ftr) : '',
+            saa: String(saa), saaName: names[saa] || '',
+            year: String(v.year || ''), mat: String(v.mat || ''), dia: String(v.dia || ''),
+            dist: dist !== undefined && dist !== null ? Math.round(dist * 10) / 10 : null
+        };
+    }
+    function pipeText(n) {
+        if (!n) return '-';
+        const spec = [n.year, n.mat, n.dia ? 'Ø' + n.dia : ''].filter(Boolean).join(' ');
+        return `${n.layer} ${n.ftr || n.id}${n.saaName ? ' · ' + n.saaName : ''}${spec ? ' · ' + spec : ''}${n.dist !== null && n.dist !== undefined ? ` (${n.dist}m)` : ''}`;
+    }
+    function addrText(a) {
+        if (!a) return '-';
+        if (a.addrPending) return '주소 찾는 중…';
+        const parts = [];
+        if (a.road) parts.push(esc(a.road));
+        if (a.parcel) parts.push(`<span class="fe-sub">${esc(a.parcel)}</span>`);
+        if (!a.road && a.nearRoad) parts.push(`<span class="fe-sub">인근 건물 ${esc(a.nearRoad)}</span>`);
+        return parts.length ? parts.join('<br>') : '주소 없음';
+    }
+    function addedAutoHtml(f, layer) {
+        const a = f.auto || {};
+        let h = `
+                <div class="fe-item fe-span2 fe-auto">
+                    <span class="fe-label">주소 <span class="fe-auto-badge">자동</span></span>
+                    <span class="fe-val fe-val-sm" id="feAutoAddr">${addrText(a)}</span>
+                </div>`;
+        if (layer.geom === 'line') {
+            h += `
+                <div class="fe-item fe-span2 fe-auto">
+                    <span class="fe-label">시점 연결 <span class="fe-auto-badge">자동</span></span>
+                    <span class="fe-val fe-val-sm">${esc(a.start ? pipeText(a.start) : '연결 없음')}</span>
+                </div>
+                <div class="fe-item fe-span2 fe-auto">
+                    <span class="fe-label">종점 연결 <span class="fe-auto-badge">자동</span></span>
+                    <span class="fe-val fe-val-sm">${esc(a.end ? pipeText(a.end) : '연결 없음')}</span>
+                </div>`;
+        } else {
+            h += `
+                <div class="fe-item fe-span2 fe-auto">
+                    <span class="fe-label">인근 관로 <span class="fe-auto-badge">자동</span></span>
+                    <span class="fe-val fe-val-sm">${esc(a.near ? pipeText(a.near) : '30m 안에 관로 없음')}</span>
+                </div>`;
+        }
+        return h;
+    }
+    function refreshDraftAddress(f) {
+        if (selected !== f) return;
+        const el = document.getElementById('feAutoAddr');
+        if (el) el.innerHTML = addrText(f.auto);
+    }
+    function facilityTypeOf(f) {
+        if (!f || !f._added) return null;
+        return { valve: 'VALVE', leak: 'LEAK', consumer: 'CONSUMER' }[f.t] || 'PIPE';
+    }
+
     function renderDetail(f) {
         const container = document.getElementById('facilityDetailContent');
         const layer = layerOf(f);
@@ -287,13 +488,14 @@
 
         const idText = at.ftr ? `${at.ftr}` : '';
         const fieldHtml = fields.map(fd => {
-            const isEdited = Object.prototype.hasOwnProperty.call(edited, fd.key) && String(edited[fd.key]) !== String(orig[fd.key]);
+            const isEdited = !f._draft && Object.prototype.hasOwnProperty.call(edited, fd.key) && String(edited[fd.key]) !== String(orig[fd.key]);
             let valHtml;
             if (editMode) {
                 if (fd.type === 'select') {
-                    valHtml = `<select class="fe-input" data-key="${fd.key}">${fd.options.map(o => `<option value="${esc(o)}" ${String(eff[fd.key]) === o ? 'selected' : ''}>${o ? esc(o) : '선택 안 함'}</option>`).join('')}</select>`;
+                    valHtml = `<select class="fe-input" data-key="${fd.key}">${fd.options.map(o => `<option value="${esc(optVal(o))}" ${String(eff[fd.key]) === optVal(o) ? 'selected' : ''}>${optVal(o) ? esc(optLabel(o)) : '선택 안 함'}</option>`).join('')}</select>`;
                 } else {
-                    valHtml = `<input class="fe-input" data-key="${fd.key}" type="${fd.type === 'number' ? 'number' : 'text'}" ${fd.step ? `step="${fd.step}"` : ''} inputmode="${fd.type === 'number' ? 'decimal' : 'text'}" value="${esc(eff[fd.key])}" placeholder="${esc(fd.placeholder || '')}">`;
+                    const tp = fd.type === 'number' ? 'number' : (fd.type === 'date' ? 'date' : 'text');
+                    valHtml = `<input class="fe-input" data-key="${fd.key}" type="${tp}" ${fd.step ? `step="${fd.step}"` : ''} inputmode="${fd.type === 'number' ? 'decimal' : 'text'}" value="${esc(eff[fd.key])}" placeholder="${esc(fd.placeholder || '')}">`;
                 }
             } else {
                 valHtml = `<span class="fe-val">${esc(displayValue(fd, eff[fd.key]))}</span>`;
@@ -310,14 +512,17 @@
             <div class="fe-head">
                 <div class="fe-head-row">
                     <span class="fe-layer-tag">${esc(layer.name)}</span>
+                    ${layer.added ? `<span class="fe-new-tag">${f._draft ? '신규 등록' : '현장 추가'}</span>` : ''}
                     <span class="fe-code">${esc(head.code)}</span>
                     ${head.codeName ? `<span class="fe-code-name">${esc(head.codeName)}</span>` : ''}
                 </div>
                 <div class="fe-actions">
                     ${p ? `<button type="button" class="fe-btn fe-btn-rv" id="feBtnRoadview" title="이 위치 로드뷰"><i class="fa-solid fa-street-view"></i></button>` : ''}
+                    ${f._draft ? `<button type="button" class="fe-btn fe-btn-cancel" id="feBtnDraftCancel"><i class="fa-solid fa-xmark"></i> 등록 취소</button>` : `
+                    ${layer.added && !editMode ? `<button type="button" class="fe-btn fe-btn-del" id="feBtnDelete" title="현장 추가 시설물 삭제"><i class="fa-solid fa-trash-can"></i></button>` : ''}
                     <button type="button" class="fe-btn ${editMode ? 'fe-btn-cancel' : 'fe-btn-edit'}" id="feBtnEdit">
                         <i class="fa-solid ${editMode ? 'fa-xmark' : 'fa-pen-to-square'}"></i> ${editMode ? '수정 취소' : '수정'}
-                    </button>
+                    </button>`}
                 </div>
             </div>
             ${title ? `<div class="fe-title">${esc(title)}</div>` : ''}
@@ -339,6 +544,7 @@
                     <span class="fe-label">일평균 사용량</span>
                     <span class="fe-val">${f.day !== undefined ? esc(Number(f.day).toLocaleString()) + ' m³/일' : '-'}</span>
                 </div>` : ''}
+                ${layer.added ? addedAutoHtml(f, layer) : ''}
                 ${fieldHtml}
                 ${layer.kind === 'consumer' && (f.addr || f.oaddr) ? `
                 <div class="fe-item fe-span2">
@@ -346,17 +552,24 @@
                     <span class="fe-val fe-val-sm">${esc(f.addr || f.oaddr)}</span>
                 </div>` : ''}
             </div>
+            ${layer.added && !f._draft ? `
+            <div class="fe-last"><i class="fa-solid fa-circle-plus"></i> 현장 등록 ${esc(formatTime(f.createdAt))} · ${esc(f.createdBy || '-')}</div>` : ''}
             ${cur && cur.at ? `
             <div class="fe-last">
                 <i class="fa-solid fa-clock-rotate-left"></i>
                 최근 수정 ${esc(formatTime(cur.at))} · ${esc(cur.by || '-')}
                 <button type="button" class="fe-link" id="feBtnShowHistory">수정 이력 ${cur.count ? `(${cur.count})` : ''} 보기</button>
             </div>` : ''}
-            ${editMode ? `<div class="fe-hint"><i class="fa-solid fa-circle-info"></i> 값을 고친 뒤 아래 <b>수정 내용 저장</b>을 누르세요. 원본 값은 그대로 보관됩니다.</div>` : ''}
+            ${f._draft ? `<div class="fe-hint"><i class="fa-solid fa-circle-info"></i> 주소·소블록·인근 관로는 자동으로 들어갔습니다. 나머지 값을 확인한 뒤 아래에 <b>등록자</b>를 적고 <b>신규 등록 저장</b>을 누르세요.</div>`
+                : editMode ? `<div class="fe-hint"><i class="fa-solid fa-circle-info"></i> 값을 고친 뒤 아래 <b>수정 내용 저장</b>을 누르세요. 원본 값은 그대로 보관됩니다.</div>` : ''}
         `;
 
         const btnEdit = document.getElementById('feBtnEdit');
         if (btnEdit) btnEdit.onclick = () => { editMode = !editMode; renderDetail(f); };
+        const btnDraftCancel = document.getElementById('feBtnDraftCancel');
+        if (btnDraftCancel) btnDraftCancel.onclick = () => cancelDraft();
+        const btnDel = document.getElementById('feBtnDelete');
+        if (btnDel) btnDel.onclick = () => deleteAdded(f);
         const btnRv = document.getElementById('feBtnRoadview');
         if (btnRv && p) btnRv.onclick = () => window.mapManager && window.mapManager.openRoadview(p[0], p[1], layer.name);
         const btnHist = document.getElementById('feBtnShowHistory');
@@ -369,24 +582,25 @@
         if (!sec) return;
         sec.style.display = 'block';
         const title = document.getElementById('surveySectionTitle');
-        if (title) title.textContent = '수정 기록 (수정자 · 메모 · 사진)';
+        const isDraft = !!f._draft;
+        if (title) title.textContent = isDraft ? '등록 기록 (등록자 · 메모 · 사진)' : '수정 기록 (수정자 · 메모 · 사진)';
         const dyn = document.getElementById('dynamicSurveyFields');
         if (dyn) dyn.innerHTML = '';
         const surveyor = document.getElementById('inputSurveyor');
         if (surveyor) {
             const lbl = surveyor.closest('.form-group') && surveyor.closest('.form-group').querySelector('.form-label');
-            if (lbl) lbl.textContent = '수정자';
+            if (lbl) lbl.textContent = isDraft ? '등록자' : '수정자';
             surveyor.value = localStorage.getItem('last_surveyor_name') || surveyor.value || '';
-            surveyor.placeholder = '수정자 이름';
+            surveyor.placeholder = isDraft ? '등록자 이름' : '수정자 이름';
         }
         const memo = document.getElementById('inputSurveyMemo');
         if (memo) {
             const lbl = memo.closest('.form-group') && memo.closest('.form-group').querySelector('.form-label');
-            if (lbl) lbl.textContent = '수정 사유 / 메모';
-            memo.placeholder = '예: 현장 확인 결과 구경 150 확인';
+            if (lbl) lbl.textContent = isDraft ? '현장 메모' : '수정 사유 / 메모';
+            memo.placeholder = isDraft ? '예: 도로 굴착 중 미등록 제수변 발견' : '예: 현장 확인 결과 구경 150 확인';
         }
         const btn = document.getElementById('btnSaveSurvey');
-        if (btn) btn.innerHTML = '<i class="fa-solid fa-check"></i> 수정 내용 저장';
+        if (btn) btn.innerHTML = isDraft ? '<i class="fa-solid fa-check"></i> 신규 등록 저장' : '<i class="fa-solid fa-check"></i> 수정 내용 저장';
     }
 
     // 일반(기존) 화면으로 돌아갈 때 하단 입력칸 문구 원래대로
@@ -414,8 +628,9 @@
     }
 
     async function show(f) {
+        if (selected && selected._draft && selected !== f && window.FieldAdd) window.FieldAdd.onDraftCancelled();
         selected = f;
-        editMode = false;
+        editMode = !!f._draft;
         listen();
         await loadAttrs();
         if (selected !== f) return;
@@ -430,6 +645,7 @@
     async function saveFromForm() {
         const f = selected;
         if (!f) return;
+        if (f._draft) return saveDraft(f);
         const layer = layerOf(f);
         const at = attrOf(f, layer);
         const { orig, eff } = effectiveValues(f, layer, at);
@@ -529,6 +745,144 @@
         alert(`[수정 저장 완료] ${layer.name} ${at.ftr || fid}\n${summary}\n${msg}`);
     }
 
+    // ───────────────────────── 현장 추가: 신규 등록 저장 · 등록 취소 · 삭제 ─────────────────────────
+    const r7 = (x) => Math.round(Number(x) * 1e7) / 1e7;
+    const plain = (o) => JSON.parse(JSON.stringify(o, (k, v) => (v === undefined ? null : v)));
+
+    async function writeUpdates(updates) {
+        const db = getDb();
+        if (!db) return 'local';
+        try {
+            return await withTimeout(db.ref().update(updates), 6000);
+        } catch (e) {
+            console.warn('[FacilityEditor] 저장 실패:', e);
+            return 'error';
+        }
+    }
+    function newKey(fid) {
+        const db = getDb();
+        try { if (db) return db.ref(BASE + '/history/' + fid).push().key; } catch (e) {}
+        return 'L' + Date.now().toString(36);
+    }
+    function resultMsg(result) {
+        return result === 'ok' ? '클라우드에 저장되어 모든 직원에게 공유됩니다.'
+            : result === 'timeout' ? '기기에 저장했습니다. 인터넷이 연결되면 자동으로 클라우드에 올라갑니다.'
+            : '기기에만 저장했습니다 (클라우드 연결 없음).';
+    }
+
+    async function saveDraft(f) {
+        const layer = layerOf(f);
+        const vals = {};
+        document.querySelectorAll('#facilityDetailContent .fe-input').forEach(inp => {
+            vals[inp.dataset.key] = String(inp.value || '').trim();
+        });
+        const by = (document.getElementById('inputSurveyor')?.value || '').trim();
+        const memo = (document.getElementById('inputSurveyMemo')?.value || '').trim();
+        const photos = (window.__getCurrentPhotos && window.__getCurrentPhotos()) || [];
+        if (!by) {
+            alert('등록자 이름을 입력해 주세요.');
+            document.getElementById('inputSurveyor')?.focus();
+            return;
+        }
+        localStorage.setItem('last_surveyor_name', by);
+
+        const fid = f.id;
+        const now = new Date().toISOString();
+        const auto = { ...(f.auto || {}) };
+        delete auto.addrPending;
+        const rec = plain({ t: f.t, auto, init: vals, createdAt: now, createdBy: by });
+        if (layer.geom === 'line') rec.c = f.coordinates.map(p => [r7(p[0]), r7(p[1])]);
+        else { rec.lat = r7(f.lat); rec.lng = r7(f.lng); }
+        if (memo) rec.memo = memo;
+        const head = headerInfo({ ...f, init: vals }, layer, {});
+
+        const btn = document.getElementById('btnSaveSurvey');
+        if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> 저장 중…'; }
+
+        const key = newKey(fid);
+        const updates = {};
+        updates[BASE + '/added/' + fid] = rec;
+        updates[BASE + '/history/' + fid + '/' + key] = { at: now, by, memo, created: true, photos: photos.length, layer: layer.name, code: head.code };
+        updates[BASE + '/recent/' + key] = { fid, at: now, by, layer: layer.name, code: head.code, summary: '신규 등록' };
+        if (photos.length) {
+            const urls = [];
+            for (const ph of photos.slice(0, MAX_PHOTOS)) {
+                const u = ph.blob ? await blobToDataUrl(ph.blob) : ph.thumb;
+                if (u) urls.push(u);
+            }
+            updates[BASE + '/photos/' + key] = urls;
+        }
+        const result = await writeUpdates(updates);
+        if (btn) btn.disabled = false;
+        if (result === 'error') {
+            if (btn) btn.innerHTML = '<i class="fa-solid fa-check"></i> 신규 등록 저장';
+            alert('클라우드 저장에 실패했습니다. 잠시 후 다시 시도해 주세요.');
+            return;
+        }
+        if (result === 'local') {
+            const h = localHistory();
+            (h[fid] = h[fid] || []).push({ at: now, by, memo, created: true, layer: layer.name, code: head.code });
+            saveLocalHistory(h);
+        }
+        addedRaw[fid] = rec;
+        saveLocalAdded();
+        rebuildAdded();
+        const nf = addedObjs.get(fid);
+        const memoEl = document.getElementById('inputSurveyMemo');
+        if (memoEl) memoEl.value = '';
+        if (window.__clearCurrentPhotos) window.__clearCurrentPhotos();
+        if (window.FieldAdd) window.FieldAdd.onDraftSaved(nf);
+        selected = nf;
+        editMode = false;
+        selectOnMap(nf);
+        if (typeof window.setSidePanelTitle === 'function') window.setSidePanelTitle(nf);
+        renderDetail(nf);
+        setupBottom(nf);
+        updateHistoryBadge(nf);
+        alert(`[신규 등록 완료] ${layer.name} ${head.codeName || head.code}\n${resultMsg(result)}`);
+    }
+
+    function cancelDraft() {
+        if (!selected || !selected._draft) return;
+        selected = null;
+        if (window.FieldAdd) window.FieldAdd.onDraftCancelled();
+        if (typeof window.closeSidePanel === 'function') window.closeSidePanel();
+    }
+
+    async function deleteAdded(f) {
+        const layer = layerOf(f);
+        if (!layer || !layer.added) return;
+        if (!confirm(`${layer.name}(현장 추가) 항목을 지도에서 삭제할까요?\n삭제한 기록은 수정 이력에 남습니다.`)) return;
+        let by = (document.getElementById('inputSurveyor')?.value || '').trim();
+        if (!by) by = (prompt('삭제하는 사람 이름을 입력해 주세요.') || '').trim();
+        if (!by) return;
+        localStorage.setItem('last_surveyor_name', by);
+        const memo = (document.getElementById('inputSurveyMemo')?.value || '').trim();
+        const now = new Date().toISOString();
+        const head = headerInfo(f, layer, {});
+        const key = newKey(f.id);
+        const updates = {};
+        updates[BASE + '/added/' + f.id + '/deleted'] = { at: now, by };
+        updates[BASE + '/history/' + f.id + '/' + key] = { at: now, by, memo, deleted: true, photos: 0, layer: layer.name, code: head.code };
+        updates[BASE + '/recent/' + key] = { fid: f.id, at: now, by, layer: layer.name, code: head.code, summary: '삭제' };
+        const result = await writeUpdates(updates);
+        if (result === 'error') { alert('삭제를 저장하지 못했습니다. 잠시 후 다시 시도해 주세요.'); return; }
+        if (addedRaw[f.id]) addedRaw[f.id].deleted = { at: now, by };
+        saveLocalAdded();
+        rebuildAdded();
+        selected = null;
+        if (typeof window.closeSidePanel === 'function') window.closeSidePanel();
+        alert(`[삭제 완료] ${layer.name} 현장 추가 항목\n${resultMsg(result)}`);
+    }
+
+    function selectOnMap(f) {
+        const mm = window.mapManager;
+        if (!mm || !f) return;
+        if (f._added && f._geom === 'point') mm.setGisSelection({ kind: 'point', lat: f.lat, lng: f.lng, item: f });
+        else if ((f.coordinates || f.c) && typeof mm.highlightGisPipe === 'function') mm.highlightGisPipe(f);
+        else if (typeof mm.highlightGisValve === 'function') mm.highlightGisValve(f);
+    }
+
     // ───────────────────────── 수정 이력 탭 ─────────────────────────
     async function renderHistory(f) {
         const listEl = document.getElementById('historyListContainer');
@@ -576,6 +930,8 @@
                 html += mine.map(h => `
                     <div class="fe-hist-card">
                         <div class="fe-hist-top"><b>${esc(formatTime(h.at))}</b><span>${esc(h.by || '-')}</span></div>
+                        ${h.created ? '<div class="fe-hist-changes"><b>현장 신규 등록</b></div>' : ''}
+                        ${h.deleted ? '<div class="fe-hist-changes"><b style="color:#DC2626;">삭제</b></div>' : ''}
                         ${h.changes && Object.keys(h.changes).length ? `<div class="fe-hist-changes">${Object.keys(h.changes).map(k => {
                             const c = h.changes[k];
                             return `<div><span class="fe-hist-k">${esc(fieldLabel(layer, k))}</span> ${esc(c.from || '-')} → <b>${esc(c.to || '-')}</b>${c.orig !== undefined && c.orig !== c.from ? ` <span class="fe-sub">(원본 ${esc(c.orig || '-')})</span>` : ''}</div>`;
@@ -624,16 +980,27 @@
         const p = midPoint(it);
         if (p) mm.map.setView(p, Math.max(mm.map.getZoom(), 18), { animate: true });
         const layer = layerOf(it);
-        const facilityType = layer && layer.kind === 'valve' ? 'VALVE' : 'PIPE';
-        if (facilityType === 'VALVE' && typeof mm.highlightGisValve === 'function') mm.highlightGisValve(it);
-        else if (typeof mm.highlightGisPipe === 'function') mm.highlightGisPipe(it);
+        const facilityType = facilityTypeOf(it) || (layer && layer.kind === 'valve' ? 'VALVE' : 'PIPE');
+        selectOnMap(it);
         if (typeof window.onFacilitySelected === 'function') {
             window.onFacilitySelected({ ...it, facilityType });
         }
     }
 
+    rebuildAdded();
+
     window.FacilityEditor = {
         handles: (f) => !!layerOf(f),
+        // 현장 추가
+        addedFeatures: () => addedActive,
+        getAdded: (id) => addedObjs.get(id) || null,
+        layerOf,
+        pipeInfo,
+        loadAttrsReady: () => !!attrs,
+        facilityTypeOf,
+        refreshDraftAddress,
+        cancelDraft,
+        _resetDb: () => { listening = false; listen(); },
         show,
         saveFromForm,
         renderHistory,

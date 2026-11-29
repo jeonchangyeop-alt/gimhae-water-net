@@ -4660,6 +4660,10 @@ const PANEL_DEFAULT_TITLE = '관망 DB 및 현장 정보';
 function getLayerTitleForItem(item) {
     if (!item) return PANEL_DEFAULT_TITLE;
     const id = String(item.id || '');
+    if (/^ADD-/.test(id) && window.FacilityEditor) {
+        const L = window.FacilityEditor.layerOf(item);
+        if (L) return item._draft ? `${L.name} · 신규 등록` : `${L.name} · 현장 추가`;
+    }
     if (/^LM2-/.test(id)) return '상수관로(LM2)';
     if (/^LM-/.test(id)) return '상수관로(LM)';
     if (/^SP-/.test(id)) return '급수관로';
@@ -6198,6 +6202,8 @@ function closeSidePanel(e) {
     if (sidePanel) sidePanel.classList.add('collapsed');
     const mainContent = document.querySelector('.main-content');
     if (mainContent) mainContent.classList.remove('side-panel-open');
+    // 신규 등록 입력 중이었다면 등록 취소
+    if (window.FieldAdd) window.FieldAdd.onPanelClosed();
     // 패널을 닫으면 지도 위 선택 표시도 해제
     if (window.mapManager && typeof window.mapManager.clearGisSelection === 'function') {
         window.mapManager.clearGisSelection();

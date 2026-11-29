@@ -2028,6 +2028,88 @@ function initGisCanvasLayerClass() {
                 }
             }
 
+            // 5-0. 현장에서 추가한 시설물 (관로·밸브·누수지점·수용가) - 원래 레이어 켜짐 여부를 따름, 개수가 적어 0.1ms 미만
+            const FE = window.FacilityEditor;
+            const addedList = FE && FE.addedFeatures ? FE.addedFeatures() : null;
+            if (addedList && addedList.length) {
+                const vis = mm.layerVisibility;
+                const addedLabelJobs = [];
+                ctx.save();
+                ctx.lineJoin = 'round';
+                ctx.lineCap = 'round';
+                let valveRot = 0;
+                if (bearingRad) {
+                    valveRot = Math.round((-bearingRad * 180 / Math.PI) / 5) * 5;
+                    valveRot = ((valveRot % 360) + 360) % 360;
+                }
+                for (let i = 0; i < addedList.length; i++) {
+                    const a = addedList[i];
+                    if (a._vis && vis[a._vis] === false) continue;
+                    if (a._geom === 'line') {
+                        if (zoom < 14 || !a._normCoords || a._normCoords.length < 4) continue;
+                        const bb = a._bb;
+                        if (bb && (bb[1] < minLat || bb[0] > maxLat || bb[3] < minLng || bb[2] > maxLng)) continue;
+                        const nc = a._normCoords;
+                        const path = new Path2D();
+                        path.moveTo(nc[0] * scale - originX, nc[1] * scale - originY);
+                        for (let j = 2; j < nc.length; j += 2) path.lineTo(nc[j] * scale - originX, nc[j + 1] * scale - originY);
+                        const isSp = a.t === 'sp';
+                        const w = isSp ? 2 : (a.dia > 250 ? 3 : 2.4);
+                        // 현장 추가 표시: 분홍 테두리
+                        ctx.strokeStyle = 'rgba(236, 72, 153, 0.55)';
+                        ctx.lineWidth = w + 5;
+                        ctx.stroke(path);
+                        ctx.strokeStyle = isSp ? ((mm.pipeColors && mm.pipeColors.servicePipes) || '#00E5FF')
+                            : (a.dia > 250 ? ((mm.pipeColors && mm.pipeColors.d500) || '#DC2626') : ((mm.pipeColors && mm.pipeColors.d250) || '#0040FF'));
+                        ctx.lineWidth = w;
+                        ctx.stroke(path);
+                        if (zoom >= 17 && mm.labelVisibility && mm.labelVisibility[isSp ? 'servicePipes' : 'pipesLm']) addedLabelJobs.push(a);
+                    } else {
+                        if (zoom < 15 || a._nx === undefined) continue;
+                        if (a.lat < minLat || a.lat > maxLat || a.lng < minLng || a.lng > maxLng) continue;
+                        const px = a._nx * scale - originX, py = a._ny * scale - originY;
+                        const zs = zoom >= 17 ? 1.25 : 1.0;
+                        // 현장 추가 표시: 분홍 원
+                        ctx.beginPath();
+                        ctx.arc(px, py, 9 * zs, 0, Math.PI * 2);
+                        ctx.fillStyle = 'rgba(236, 72, 153, 0.18)';
+                        ctx.fill();
+                        ctx.lineWidth = 1.5;
+                        ctx.strokeStyle = 'rgba(236, 72, 153, 0.9)';
+                        ctx.stroke();
+                        if (a.t === 'valve') {
+                            const sprite = this._getValveSprite(a.cde || 'SA200', 5.0 * zs, dpr, valveRot);
+                            ctx.drawImage(sprite, px - sprite._halfCss, py - sprite._halfCss, sprite._cssSize, sprite._cssSize);
+                        } else if (a.t === 'leak') {
+                            const r = 5.5 * zs;
+                            ctx.beginPath();
+                            ctx.arc(px, py, r, 0, Math.PI * 2);
+                            ctx.fillStyle = a.state === '복구 완료' ? '#64748B' : '#DC2626';
+                            ctx.fill();
+                            ctx.lineWidth = 1.5;
+                            ctx.strokeStyle = '#FFFFFF';
+                            ctx.stroke();
+                            ctx.beginPath();
+                            ctx.arc(px, py, r * 0.35, 0, Math.PI * 2);
+                            ctx.fillStyle = '#FFFFFF';
+                            ctx.fill();
+                        } else {
+                            ctx.beginPath();
+                            ctx.arc(px, py, 4.2 * zs, 0, Math.PI * 2);
+                            ctx.fillStyle = '#10B981';
+                            ctx.fill();
+                            ctx.lineWidth = 1;
+                            ctx.strokeStyle = '#FFFFFF';
+                            ctx.stroke();
+                        }
+                    }
+                }
+                ctx.restore();
+                if (addedLabelJobs.length) {
+                    queuePipeLabels(addedLabelJobs, addedLabelJobs.length, (p) => gisPipeLabelText(p.pip_lbl), (mm.labelSizes && mm.labelSizes.pipesLm) || 10, 2.8, () => 4, 1.3);
+                }
+            }
+
             // 5-1. 선택한 시설물 표시 (QField 방식): 관로와 같은 좌표로 그려 정확히 겹침, 라벨은 그 위에 표시
             const sel = mm.gisSelection;
             if (sel) {
@@ -2244,6 +2326,7 @@ class WaterMapManager {
             servicePipes: false,
             valves: true,
             billing: false,
+            fieldLeaks: true, // 현장 추가 누수지점
             hybrid: true,
             cadastral: false
         };
@@ -2689,12 +2772,24 @@ class WaterMapManager {
         // 1. 지도 좌클릭: 컨텍스트 메뉴 닫기 및 시설물 원클릭 선택 / 로드뷰 모드 연동
         this.map.on('click', (e) => {
             this.hideContextMenu();
+            if (window.FieldAdd && window.FieldAdd.isDrawing()) return;
             if (this.isRoadviewMode) {
                 this.openRoadview(e.latlng.lat, e.latlng.lng);
                 return;
             } else if (this.roadviewState.isOpen) {
                 // 로드뷰 활성화 상태에서 지도를 클릭하면 해당 위치로 로드뷰와 지도 마커가 즉시 동기화 이동
                 this.updateRoadviewPosition(e.latlng.lat, e.latlng.lng, this.roadviewState.heading, false);
+                return;
+            }
+
+            // 현장에서 추가한 시설물 (가장 먼저 검사, 개수가 적어 즉시)
+            const clickedAdded = window.FieldAdd ? window.FieldAdd.hitTest(e.latlng) : null;
+            if (clickedAdded) {
+                if (clickedAdded._geom === 'point') this.setGisSelection({ kind: 'point', lat: clickedAdded.lat, lng: clickedAdded.lng, item: clickedAdded });
+                else this.highlightGisPipe(clickedAdded);
+                if (typeof this.onFacilitySelect === 'function') {
+                    this.onFacilitySelect({ ...clickedAdded, facilityType: window.FacilityEditor.facilityTypeOf(clickedAdded) });
+                }
                 return;
             }
 
@@ -2738,6 +2833,9 @@ class WaterMapManager {
         this.map.on('contextmenu', (e) => {
             if (e.originalEvent) {
                 e.originalEvent.preventDefault();
+            }
+            if (window.FieldAdd && window.FieldAdd.isDrawing()) return;
+            if (e.originalEvent) {
                 e.originalEvent.stopPropagation();
             }
             this.handleMapContextMenu(e);
@@ -2890,6 +2988,7 @@ class WaterMapManager {
                 });
 
                 line.on('click', (e) => {
+                    if (window.FieldAdd && window.FieldAdd.isDrawing()) return; // 현장 추가 그리는 중에는 선택 안 함
                     L.DomEvent.stopPropagation(e);
                     if (this.isRoadviewMode || this.roadviewState.isOpen) {
                         this.updateRoadviewPosition(e.latlng.lat, e.latlng.lng, this.roadviewState.heading, false);
@@ -2927,6 +3026,7 @@ class WaterMapManager {
                 });
 
                 marker.on('click', (e) => {
+                    if (window.FieldAdd && window.FieldAdd.isDrawing()) return; // 현장 추가 그리는 중에는 선택 안 함
                     L.DomEvent.stopPropagation(e);
                     if (this.isRoadviewMode || this.roadviewState.isOpen) {
                         this.openRoadview(vlv.lat, vlv.lng, vlv.name);
@@ -2964,6 +3064,7 @@ class WaterMapManager {
                 });
 
                 marker.on('click', (e) => {
+                    if (window.FieldAdd && window.FieldAdd.isDrawing()) return; // 현장 추가 그리는 중에는 선택 안 함
                     L.DomEvent.stopPropagation(e);
                     if (this.isRoadviewMode || this.roadviewState.isOpen) {
                         this.openRoadview(mtr.lat, mtr.lng, mtr.name);
@@ -3002,6 +3103,7 @@ class WaterMapManager {
                 });
 
                 marker.on('click', (e) => {
+                    if (window.FieldAdd && window.FieldAdd.isDrawing()) return; // 현장 추가 그리는 중에는 선택 안 함
                     L.DomEvent.stopPropagation(e);
                     if (this.isRoadviewMode || this.roadviewState.isOpen) {
                         this.openRoadview(prs.lat, prs.lng, prs.name);
@@ -3037,6 +3139,7 @@ class WaterMapManager {
                 });
 
                 marker.on('click', (e) => {
+                    if (window.FieldAdd && window.FieldAdd.isDrawing()) return; // 현장 추가 그리는 중에는 선택 안 함
                     L.DomEvent.stopPropagation(e);
                     if (this.isRoadviewMode || this.roadviewState.isOpen) {
                         this.openRoadview(lk.lat, lk.lng, lk.name);
@@ -3101,6 +3204,17 @@ class WaterMapManager {
             }
         }
         return nearest;
+    }
+
+    /**
+     * 지도 클릭 위치에 선택할 시설물이 있는지 (줌 16 이상에서만 블록보다 시설물 우선)
+     */
+    _hasFacilityAt(ll) {
+        if (!this.map || this.map.getZoom() < 16) return false;
+        if (window.FieldAdd && window.FieldAdd.hitTest(ll)) return true;
+        if (this.layerVisibility.billing && this.findNearestGisBilling(ll.lat, ll.lng, 18)) return true;
+        if (this.findNearestGisValve(ll.lat, ll.lng, 18)) return true;
+        return !!this.findNearestGisPipe(ll.lat, ll.lng, 25);
     }
 
     /**
@@ -3469,7 +3583,10 @@ class WaterMapManager {
                             });
                         }
                     });
-                    poly.on('click', () => {
+                    poly.on('click', (e) => {
+                        if (window.FieldAdd && window.FieldAdd.isDrawing()) return; // 현장 추가 그리는 중에는 선택 안 함
+                        // 확대(16 이상)해서 시설물을 누른 경우에는 블록을 선택·이동하지 않고 시설물 선택(지도 클릭)에 맡김
+                        if (e && e.latlng && this._hasFacilityAt(e.latlng)) return;
                         this.highlightBlock(b.name);
                     });
                     this.layers.blocks.addLayer(poly);
@@ -3496,6 +3613,7 @@ class WaterMapManager {
                     const m = L.marker([res.lat, res.lng], { icon: icon });
                     m.bindTooltip(`<b>${res.name}</b>`, { sticky: true });
                     m.on('click', () => {
+                    if (window.FieldAdd && window.FieldAdd.isDrawing()) return; // 현장 추가 그리는 중에는 선택 안 함
                         this.onFacilitySelect({ ...res, category: '배수지', facilityType: 'RESERVOIR' });
                     });
                     this.layers.reservoirs.addLayer(m);
@@ -3522,6 +3640,7 @@ class WaterMapManager {
                     const m = L.marker([bst.lat, bst.lng], { icon: icon });
                     m.bindTooltip(`<b>${bst.name}</b>`, { sticky: true });
                     m.on('click', () => {
+                    if (window.FieldAdd && window.FieldAdd.isDrawing()) return; // 현장 추가 그리는 중에는 선택 안 함
                         this.onFacilitySelect({ ...bst, category: '가압장', facilityType: 'BOOSTER' });
                     });
                     this.layers.boosters.addLayer(m);
@@ -3549,6 +3668,7 @@ class WaterMapManager {
                     });
                     m.bindTooltip(`<b>${flw.name}</b>`, { sticky: true });
                     m.on('click', () => {
+                    if (window.FieldAdd && window.FieldAdd.isDrawing()) return; // 현장 추가 그리는 중에는 선택 안 함
                         this.onFacilitySelect({ ...flw, category: '유량계', facilityType: 'FLOW_METER' });
                     });
                     this.layers.meters.addLayer(m);
@@ -4855,7 +4975,7 @@ class WaterMapManager {
         }
 
         // 고속 캔버스 레이어로 관리되는 대용량 관로, 밸브 및 부과수용가 레이어: 즉시 redraw (1ms 지연 없음)
-        if (['pipesLm', 'pipesLm2', 'servicePipes', 'valves', 'billing'].includes(layerKey)) {
+        if (['pipesLm', 'pipesLm2', 'servicePipes', 'valves', 'billing', 'fieldLeaks'].includes(layerKey)) {
             if (!skipRedraw && this.gisCanvasLayer) {
                 this.gisCanvasLayer.redraw();
             }
@@ -6143,6 +6263,7 @@ class WaterMapManager {
 
         // 사용자 요청: 지도 위 팝업은 표출하지 않고 핀 마커만 표시, 모든 결과는 우측 패널에만 집중 표출
         this.verifiedMarker.on('click', () => {
+                    if (window.FieldAdd && window.FieldAdd.isDrawing()) return; // 현장 추가 그리는 중에는 선택 안 함
             if (typeof window.showLocationOnRightPanel === 'function') {
                 window.showLocationOnRightPanel(item, nearbySummary, matchedBlock);
             }
