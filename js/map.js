@@ -2028,6 +2028,45 @@ function initGisCanvasLayerClass() {
                 }
             }
 
+            // 5-1. 선택한 시설물 표시 (QField 방식): 관로와 같은 좌표로 그려 정확히 겹침, 라벨은 그 위에 표시
+            const sel = mm.gisSelection;
+            if (sel) {
+                ctx.save();
+                ctx.lineJoin = 'round';
+                ctx.lineCap = 'round';
+                if (sel.kind === 'line' && sel.item) {
+                    const it = sel.item;
+                    const nc = it._normCoords;
+                    const selPath = new Path2D();
+                    if (nc && nc.length >= 4) {
+                        selPath.moveTo(nc[0] * scale - originX, nc[1] * scale - originY);
+                        for (let j = 2; j < nc.length; j += 2) selPath.lineTo(nc[j] * scale - originX, nc[j + 1] * scale - originY);
+                    } else {
+                        const cs = it.coordinates || it.c || [];
+                        cs.forEach((c, j) => { const q = toLocal(c); if (j === 0) selPath.moveTo(q.x, q.y); else selPath.lineTo(q.x, q.y); });
+                    }
+                    ctx.strokeStyle = 'rgba(20, 20, 20, 0.55)';
+                    ctx.lineWidth = 10;
+                    ctx.stroke(selPath);
+                    ctx.strokeStyle = '#FFEB00';
+                    ctx.lineWidth = 7;
+                    ctx.stroke(selPath);
+                } else if (sel.kind === 'point') {
+                    const q = toLocal([sel.lat, sel.lng]);
+                    ctx.beginPath();
+                    ctx.arc(q.x, q.y, 12, 0, Math.PI * 2);
+                    ctx.fillStyle = 'rgba(255, 235, 0, 0.28)';
+                    ctx.fill();
+                    ctx.lineWidth = 6;
+                    ctx.strokeStyle = 'rgba(20, 20, 20, 0.55)';
+                    ctx.stroke();
+                    ctx.lineWidth = 3.5;
+                    ctx.strokeStyle = '#FFEB00';
+                    ctx.stroke();
+                }
+                ctx.restore();
+            }
+
             // 6. 관로 라벨 일괄 배치·표시 (모든 관로·밸브 위에 그림)
             if (labelJobs.length) {
                 this._drawPipeLabels(ctx, labelJobs, zoom, dpr, uprightAngle);
@@ -2690,6 +2729,9 @@ class WaterMapManager {
                 }
                 return;
             }
+
+            // 빈 곳을 누르면 선택 표시 해제
+            this.clearGisSelection();
         });
 
         // 2. 지도 우클릭(마우스 오른쪽 버튼 클릭): 사용자 요청 반영 -> 컨텍스트 메뉴 표출 후 주소 검색 및 로드뷰 선택 가능
@@ -3088,29 +3130,24 @@ class WaterMapManager {
      * 특정 관로 하이라이트 발광 표출
      */
     highlightGisPipe(pipe) {
-        if (!this.layers.highlight) {
-            this.layers.highlight = L.featureGroup().addTo(this.map);
-        }
-        this.layers.highlight.clearLayers();
+        // 선택 표시는 관망 캔버스에 관로와 같은 좌표로 직접 그림(QField 방식 노란 굵은 선) → 확대·이동·회전해도 정확히 겹침
+        if (this.layers.highlight) this.layers.highlight.clearLayers();
         const coords = pipe ? (pipe.coordinates || pipe.c) : null;
-        if (!coords || coords.length < 2) return;
+        this.setGisSelection(coords && coords.length >= 2 ? { kind: 'line', item: pipe } : null);
+    }
 
-        const glow = L.polyline(coords, {
-            color: '#F59E0B',
-            weight: 8,
-            opacity: 0.65,
-            lineCap: 'round',
-            lineJoin: 'round'
-        });
-        const main = L.polyline(coords, {
-            color: '#FFFFFF',
-            weight: 3.5,
-            opacity: 1,
-            lineCap: 'round',
-            lineJoin: 'round'
-        });
-        this.layers.highlight.addLayer(glow);
-        this.layers.highlight.addLayer(main);
+    /**
+     * 지도 위 선택 표시 설정/해제 (null 이면 해제)
+     * - line: 관로(노란 굵은 선 + 어두운 테두리), point: 밸브·수용가(노란 원 테두리)
+     */
+    setGisSelection(sel) {
+        this.gisSelection = sel || null;
+        if (this.gisCanvasLayer) this.gisCanvasLayer.redraw();
+    }
+
+    clearGisSelection() {
+        if (this.layers && this.layers.highlight) this.layers.highlight.clearLayers();
+        if (this.gisSelection) this.setGisSelection(null);
     }
 
     /**
@@ -3152,28 +3189,9 @@ class WaterMapManager {
      * 특정 밸브 발광 하이라이트 표출
      */
     highlightGisValve(valve) {
-        if (!this.layers.highlight) {
-            this.layers.highlight = L.featureGroup().addTo(this.map);
-        }
-        this.layers.highlight.clearLayers();
-        if (!valve || !valve.lat || !valve.lng) return;
-
-        const pulseRing = L.circleMarker([valve.lat, valve.lng], {
-            radius: 13,
-            color: '#F59E0B',
-            fillColor: '#F59E0B',
-            fillOpacity: 0.3,
-            weight: 3
-        });
-        const centerPt = L.circleMarker([valve.lat, valve.lng], {
-            radius: 6,
-            color: '#FFFFFF',
-            fillColor: '#D97706',
-            fillOpacity: 1,
-            weight: 2
-        });
-        this.layers.highlight.addLayer(pulseRing);
-        this.layers.highlight.addLayer(centerPt);
+        if (this.layers.highlight) this.layers.highlight.clearLayers();
+        if (!valve || !valve.lat || !valve.lng) { this.setGisSelection(null); return; }
+        this.setGisSelection({ kind: 'point', lat: valve.lat, lng: valve.lng, item: valve });
     }
 
     /**
@@ -3216,28 +3234,9 @@ class WaterMapManager {
      * 특정 부과 수용가 하이라이트 표출
      */
     highlightGisBilling(consumer) {
-        if (!this.layers.highlight) {
-            this.layers.highlight = L.featureGroup().addTo(this.map);
-        }
-        this.layers.highlight.clearLayers();
-        if (!consumer || !consumer.lat || !consumer.lng) return;
-
-        const pulseRing = L.circleMarker([consumer.lat, consumer.lng], {
-            radius: 14,
-            color: '#10B981',
-            fillColor: '#10B981',
-            fillOpacity: 0.25,
-            weight: 3
-        });
-        const centerPt = L.circleMarker([consumer.lat, consumer.lng], {
-            radius: 6,
-            color: '#FFFFFF',
-            fillColor: '#059669',
-            fillOpacity: 1,
-            weight: 2
-        });
-        this.layers.highlight.addLayer(pulseRing);
-        this.layers.highlight.addLayer(centerPt);
+        if (this.layers.highlight) this.layers.highlight.clearLayers();
+        if (!consumer || !consumer.lat || !consumer.lng) { this.setGisSelection(null); return; }
+        this.setGisSelection({ kind: 'point', lat: consumer.lat, lng: consumer.lng, item: consumer });
     }
 
     /**

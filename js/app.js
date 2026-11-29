@@ -6198,6 +6198,10 @@ function closeSidePanel(e) {
     if (sidePanel) sidePanel.classList.add('collapsed');
     const mainContent = document.querySelector('.main-content');
     if (mainContent) mainContent.classList.remove('side-panel-open');
+    // 패널을 닫으면 지도 위 선택 표시도 해제
+    if (window.mapManager && typeof window.mapManager.clearGisSelection === 'function') {
+        window.mapManager.clearGisSelection();
+    }
     const toggleBtn = document.getElementById('btnToggleSidePanel');
     if (toggleBtn) {
         toggleBtn.classList.add('panel-collapsed');

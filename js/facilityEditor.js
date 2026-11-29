@@ -625,6 +625,8 @@
         if (p) mm.map.setView(p, Math.max(mm.map.getZoom(), 18), { animate: true });
         const layer = layerOf(it);
         const facilityType = layer && layer.kind === 'valve' ? 'VALVE' : 'PIPE';
+        if (facilityType === 'VALVE' && typeof mm.highlightGisValve === 'function') mm.highlightGisValve(it);
+        else if (typeof mm.highlightGisPipe === 'function') mm.highlightGisPipe(it);
         if (typeof window.onFacilitySelected === 'function') {
             window.onFacilitySelected({ ...it, facilityType });
         }
