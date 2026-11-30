@@ -24,6 +24,14 @@
         fail: { name: '조사불가', color: '#DC2626' }
     };
 
+    const KIND = {
+        valve: { name: '밸브조사', color: '#D97706' },
+        boundary: { name: '경계밸브조사', color: '#0D9488' },
+        prv: { name: '감압밸브조사', color: '#7C3AED' },
+        consumer: { name: '수용가조사', color: '#0EA5E9' },
+        other: { name: '기타조사', color: '#64748B' }
+    };
+
     const $ = (id) => document.getElementById(id);
     const esc = (s) => String(s === undefined || s === null ? '' : s)
         .replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
@@ -362,42 +370,357 @@
         redraw();
     }
 
-    function defaultTaskName() {
-        const first = [...sel.keys()][0];
-        const p = first && sel.get(first);
-        const blk = p && mm() && mm().findContainingBlock ? (mm().findContainingBlock(p.lat, p.lng) || '') : '';
-        const kinds = new Set([...sel.keys()].map(id => (/^VLV-/.test(id) ? '밸브' : /^BIL-/.test(id) ? '수용가' : '시설')));
+    // ───────────────────────── 조사 종류 (나중에 종류별 조사 항목·보고서 양식을 붙임) ─────────────────────────
+    // 밸브조사(감압밸브 제외) · 감압밸브조사(SA204, 양식이 다름) · 수용가조사 · 기타(누수지점 등)
+    function kindOf(id) {
+        const it = itemById(id);
+        if (/^VLV-/.test(id)) return it && it.cde === 'SA204' ? 'prv' : 'valve';
+        if (/^BIL-/.test(id)) return 'consumer';
+        if (it && it._added) {
+            if (it.t === 'valve') return it.cde === 'SA204' ? 'prv' : 'valve';
+            if (it.t === 'consumer') return 'consumer';
+        }
+        return 'other';
+    }
+    const kindOfRec = (id, rec) => (rec && KIND[rec.kind] ? rec.kind : kindOf(id));
+
+    function blockNameOf(p) {
+        return p && mm() && mm().findContainingBlock ? (mm().findContainingBlock(p.lat, p.lng) || '') : '';
+    }
+    function defaultTaskName(kind, ids) {
+        // 가장 많이 들어간 블록 이름 + 조사 종류 + 날짜
+        const cnt = new Map();
+        ids.slice(0, 400).forEach(id => {
+            const b = blockNameOf(sel.get(id));
+            if (b) cnt.set(b, (cnt.get(b) || 0) + 1);
+        });
+        const sum = [...cnt.values()].reduce((a, b) => a + b, 0);
+        let blk = [...cnt.entries()].sort((a, b) => b[1] - a[1])[0];
+        if (blk && blk[1] / sum < 0.6) blk = null; // 여러 블록에 걸치면 블록 이름은 넣지 않음
         const d = new Date();
-        return `${blk ? blk + ' ' : ''}${[...kinds].join('·')}조사 ${d.getMonth() + 1}/${d.getDate()}`;
+        return `${blk ? blk[0] + ' ' : ''}${KIND[kind].name} ${d.getMonth() + 1}/${d.getDate()}`;
     }
 
-    async function assign() {
+    // 조사항목 지정 창: 선택한 시설을 조사 종류별로 나눠 각각 작업으로 만듦
+    function assign() {
         if (!sel.size) return;
         const ids = [...sel.keys()];
         const already = ids.filter(id => targets.has(id));
-        const fresh = ids.filter(id => !targets.has(id));
-        if (!fresh.length) { alert('선택한 시설은 모두 이미 조사항목입니다.'); return; }
-        const task = prompt(`선택한 ${fresh.length}개를 조사항목(미조사)으로 지정합니다.${already.length ? `\n(이미 조사항목인 ${already.length}개는 그대로 둡니다)` : ''}\n작업 이름:`, defaultTaskName());
-        if (task === null) return;
-        const by = whoAmI();
-        if (!by) return;
-        const now = new Date().toISOString();
-        const updates = {};
-        fresh.forEach(id => {
-            const p = sel.get(id);
-            const rec = { st: 'todo', task: task.trim(), at: now, by, layer: layerName(id), lat: Math.round(p.lat * 1e7) / 1e7, lng: Math.round(p.lng * 1e7) / 1e7 };
-            updates[PATH + '/' + id] = rec;
-            raw[id] = rec;
-        });
-        const r = await writeUpdates(updates);
-        if (r === 'error') { alert('저장하지 못했습니다. 잠시 후 다시 시도해 주세요.'); return; }
-        try { localStorage.setItem(LS_CACHE, JSON.stringify(raw)); } catch (e) {}
-        rebuild();
-        sel.clear();
-        setHint();
+        const groups = {};
+        ids.filter(id => !targets.has(id)).forEach(id => { (groups[kindOf(id)] = groups[kindOf(id)] || []).push(id); });
+        const kinds = Object.keys(KIND).filter(k => groups[k] && groups[k].length);
+        if (!kinds.length) { alert('선택한 시설은 모두 이미 조사항목입니다.'); return; }
+        const box = openModal('조사항목 지정', `
+            <div class="svm-note">선택한 시설 ${ids.length}개를 조사 종류별로 나눠 작업을 만듭니다.${already.length ? `<br><b>이미 조사항목인 ${already.length}개</b>는 그대로 둡니다.` : ''}</div>
+            ${kinds.map(k => `
+            <div class="svm-kind">
+                <label class="svm-kind-head"><input type="checkbox" data-kind="${k}" checked>
+                    ${k === 'valve'
+                        ? `<select class="svm-input svm-kind-sel" data-kindsel="${k}">${['valve', 'boundary'].map(o => `<option value="${o}">${KIND[o].name}</option>`).join('')}</select>`
+                        : `<span class="sv-kind-badge" style="--kc:${KIND[k].color}">${KIND[k].name}</span>`} <b>${groups[k].length}개</b></label>
+                ${k === 'valve' ? '<div class="svm-hint">블록 경계 제수변 조사라면 \'경계밸브조사\'를 고르세요. 경계 밸브만 고르려면 조건 선택의 \'블록 경계까지 거리\'를 쓰면 됩니다.</div>' : ''}
+                <input type="text" class="svm-input" data-task="${k}" value="${esc(defaultTaskName(k, groups[k]))}" placeholder="작업 이름">
+            </div>`).join('')}
+        `, [{ label: '취소' }, { label: '조사항목 지정', primary: true, onClick: async () => {
+            const picked = kinds.filter(k => box.querySelector(`input[data-kind="${k}"]`).checked);
+            if (!picked.length) { alert('지정할 조사 종류를 하나 이상 고르세요.'); return false; }
+            const by = whoAmI();
+            if (!by) return false;
+            const now = new Date().toISOString();
+            const updates = {};
+            const summary = [];
+            picked.forEach(k => {
+                const ks = box.querySelector(`select[data-kindsel="${k}"]`);
+                const kind = ks ? ks.value : k;
+                const task = (box.querySelector(`input[data-task="${k}"]`).value || '').trim() || defaultTaskName(kind, groups[k]);
+                summary.push(`${task} ${groups[k].length}개`);
+                groups[k].forEach(id => {
+                    const p = sel.get(id);
+                    const rec = { st: 'todo', kind, task, at: now, by, layer: layerName(id), lat: Math.round(p.lat * 1e7) / 1e7, lng: Math.round(p.lng * 1e7) / 1e7 };
+                    updates[PATH + '/' + id] = rec;
+                    raw[id] = rec;
+                });
+            });
+            const r = await writeUpdates(updates);
+            if (r === 'error') { alert('저장하지 못했습니다. 잠시 후 다시 시도해 주세요.'); return false; }
+            try { localStorage.setItem(LS_CACHE, JSON.stringify(raw)); } catch (e) {}
+            // 이번에 지정한 종류만 선택에서 빼고, 지정하지 않은 종류는 선택에 남겨 둠
+            picked.forEach(k => groups[k].forEach(id => sel.delete(id)));
+            rebuild();
+            setHint();
+            redraw();
+            if (!shown) setShown(true);
+            alert(`[조사항목 지정]\n${summary.join('\n')}\n${resultMsg(r)}`);
+            return true;
+        } }]);
+    }
+
+    // ───────────────────────── 조건으로 선택 (레이어 · 범위 · 필드 조건 AND/OR) ─────────────────────────
+    const Q_LAYERS = {
+        valves: {
+            name: '밸브류',
+            list: () => ((mm() && mm().gisData) || {}).valves || [],
+            fields: [
+                { k: 'cde', l: '밸브 종류', type: 'enum', get: (v) => v.cde, opts: () => [['SA200', '제수변'], ['SA910', '제수변(원형)'], ['SA201', '제수변(특수)'], ['SA119', '소화전'], ['SA203', '공기변'], ['SA202', '역지변'], ['SA205', '이토변'], ['SA204', '감압변'], ['SA220', '밸브기타']] },
+                { k: 'dia', l: '구경(mm)', type: 'num', get: (v) => v.dia },
+                { k: 'turn', l: '회전수', type: 'num', get: (v) => v.turn },
+                { k: 'name', l: '규격·명칭', type: 'text', get: (v) => v.name },
+                { k: 'ftr', l: '관리번호', type: 'num', attr: true, get: (v, a) => a.ftr },
+                { k: 'year', l: '설치년도', type: 'num', attr: true, get: (v, a) => (a.ist ? parseInt(String(a.ist).slice(0, 4), 10) : null) },
+                { k: 'bdist', l: '블록 경계까지 거리(m)', type: 'num', get: (v) => blockEdgeDist(v) },
+                { k: 'id', l: '시설번호(VLV-)', type: 'text', get: (v) => v.id }
+            ]
+        },
+        billing: {
+            name: '부과 수용가',
+            list: () => ((mm() && mm().gisData) || {}).billingConsumers || [],
+            fields: [
+                { k: 'cat', l: '업종', type: 'enum', get: (b) => b.cat },
+                { k: 'blk', l: '부과 블록명', type: 'enum', get: (b) => b.blk },
+                { k: 'dia', l: '계량기 구경(mm)', type: 'num', get: (b) => b.dia },
+                { k: 'use', l: '사용량(m³)', type: 'num', get: (b) => b.use },
+                { k: 'day', l: '일평균 사용량', type: 'num', get: (b) => b.day },
+                { k: 'cls', l: '상태(정상/빈값=폐전)', type: 'enum', get: (b) => b.cls },
+                { k: 'name', l: '수용가명', type: 'text', get: (b) => b.name },
+                { k: 'cno', l: '수용가번호', type: 'text', get: (b) => b.cno },
+                { k: 'mno', l: '계량기번호', type: 'text', get: (b) => b.mno },
+                { k: 'addr', l: '도로명 주소', type: 'text', get: (b) => b.addr },
+                { k: 'oaddr', l: '지번 주소', type: 'text', get: (b) => b.oaddr }
+            ]
+        }
+    };
+    // 가장 가까운 블록 경계선까지 거리(m). 경계밸브 고르기용, 시설마다 한 번만 계산해 둠
+    let blockSegs = null;
+    function blockEdgeDist(it) {
+        if (it._bdist !== undefined) return it._bdist;
+        const g = (mm() && mm().gisData) || {};
+        if (!blockSegs) {
+            blockSegs = [];
+            const C = 1 / 0.009; // 셀 크기 약 0.009도(약 800m)
+            blockSegs.grid = new Map();
+            (g.blocks || []).forEach(b => {
+                const cs = b.coordinates || [];
+                for (let i = 0; i < cs.length; i++) {
+                    const a = cs[i], c = cs[(i + 1) % cs.length];
+                    const seg = [a[0], a[1], c[0], c[1]];
+                    const x0 = Math.floor(Math.min(a[1], c[1]) * C), x1 = Math.floor(Math.max(a[1], c[1]) * C);
+                    const y0 = Math.floor(Math.min(a[0], c[0]) * C), y1 = Math.floor(Math.max(a[0], c[0]) * C);
+                    for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) {
+                        const key = x + ',' + y;
+                        if (!blockSegs.grid.has(key)) blockSegs.grid.set(key, []);
+                        blockSegs.grid.get(key).push(seg);
+                    }
+                }
+            });
+            blockSegs.C = C;
+        }
+        const C = blockSegs.C, gx = Math.floor(it.lng * C), gy = Math.floor(it.lat * C);
+        const kx = 111320 * Math.cos(it.lat * Math.PI / 180), ky = 111320;
+        let best = Infinity;
+        for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+            const list = blockSegs.grid.get((gx + dx) + ',' + (gy + dy));
+            if (!list) continue;
+            for (const s of list) {
+                const ax = (s[1] - it.lng) * kx, ay = (s[0] - it.lat) * ky, bx = (s[3] - it.lng) * kx, by = (s[2] - it.lat) * ky;
+                const vx = bx - ax, vy = by - ay, L2 = vx * vx + vy * vy;
+                const t = L2 ? Math.max(0, Math.min(1, -(ax * vx + ay * vy) / L2)) : 0;
+                const d = Math.hypot(ax + t * vx, ay + t * vy);
+                if (d < best) best = d;
+            }
+        }
+        it._bdist = best === Infinity ? 9999 : Math.round(best * 10) / 10;
+        return it._bdist;
+    }
+
+    const Q_OPS = {
+        num: [['=', '='], ['!=', '≠'], ['>', '>'], ['>=', '≥'], ['<', '<'], ['<=', '≤'], ['in', '다음 중 하나'], ['empty', '비어 있음']],
+        text: [['has', '포함'], ['=', '='], ['!=', '≠'], ['start', '~로 시작'], ['in', '다음 중 하나'], ['empty', '비어 있음']],
+        enum: [['=', '='], ['!=', '≠'], ['in', '다음 중 하나'], ['has', '포함'], ['empty', '비어 있음']]
+    };
+    function testCond(val, op, want, type) {
+        const s = val === undefined || val === null ? '' : String(val).trim();
+        if (op === 'empty') return s === '' || (type === 'num' && Number(val) === 0);
+        const list = String(want).split(',').map(x => x.trim()).filter(Boolean);
+        if (type === 'num') {
+            const n = Number(val), w = Number(want);
+            if (s === '' || isNaN(n)) return false;
+            if (op === 'in') return list.some(x => Number(x) === n);
+            if (op === '=') return n === w;
+            if (op === '!=') return n !== w;
+            if (op === '>') return n > w;
+            if (op === '>=') return n >= w;
+            if (op === '<') return n < w;
+            if (op === '<=') return n <= w;
+            return false;
+        }
+        const a = s.toLowerCase(), w = String(want).trim().toLowerCase();
+        if (op === 'in') return list.some(x => x.toLowerCase() === a);
+        if (op === '=') return a === w;
+        if (op === '!=') return a !== w;
+        if (op === 'has') return a.includes(w);
+        if (op === 'start') return a.startsWith(w);
+        return false;
+    }
+
+    async function openQuery() {
+        if (!mode) return;
+        if (window.FacilityEditor && window.FacilityEditor.loadAttrs) await window.FacilityEditor.loadAttrs();
+        const blocks = (((mm() && mm().gisData) || {}).blocks || []).map(b => b.name).filter(Boolean).sort((a, b) => a.localeCompare(b, 'ko'));
+        const box = openModal('조건으로 선택', `
+            <div class="svm-row"><span class="svm-lbl">대상 레이어</span>
+                <select class="svm-input" id="svqLayer">${Object.keys(Q_LAYERS).map(k => `<option value="${k}">${Q_LAYERS[k].name}</option>`).join('')}</select></div>
+            <div class="svm-row"><span class="svm-lbl">범위</span>
+                <select class="svm-input" id="svqArea"><option value="view">지금 보이는 화면</option><option value="block">블록 지정</option><option value="all">김해 전체</option></select></div>
+            <div class="svm-row" id="svqBlockRow" style="display:none;"><span class="svm-lbl">블록</span>
+                <select class="svm-input" id="svqBlock">${blocks.map(b => `<option>${esc(b)}</option>`).join('')}</select></div>
+            <div class="svm-row"><span class="svm-lbl">조건 연결</span>
+                <div class="svm-seg"><label><input type="radio" name="svqJoin" value="and" checked> 모두 만족 (AND)</label><label><input type="radio" name="svqJoin" value="or"> 하나라도 (OR)</label></div></div>
+            <div id="svqConds" class="svm-conds"></div>
+            <button type="button" class="svm-add" id="svqAdd"><i class="fa-solid fa-plus"></i> 조건 추가</button>
+            <div class="svm-hint">값 여러 개는 '다음 중 하나'에 쉼표로 적습니다 (예: SA200, SA204). 조건이 없으면 범위 안의 시설 전체를 고릅니다.</div>
+            <div class="svm-result" id="svqResult"></div>
+        `, [
+            { label: '닫기' },
+            { label: '<i class="fa-solid fa-magnifying-glass"></i> 찾기', stay: true, onClick: () => { runQuery(box, false); return false; } },
+            { label: '선택에 추가', primary: true, onClick: () => runQuery(box, true) }
+        ]);
+        const condBox = box.querySelector('#svqConds');
+        const layerSel = box.querySelector('#svqLayer');
+        const addCond = () => {
+            const L = Q_LAYERS[layerSel.value];
+            const row = document.createElement('div');
+            row.className = 'svm-cond';
+            row.innerHTML = `<select class="svm-input svq-f">${L.fields.map(f => `<option value="${f.k}">${esc(f.l)}</option>`).join('')}</select>
+                <select class="svm-input svq-op"></select>
+                <input class="svm-input svq-v" list="svqList_${Math.random().toString(36).slice(2, 7)}" placeholder="값">
+                <datalist></datalist>
+                <button type="button" class="svm-del" title="조건 지우기"><i class="fa-solid fa-xmark"></i></button>`;
+            const fSel = row.querySelector('.svq-f'), opSel = row.querySelector('.svq-op'), vIn = row.querySelector('.svq-v'), dl = row.querySelector('datalist');
+            dl.id = vIn.getAttribute('list');
+            const sync = () => {
+                const f = L.fields.find(x => x.k === fSel.value);
+                opSel.innerHTML = Q_OPS[f.type].map(o => `<option value="${o[0]}">${o[1]}</option>`).join('');
+                vIn.type = 'text';
+                vIn.inputMode = f.type === 'num' ? 'decimal' : 'text';
+                // 값 고르기 도움말: 정해진 값(종류·업종 등)은 목록으로 제시
+                let opts = [];
+                if (f.opts) opts = f.opts().map(o => [o[0], `${o[0]} ${o[1]}`]);
+                else if (f.type === 'enum') {
+                    const seen = new Map();
+                    L.list().forEach(it => { const v = f.get(it, {}); const s = v === undefined || v === null ? '' : String(v); if (s && seen.size < 300) seen.set(s, (seen.get(s) || 0) + 1); });
+                    opts = [...seen.entries()].sort((a, b) => b[1] - a[1]).map(([v, n]) => [v, `${v} (${n})`]);
+                }
+                dl.innerHTML = opts.map(o => `<option value="${esc(o[0])}">${esc(o[1])}</option>`).join('');
+                vIn.placeholder = f.type === 'num' ? '숫자' : (opts.length ? '목록에서 고르거나 입력' : '값');
+            };
+            fSel.onchange = sync;
+            opSel.onchange = () => { vIn.style.visibility = opSel.value === 'empty' ? 'hidden' : 'visible'; };
+            row.querySelector('.svm-del').onclick = () => row.remove();
+            sync();
+            condBox.appendChild(row);
+        };
+        box.querySelector('#svqAdd').onclick = addCond;
+        layerSel.onchange = () => { condBox.innerHTML = ''; addCond(); box.querySelector('#svqResult').textContent = ''; };
+        box.querySelector('#svqArea').onchange = (e) => { box.querySelector('#svqBlockRow').style.display = e.target.value === 'block' ? 'flex' : 'none'; };
+        addCond();
+    }
+
+    function runQuery(box, apply) {
+        const L = Q_LAYERS[box.querySelector('#svqLayer').value];
+        const area = box.querySelector('#svqArea').value;
+        const blockName = box.querySelector('#svqBlock').value;
+        const join = (box.querySelector('input[name="svqJoin"]:checked') || {}).value || 'and';
+        const conds = [...box.querySelectorAll('.svm-cond')].map(row => {
+            const f = L.fields.find(x => x.k === row.querySelector('.svq-f').value);
+            return { f, op: row.querySelector('.svq-op').value, v: row.querySelector('.svq-v').value };
+        }).filter(c => c.op === 'empty' || String(c.v).trim() !== '');
+        const mp = map(), m = mm();
+        let bounds = null, blockPoly = null;
+        if (area === 'view' && mp) bounds = mp.getBounds();
+        if (area === 'block' && m && m.gisData) {
+            blockPoly = (m.gisData.blocks || []).find(b => b.name === blockName);
+            if (blockPoly) bounds = L && window.L ? window.L.latLngBounds(blockPoly.coordinates) : null;
+        }
+        const FE = window.FacilityEditor;
+        const needAttr = conds.some(c => c.f.attr);
+        const found = [];
+        const items = L.list();
+        for (let i = 0; i < items.length; i++) {
+            const it = items[i];
+            if (bounds && !bounds.contains([it.lat, it.lng])) continue;
+            if (blockPoly && m.findContainingBlock(it.lat, it.lng) !== blockName) continue;
+            if (conds.length) {
+                const a = needAttr && FE && FE.attrsOf ? FE.attrsOf(it) : {};
+                const res = conds.map(c => testCond(c.f.get(it, a), c.op, c.v, c.f.type));
+                if (join === 'and' ? res.includes(false) : !res.includes(true)) continue;
+            }
+            found.push(it);
+        }
+        const out = box.querySelector('#svqResult');
+        const desc = `${L.name} · ${area === 'view' ? '지금 화면' : area === 'block' ? blockName : '김해 전체'} · 조건 ${conds.length}개(${join === 'and' ? 'AND' : 'OR'})`;
+        if (!apply) {
+            out.innerHTML = `찾은 시설 <b>${found.length.toLocaleString()}개</b> <span>${esc(desc)}</span>`;
+            return false;
+        }
+        if (!found.length) { out.innerHTML = '조건에 맞는 시설이 없습니다.'; return false; }
+        if (found.length > 3000 && !confirm(`${found.length.toLocaleString()}개가 선택됩니다. 계속할까요?`)) return false;
+        if (!selecting) startSelect();
+        found.forEach(it => sel.set(it.id, { lat: it.lat, lng: it.lng }));
+        setHint(`조건 선택으로 ${found.length}개 추가`);
         redraw();
-        if (!shown) setShown(true);
-        alert(`[조사항목 지정] ${fresh.length}개 · ${task}\n${resultMsg(r)}`);
+        // 범위가 화면 밖이면 찾은 곳이 보이도록 이동
+        if (area !== 'view' && mp) {
+            const b = window.L.latLngBounds(found.map(it => [it.lat, it.lng]));
+            mp.fitBounds(b, { padding: [40, 40], maxZoom: 17, animate: true });
+        }
+        return true;
+    }
+
+    // 지정 창이 열린 뒤: 밸브 묶음의 종류를 바꾸면 작업 이름 기본값도 바꿈
+    document.addEventListener('change', (e) => {
+        const ks = e.target && e.target.closest && e.target.closest('select[data-kindsel]');
+        if (!ks) return;
+        const card = ks.closest('.svm-card');
+        const inp = card && card.querySelector(`input[data-task="${ks.dataset.kindsel}"]`);
+        if (!inp) return;
+        const from = ks.value === 'boundary' ? KIND.valve.name : KIND.boundary.name;
+        inp.value = inp.value.replace(from, KIND[ks.value].name);
+    });
+
+    // ───────────────────────── 공용 창(모달) ─────────────────────────
+    function openModal(title, bodyHtml, buttons) {
+        closeModal();
+        const wrap = document.createElement('div');
+        wrap.className = 'svm-backdrop';
+        wrap.id = 'svModal';
+        wrap.innerHTML = `<div class="svm-card" role="dialog" aria-label="${esc(title)}">
+            <div class="svm-head"><b>${esc(title)}</b><button type="button" class="svm-x" title="닫기"><i class="fa-solid fa-xmark"></i></button></div>
+            <div class="svm-body">${bodyHtml}</div>
+            <div class="svm-foot"></div></div>`;
+        const foot = wrap.querySelector('.svm-foot');
+        (buttons || []).forEach(b => {
+            const el = document.createElement('button');
+            el.type = 'button';
+            el.className = 'svm-btn' + (b.primary ? ' primary' : '');
+            el.innerHTML = b.label;
+            if (b.id) el.id = b.id;
+            el.onclick = async () => {
+                if (!b.onClick) { closeModal(); return; }
+                el.disabled = true;
+                const keep = await b.onClick();
+                el.disabled = false;
+                if (keep !== false && !b.stay) closeModal();
+            };
+            foot.appendChild(el);
+        });
+        wrap.querySelector('.svm-x').onclick = closeModal;
+        wrap.addEventListener('click', (e) => { if (e.target === wrap) closeModal(); });
+        document.body.appendChild(wrap);
+        return wrap.querySelector('.svm-card');
+    }
+    function closeModal() {
+        const m = $('svModal');
+        if (m) m.remove();
     }
 
     async function unassign(ids, ask = true) {
@@ -458,7 +781,7 @@
         }
         return `<div class="sv-panel">
             <div class="sv-panel-top"><span class="sv-dot" style="background:${ST[rec.st].color}"></span>
-                <b>조사항목</b><span class="sv-task">${esc(rec.task || '')}</span>
+                <span class="sv-kind-badge" style="--kc:${KIND[kindOfRec(f.id, rec)].color}">${KIND[kindOfRec(f.id, rec)].name}</span><span class="sv-task">${esc(rec.task || '')}</span>
                 <button type="button" class="sv-link" id="svPanelRemove">목록에서 빼기</button></div>
             <div class="sv-status-row">
                 ${Object.keys(ST).map(k => `<button type="button" class="sv-status-btn ${rec.st === k ? 'on' : ''}" data-st="${k}" style="--c:${ST[k].color}">${ST[k].name}</button>`).join('')}
@@ -504,7 +827,7 @@
         const key = newKey(f.id);
         const updates = {};
         updates[PATH + '/' + f.id] = next;
-        updates[BASE + '/history/' + f.id + '/' + key] = { at: now, by, memo, survey: st, task: rec.task || '', layer: rec.layer || layerName(f.id), changes: {} };
+        updates[BASE + '/history/' + f.id + '/' + key] = { at: now, by, memo, survey: st, kind: kindOfRec(f.id, rec), task: rec.task || '', layer: rec.layer || layerName(f.id), changes: {} };
         updates[BASE + '/recent/' + key] = { fid: f.id, at: now, by, layer: rec.layer || layerName(f.id), code: rec.task || '조사', summary: '조사 ' + ST[st].name };
         const r = await writeUpdates(updates);
         if (r === 'error') { alert('저장하지 못했습니다. 잠시 후 다시 시도해 주세요.'); return; }
@@ -523,7 +846,7 @@
         const m = new Map();
         targets.forEach((r, id) => {
             const t = taskOf(r);
-            if (!m.has(t)) m.set(t, { name: t, ids: [], todo: 0, done: 0, fail: 0, last: '' });
+            if (!m.has(t)) m.set(t, { name: t, kind: kindOfRec(id, r), ids: [], todo: 0, done: 0, fail: 0, last: '' });
             const g = m.get(t);
             g.ids.push(id);
             g[r.st]++;
@@ -546,11 +869,12 @@
             return `<div class="sv-task ${on ? '' : 'off'}" data-i="${i}">
                 <div class="sv-task-row">
                     <label class="sv-task-chk"><input type="checkbox" ${on ? 'checked' : ''} data-act="toggle" data-i="${i}">
-                        <span class="sv-task-name" title="${esc(g.name)}">${esc(g.name)}</span></label>
-                    <span class="sv-task-total">${total}</span>
+                        <span class="sv-kind-badge" style="--kc:${KIND[g.kind].color}">${KIND[g.kind].name}</span>
+                        <span class="sv-task-total">${total}</span></label>
                     <button type="button" class="sv-task-btn" data-act="zoom" data-i="${i}" title="이 작업 위치로 이동"><i class="fa-solid fa-location-crosshairs"></i></button>
                     <button type="button" class="sv-task-btn danger" data-act="del" data-i="${i}" title="이 작업의 조사항목 모두 해제"><i class="fa-solid fa-trash-can"></i></button>
                 </div>
+                <div class="sv-task-name" title="${esc(g.name)}">${esc(g.name)}</div>
                 <div class="sv-task-sub">
                     ${Object.keys(ST).map(k => `<span><i style="background:${ST[k].color}"></i>${ST[k].name} <b>${g[k]}</b></span>`).join('')}
                 </div>
@@ -610,6 +934,9 @@
         $('svBtnAssign') && $('svBtnAssign').addEventListener('click', assign);
         $('svBtnUnassign') && $('svBtnUnassign').addEventListener('click', async () => { if (await unassign([...sel.keys()])) { sel.clear(); setHint(); redraw(); } });
         $('svBtnClose') && $('svBtnClose').addEventListener('click', stopSelect);
+        $('svBtnQuery') && $('svBtnQuery').addEventListener('click', openQuery);
+        $('svTaskQuery') && $('svTaskQuery').addEventListener('click', openQuery);
+        $('svTaskSelect') && $('svTaskSelect').addEventListener('click', () => { if (!selecting) startSelect(); });
         document.addEventListener('keydown', (e) => {
             if (!selecting) return;
             if (e.key === 'Escape') { if (cornerA) { cornerA = null; updateOverlay(); setHint(); } else stopSelect(); }
@@ -643,6 +970,8 @@
         hitTest,
         setMode,
         isMode: () => mode,
+        openQuery,
+        kindOf,
         isShown: () => shown,
         hiddenSet,
         draw,

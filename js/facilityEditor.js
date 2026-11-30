@@ -1013,6 +1013,8 @@
         renderHistory,
         restoreBottomLabels,
         loadAttrs,
+        // 조건 선택용: 추가 속성(관리번호·설치일자 등). loadAttrs() 뒤에 사용
+        attrsOf: (f) => { const L = layerOf(f); return L ? attrOf(f, L) : {}; },
         _state: () => ({ current, selected, editMode, base: BASE })
     };
 })();

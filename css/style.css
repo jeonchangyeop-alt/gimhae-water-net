@@ -12509,3 +12509,87 @@ body.survey-mode #btnGlcExportGeoJson, body.survey-mode #btnGlcToggleAll { displ
 .sv-task-help { font-size: 11px; color: #64748B; line-height: 1.5; padding: 4px 2px 2px; }
 body.theme-navy .sv-task { background: #0F172A; border-color: #334155; }
 body.theme-navy .sv-task-name { color: #F8FAFC; }
+
+/* 조사 종류 표시 · 조사항목 창(모달) · 조건 선택 */
+.sv-kind-badge {
+    display: inline-block;
+    font-size: 10.5px;
+    font-weight: 800;
+    color: var(--kc);
+    background: color-mix(in srgb, var(--kc) 12%, #FFFFFF);
+    border: 1px solid color-mix(in srgb, var(--kc) 45%, #FFFFFF);
+    border-radius: 999px;
+    padding: 0 6px;
+    line-height: 16px;
+    white-space: nowrap;
+    vertical-align: 1px;
+}
+.sv-task-actions { display: flex; gap: 6px; margin: 2px 0 6px; }
+.sv-task-actions .sv-mini { flex: 1 1 0; padding: 6px 4px; }
+
+.svm-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 3000;
+    background: rgba(15, 23, 42, 0.45);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 12px;
+}
+.svm-card {
+    width: min(520px, 100%);
+    max-height: calc(100vh - 24px);
+    display: flex;
+    flex-direction: column;
+    background: #FFFFFF;
+    border-radius: 14px;
+    box-shadow: 0 20px 50px rgba(15, 23, 42, 0.35);
+    overflow: hidden;
+}
+.svm-head { display: flex; align-items: center; justify-content: space-between; padding: 12px 14px; border-bottom: 1px solid #E2E8F0; font-size: 15px; color: #0F172A; }
+.svm-x { border: none; background: transparent; font-size: 18px; color: #64748B; cursor: pointer; }
+.svm-body { padding: 12px 14px; overflow-y: auto; display: flex; flex-direction: column; gap: 9px; font-size: 13px; color: #334155; }
+.svm-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 10px 14px; border-top: 1px solid #E2E8F0; background: #F8FAFC; }
+.svm-btn { border: 1px solid #CBD5E1; background: #FFFFFF; color: #334155; border-radius: 9px; padding: 8px 14px; font-size: 13px; font-weight: 700; cursor: pointer; }
+.svm-btn.primary { background: #2563EB; border-color: #1D4ED8; color: #FFFFFF; }
+.svm-btn:disabled { opacity: 0.6; }
+.svm-note { font-size: 12.5px; color: #475569; line-height: 1.5; }
+.svm-kind { border: 1px solid #E2E8F0; border-radius: 10px; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; }
+.svm-kind-head { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.svm-input { width: 100%; min-width: 0; padding: 7px 9px; border: 1px solid #CBD5E1; border-radius: 8px; font-size: 13px; background: #FFFFFF; color: #0F172A; box-sizing: border-box; }
+.svm-row { display: flex; align-items: center; gap: 8px; }
+.svm-lbl { flex: 0 0 74px; font-size: 12px; font-weight: 700; color: #475569; }
+.svm-seg { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12.5px; }
+.svm-seg label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+.svm-conds { display: flex; flex-direction: column; gap: 6px; }
+.svm-cond { display: grid; grid-template-columns: 1.3fr 0.9fr 1.3fr 30px; gap: 5px; align-items: center; }
+.svm-del { border: none; background: #F1F5F9; color: #64748B; border-radius: 7px; height: 32px; cursor: pointer; }
+.svm-add { align-self: flex-start; border: 1px dashed #93C5FD; background: #EFF6FF; color: #1D4ED8; border-radius: 8px; padding: 6px 10px; font-size: 12px; font-weight: 700; cursor: pointer; }
+.svm-hint { font-size: 11.5px; color: #94A3B8; }
+.svm-result { font-size: 13px; color: #0F172A; min-height: 18px; }
+.svm-result b { color: #2563EB; }
+.svm-result span { color: #94A3B8; font-size: 11.5px; margin-left: 4px; }
+@media (max-width: 768px) {
+    .svm-cond { grid-template-columns: 1fr 1fr; }
+    .svm-cond .svq-v { grid-column: 1 / 2; }
+    .svm-lbl { flex-basis: 64px; }
+}
+
+.sv-task-title { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
+.sv-task-title .sv-task-name { width: 100%; }
+.sv-task-row { align-items: flex-start; }
+.sv-task-row .sv-task-total, .sv-task-row .sv-task-btn { margin-top: 1px; }
+.sv-task-actions .sv-mini { white-space: nowrap; font-size: 11px; }
+@media (max-width: 768px) {
+    .sv-task-btn { width: 22px; height: 22px; font-size: 11px; }
+    .sv-task-sub { margin-left: 0; }
+    .sv-task-bar { margin-left: 0; }
+}
+
+/* 작업 카드: 1줄 = 켜기·종류·개수·버튼, 2줄 = 작업 이름 */
+.sv-task-row { align-items: center; }
+.sv-task-chk { gap: 5px; }
+.sv-task > .sv-task-name { margin: 3px 0 2px; font-size: 12.5px; }
+
+.svm-kind-sel { width: auto; padding: 4px 8px; font-weight: 700; color: #0F172A; }
