@@ -108,7 +108,7 @@
     function loadAttrs() {
         if (attrs) return Promise.resolve(attrs);
         if (!attrsPromise) {
-            attrsPromise = fetch('data/gis_attrs.json')
+            attrsPromise = fetch('data/gis_attrs.json?v=20261130A')
                 .then(r => (r.ok ? r.json() : {}))
                 .then(j => (attrs = j || {}))
                 .catch(() => (attrs = {}));

@@ -813,7 +813,8 @@ function gisProjectLatLngToNorm(lat, lng) {
 function gisPreprojectCoords(coords) {
     if (!coords || coords.length < 2) return null;
     const len = coords.length;
-    const arr = new Float32Array(len * 2);
+    // Float64 필수: Float32 는 0~1 정규 좌표에서 약 2m 단위로 뭉개져 관로가 밸브·지도와 어긋나 보임 (2026-11-30 수정)
+    const arr = new Float64Array(len * 2);
     for (let i = 0; i < len; i++) {
         const c = coords[i];
         const lat = c[0], lng = c[1];
@@ -2652,7 +2653,7 @@ class WaterMapManager {
             center: center,
             zoom: 15,
             minZoom: 9,
-            maxZoom: 22, // 사용자 요청: 지도 확대를 19 -> 22로 대폭 확대 지원 (초정밀 관로/밸브 식별)
+            maxZoom: 24, // 사용자 요청: 최대 확대 22 -> 24 (2026-11-30, 관로·밸브 정밀 확인. 배경지도는 19레벨 타일을 늘려 표시)
             preferCanvas: true,
             zoomControl: false,
             wheelDebounceTime: 60,
@@ -2679,7 +2680,7 @@ class WaterMapManager {
 
         // 1. 국토교통부 VWorld 2D 표준 배경지도 타일 (네이티브 19레벨 타일을 22까지 매끄럽게 고화질 확대)
         const vworldBase = L.tileLayer('https://xdworld.vworld.kr/2d/Base/service/{z}/{x}/{y}.png', {
-            maxZoom: 22,
+            maxZoom: 24,
             maxNativeZoom: 19,
             updateWhenIdle: true,
             keepBuffer: 2,
@@ -2688,7 +2689,7 @@ class WaterMapManager {
 
         // VWorld 타일 로드 지연/차단 시를 대비한 CartoDB 글로벌 백업 타일 레이어
         const cartoFallback = L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
-            maxZoom: 22,
+            maxZoom: 24,
             maxNativeZoom: 19,
             updateWhenIdle: true,
             keepBuffer: 2,
@@ -2698,7 +2699,7 @@ class WaterMapManager {
 
         // 2. VWorld 고해상도 항공위성 사진 타일
         const vworldSatellite = L.tileLayer('https://xdworld.vworld.kr/2d/Satellite/service/{z}/{x}/{y}.jpeg', {
-            maxZoom: 22,
+            maxZoom: 24,
             maxNativeZoom: 19,
             updateWhenIdle: true,
             keepBuffer: 2,
@@ -2707,7 +2708,7 @@ class WaterMapManager {
 
         // 3. VWorld 하이브리드(지명, 도로, 경계선 라벨) 타일
         const vworldHybrid = L.tileLayer('https://xdworld.vworld.kr/2d/hybrid/service/{z}/{x}/{y}.png', {
-            maxZoom: 22,
+            maxZoom: 24,
             maxNativeZoom: 19,
             updateWhenIdle: true,
             keepBuffer: 1,
@@ -2716,7 +2717,7 @@ class WaterMapManager {
 
         // 4. 국토교통부 연속지적도(Cadastral 필지 경계선) 타일
         const vworldCadastral = L.tileLayer('https://xdworld.vworld.kr/2d/Cadastral/service/{z}/{x}/{y}.png', {
-            maxZoom: 22,
+            maxZoom: 24,
             maxNativeZoom: 19,
             updateWhenIdle: true,
             keepBuffer: 1,
