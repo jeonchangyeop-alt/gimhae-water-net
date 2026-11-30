@@ -23,7 +23,7 @@
     <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0"></script>
     <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.0.1"></script>
     <!-- 커스텀 스타일 -->
-    <link rel="stylesheet" href="css/style.css?v=20261130J">
+    <link rel="stylesheet" href="css/style.css?v=20261130K">
 </head>
 <body>
 
@@ -1232,7 +1232,6 @@
             <div id="surveySelectBar" class="field-add-bar survey-select-bar" style="display:none;">
                 <div class="fab-msg"><b>조사항목 선택</b><span id="surveySelHint">사각형의 한 모서리를 누르세요</span></div>
                 <div class="fab-tools">
-                    <button type="button" id="svBtnQuery" class="fa-tool" title="레이어·필드 값 조건(AND/OR)으로 선택"><i class="fa-solid fa-filter"></i><span>조건 선택</span></button>
                     <button type="button" id="svBtnRemove" class="fa-tool" title="켜면 사각형 안의 시설을 선택에서 뺌"><i class="fa-solid fa-eraser"></i><span>빼기</span></button>
                     <button type="button" id="svBtnClear" class="fa-tool" title="고른 것 모두 비우기"><i class="fa-solid fa-broom"></i><span>비우기</span></button>
                     <button type="button" id="svBtnUnassign" class="fa-tool" title="고른 시설을 조사항목에서 빼기"><i class="fa-solid fa-circle-minus"></i><span>항목 해제</span></button>
@@ -1310,7 +1309,6 @@
                             <button type="button" class="sv-mini" id="svTaskQuery"><i class="fa-solid fa-filter"></i> 조건으로 선택</button>
                         </div>
                         <div id="svTaskList" class="sv-task-list"></div>
-                        <div class="sv-task-help">오른쪽 위 <i class="fa-solid fa-vector-square"></i> [선택] 아이콘을 켜고 두 점을 눌러 시설을 고른 뒤 <b>조사항목 지정</b>을 누르면 작업이 생깁니다. 보이는 레이어는 '관망도'에서 켜 둔 레이어를 따릅니다.</div>
                     </div>
                     <div class="glc-network-section">
                     <div class="glc-section-heading">관망 공간 레이어 (9종)</div>
@@ -3374,8 +3372,9 @@
 <!-- 9. 기준 및 근거 AI 어시스턴트 (노트북LM Grounded Engine) -->
 <script src="js/standardsLm.js?v=20261113Q"></script>
 <script src="js/facilityEditor.js?v=20261130C"></script>
+<script src="js/floatDrag.js?v=20261130B"></script>
 <script src="js/fieldAdd.js?v=20261130A"></script>
-<script src="js/surveyTargets.js?v=20261130G"></script>
+<script src="js/surveyTargets.js?v=20261130H"></script>
 <script src="js/app.js?v=20261130A"></script>
 
 <script>

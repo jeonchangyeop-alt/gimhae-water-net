@@ -349,6 +349,7 @@
         mp.getContainer().classList.add('survey-selecting');
         $('surveySelectBar').style.display = 'flex';
         $('btnSurveySelect') && $('btnSurveySelect').classList.add('active');
+        $('svTaskSelect') && $('svTaskSelect').classList.add('active');
         // 원래 심볼이 보여야 고르기 쉬우므로, 고르는 동안에도 조사항목 원은 그대로 둠
         setHint();
     }
@@ -367,6 +368,7 @@
         updateOverlay();
         if ($('surveySelectBar')) $('surveySelectBar').style.display = 'none';
         $('btnSurveySelect') && $('btnSurveySelect').classList.remove('active');
+        $('svTaskSelect') && $('svTaskSelect').classList.remove('active');
         redraw();
     }
 
@@ -934,9 +936,9 @@
         $('svBtnAssign') && $('svBtnAssign').addEventListener('click', assign);
         $('svBtnUnassign') && $('svBtnUnassign').addEventListener('click', async () => { if (await unassign([...sel.keys()])) { sel.clear(); setHint(); redraw(); } });
         $('svBtnClose') && $('svBtnClose').addEventListener('click', stopSelect);
-        $('svBtnQuery') && $('svBtnQuery').addEventListener('click', openQuery);
         $('svTaskQuery') && $('svTaskQuery').addEventListener('click', openQuery);
-        $('svTaskSelect') && $('svTaskSelect').addEventListener('click', () => { if (!selecting) startSelect(); });
+        // 레이어 창의 [지도에서 선택]: 한 번 누르면 켜고, 다시 누르면 끔
+        $('svTaskSelect') && $('svTaskSelect').addEventListener('click', () => { selecting ? stopSelect() : startSelect(); });
         document.addEventListener('keydown', (e) => {
             if (!selecting) return;
             if (e.key === 'Escape') { if (cornerA) { cornerA = null; updateOverlay(); setHint(); } else stopSelect(); }

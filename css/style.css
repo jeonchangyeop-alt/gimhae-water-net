@@ -12634,3 +12634,17 @@ body.theme-navy .sv-task-name { color: #F8FAFC; }
     .survey-legend .lg-name { display: none; }
 }
 .survey-legend em { font-style: normal; }
+
+/* 떠 있는 창 끌어서 옮기기 (js/floatDrag.js): 머리(제목줄)를 잡고 끔 */
+.field-add-bar .fab-msg,
+.svm-head,
+.glc-modal-header,
+.modal-card > .modal-header {
+    cursor: move;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+}
+.is-float-dragging { box-shadow: 0 16px 40px rgba(15, 23, 42, 0.35) !important; transition: none !important; }
+/* 레이어 창 [지도에서 선택] 켜짐 표시 */
+#svTaskSelect.active { background: #2563EB; border-color: #1D4ED8; color: #FFFFFF; }
