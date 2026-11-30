@@ -2671,7 +2671,7 @@ class WaterMapManager {
         }
         this.map = L.map(this.containerId, mapOptions);
 
-        L.control.zoom({ position: 'bottomright' }).addTo(this.map);
+        // 확대·축소는 손가락(핀치)·마우스 휠·더블클릭으로 하므로 +/- 버튼은 두지 않음 (2026-11-30 사용자 요청)
 
         if (rotateAvailable) {
             this._initRotationGestureThreshold();
