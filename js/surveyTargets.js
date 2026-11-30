@@ -757,7 +757,7 @@
         el.style.display = mode && total ? 'flex' : 'none';
         el.classList.toggle('off', !shown);
         el.innerHTML = `<b>조사항목</b>` +
-            Object.keys(ST).map(k => `<span><i style="background:${ST[k].color}"></i>${ST[k].name} ${c[k]}</span>`).join('') +
+            Object.keys(ST).map(k => `<span><i style="background:${ST[k].color}"></i><em class="lg-name">${ST[k].name}</em> ${c[k]}</span>`).join('') +
             `<span class="sv-progress">${total ? Math.round((c.done + c.fail) * 100 / total) : 0}%</span>` +
             (shown ? '' : '<span class="sv-off">(숨김)</span>');
     }

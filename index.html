@@ -23,7 +23,7 @@
     <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0"></script>
     <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.0.1"></script>
     <!-- 커스텀 스타일 -->
-    <link rel="stylesheet" href="css/style.css?v=20261130H">
+    <link rel="stylesheet" href="css/style.css?v=20261130J">
 </head>
 <body>
 
@@ -1204,10 +1204,6 @@
         <div class="main-content">
             <div id="map"></div>
 
-            <!-- 우측 하단: 내 현재 위치(GPS) 바로가기 플로팅 버튼 -->
-            <button type="button" id="btnMapCurrentLocation" class="btn-map-location-fab" title="내 현재 위치로 지도 이동">
-                <i class="fa-solid fa-location-crosshairs"></i>
-            </button>
 
             <!-- 현장 추가: 관로·밸브·누수지점·수용가를 지도에 새로 그려 넣기 (js/fieldAdd.js) -->
             <button type="button" id="btnFieldAdd" class="btn-field-add-fab" title="현장에서 시설물 추가 (관로·밸브·누수지점·수용가)">
@@ -1247,16 +1243,23 @@
             <!-- 조사항목 범례·진행률 (누르면 표시 켜고 끔) -->
             <div id="surveyLegend" class="survey-legend" style="display:none;" title="누르면 조사항목 표시 켜기/끄기"></div>
 
-            <!-- 모바일 전용: 지도 회전 나침반(북쪽 복귀) + 회전 잠금 버튼 (PC 에서는 숨김) -->
-            <div id="mapRotateControls" class="map-rotate-controls" style="display:none;">
-                <button type="button" id="btnMapCompass" class="btn-map-rotate-fab" title="북쪽이 위로 오게 되돌리기">
-                    <span id="mapCompassNeedle" class="map-compass-needle">
-                        <span class="needle-n">N</span>
-                        <i class="fa-solid fa-caret-up"></i>
-                    </span>
-                </button>
-                <button type="button" id="btnMapRotateLock" class="btn-map-rotate-fab" title="지도 회전 허용 중 (눌러서 회전 잠금)">
-                    <i class="fa-solid fa-lock-open"></i>
+            <!-- 오른쪽 아래 지도 버튼 묶음: 회전(나침반·잠금, 휴대폰만) + 내 위치. 끌면 함께 움직임 -->
+            <div id="mapRightFabs" class="map-right-fabs">
+                <!-- 모바일 전용: 지도 회전 나침반(북쪽 복귀) + 회전 잠금 버튼 (PC 에서는 숨김) -->
+                <div id="mapRotateControls" class="map-rotate-controls" style="display:none;">
+                    <button type="button" id="btnMapCompass" class="btn-map-rotate-fab" title="북쪽이 위로 오게 되돌리기">
+                        <span id="mapCompassNeedle" class="map-compass-needle">
+                            <span class="needle-n">N</span>
+                            <i class="fa-solid fa-caret-up"></i>
+                        </span>
+                    </button>
+                    <button type="button" id="btnMapRotateLock" class="btn-map-rotate-fab" title="지도 회전 허용 중 (눌러서 회전 잠금)">
+                        <i class="fa-solid fa-lock-open"></i>
+                    </button>
+                </div>
+                <!-- 우측 하단: 내 현재 위치(GPS) 바로가기 플로팅 버튼 -->
+                <button type="button" id="btnMapCurrentLocation" class="btn-map-location-fab" title="내 현재 위치로 지도 이동">
+                    <i class="fa-solid fa-location-crosshairs"></i>
                 </button>
             </div>
 
@@ -3360,7 +3363,7 @@
 <script src="js/offlineStore.js?v=20261112f"></script>
 <!-- 김해시 실제 관망 GIS 공간데이터셋 (WGS84 변환) -->
 <script src="data/gimhae_gis_dataset.js?v=20261130A"></script>
-<script src="js/map.js?v=20261130D"></script>
+<script src="js/map.js?v=20261130E"></script>
 <!-- 수용가 부과량 데이터 (file:// 환경 CORS 차단 방지 및 고속 로드) -->
 <script defer src="data/consumer_charge_data.js"></script>
 <!-- 1. 유량 및 유수율 관리(수정작업) 100% 검증 기준 데이터셋 -->
@@ -3372,7 +3375,7 @@
 <script src="js/standardsLm.js?v=20261113Q"></script>
 <script src="js/facilityEditor.js?v=20261130C"></script>
 <script src="js/fieldAdd.js?v=20261130A"></script>
-<script src="js/surveyTargets.js?v=20261130F"></script>
+<script src="js/surveyTargets.js?v=20261130G"></script>
 <script src="js/app.js?v=20261130A"></script>
 
 <script>

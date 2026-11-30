@@ -12593,3 +12593,44 @@ body.theme-navy .sv-task-name { color: #F8FAFC; }
 .sv-task > .sv-task-name { margin: 3px 0 2px; font-size: 12.5px; }
 
 .svm-kind-sel { width: auto; padding: 4px 8px; font-weight: 700; color: #0F172A; }
+
+/* ===================== 오른쪽 아래 지도 버튼 묶음 (회전 나침반·잠금 + 내 위치) ===================== */
+/* 한 묶음으로 쌓아 서로 겹치지 않고, 끌어 옮기면 함께 움직임 (map.js makeDraggable 'map_right_fabs') */
+.map-right-fabs {
+    position: absolute;
+    right: 12px;
+    bottom: 92px;
+    z-index: 500;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    touch-action: none;
+}
+.map-right-fabs .btn-map-location-fab,
+.map-right-fabs .map-rotate-controls {
+    position: static !important;
+    right: auto !important;
+    bottom: auto !important;
+    left: auto !important;
+    top: auto !important;
+}
+.map-right-fabs .map-rotate-controls { flex-direction: column; gap: 8px; }
+@media (max-width: 768px) {
+    .map-right-fabs { right: 10px; bottom: 84px; }
+    /* 아래쪽 상세창이 열리면 묶음째 창 위로 올림 */
+    .main-content.side-panel-open .map-right-fabs { bottom: calc(60% + 12px); }
+
+    /* 조사항목 범례: 휴대폰에서는 이름을 빼고 색 점 + 개수만 (조사·DB 패널 버튼과 겹치지 않게) */
+    .survey-legend {
+        left: 26px; /* 휴대폰은 서랍을 따라가지 않음 (서랍이 열리면 그 아래로 가려짐) */
+        max-width: calc(100% - 176px);
+        flex-wrap: nowrap;
+        white-space: nowrap;
+        gap: 6px;
+        overflow: hidden;
+    }
+    .survey-legend b { white-space: nowrap; }
+    .survey-legend .lg-name { display: none; }
+}
+.survey-legend em { font-style: normal; }

@@ -4976,7 +4976,9 @@ class WaterMapManager {
         };
 
         makeDraggable(document.getElementById('mapTopRightControls'), 'map_top_controls');
-        makeDraggable(document.getElementById('btnMapCurrentLocation'), 'map_gps_btn');
+        // 내 위치 버튼과 회전 버튼(나침반·잠금)은 한 묶음으로 끌어 옮김 (예전 내 위치 버튼 단독 위치는 버림)
+        try { localStorage.removeItem('pos_map_gps_btn'); } catch (e) {}
+        makeDraggable(document.getElementById('mapRightFabs'), 'map_right_fabs');
     }
 
     /**
