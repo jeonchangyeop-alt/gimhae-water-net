@@ -333,6 +333,7 @@
         const mp = map();
         if (!mp || !TYPES[t]) return;
         if (st) stop();
+        if (window.SurveyTargets && window.SurveyTargets.isSelecting()) window.SurveyTargets.stopSelect();
         // 이미 열린 신규 등록 입력창이 있으면 정리
         if (window.FacilityEditor && window.FacilityEditor.cancelDraft) window.FacilityEditor.cancelDraft();
         toggleMenu(false);

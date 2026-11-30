@@ -113,12 +113,18 @@ document.addEventListener('DOMContentLoaded', async () => {
  * 메인 뷰 전환 함수 ('TOPOLOGY' | 'DASHBOARD' | 'MAP' | 'UNUSED_PIPE' | 'AGING_PIPE' | 'BLOCK_MAP' | 'SCHEDULE' | 'ADMIN_MODE')
  */
 function switchMainView(viewType, subTab = 'dash-overview') {
+    const prevMainView = currentMainView;
     currentMainView = viewType;
+    // 현장조사 모드 켜고 끄기 (지도·레이어는 관망도와 같음)
+    if (window.SurveyTargets && typeof window.SurveyTargets.setMode === 'function') {
+        window.SurveyTargets.setMode(viewType === 'SURVEY');
+    }
 
     const containers = {
         'TOPOLOGY': document.getElementById('topologyViewContainer'),
         'DASHBOARD': document.getElementById('dashboardViewContainer'),
         'MAP': document.getElementById('mapViewContainer'),
+        'SURVEY': document.getElementById('mapViewContainer'), // 현장조사 = 같은 지도 화면 + 조사 작업 모드
         'UNUSED_PIPE': document.getElementById('unusedPipeViewContainer'),
         'AGING_PIPE': document.getElementById('agingPipeViewContainer'),
         'BLOCK_MAP': document.getElementById('blockMapViewContainer'),
@@ -131,6 +137,7 @@ function switchMainView(viewType, subTab = 'dash-overview') {
         'TOPOLOGY': document.getElementById('btnMenuTopology'),
         'DASHBOARD': document.getElementById('btnMenuRevenue'),
         'MAP': document.getElementById('btnMenuWork'),
+        'SURVEY': document.getElementById('btnMenuSurvey'),
         'UNUSED_PIPE': document.getElementById('btnMenuUnused'),
         'AGING_PIPE': document.getElementById('btnMenuAging'),
         'BLOCK_MAP': document.getElementById('btnMenuBlockMap'),
@@ -181,13 +188,21 @@ function switchMainView(viewType, subTab = 'dash-overview') {
         }
 
         switchDashboardTab(subTab);
-    } else if (viewType === 'MAP') {
+    } else if (viewType === 'MAP' || viewType === 'SURVEY') {
         if (badge) {
             const workText = document.getElementById('workModeText')?.textContent?.replace('작업 모드: ', '');
-            badge.textContent = currentWorkMode === 'ALL' ? '3. 공종관리 (전체)' : `3. 공종관리 (${workText || ''})`;
-            badge.style.background = 'rgba(16, 185, 129, 0.18)';
-            badge.style.color = '#059669';
+            if (viewType === 'SURVEY') {
+                badge.textContent = '4. 현장조사';
+                badge.style.background = 'rgba(37, 99, 235, 0.16)';
+                badge.style.color = '#1D4ED8';
+            } else {
+                badge.textContent = currentWorkMode === 'ALL' ? '3. 관망도 (전체)' : `3. 관망도 (${workText || ''})`;
+                badge.style.background = 'rgba(16, 185, 129, 0.18)';
+                badge.style.color = '#059669';
+            }
         }
+        // 관망도 ↔ 현장조사 사이 이동은 같은 지도이므로 보던 위치를 그대로 유지
+        const sameMap = prevMainView === 'MAP' || prevMainView === 'SURVEY';
 
         // 지도가 전체 화면을 차지하도록 초기 상태 보장 (사용자 요구사항 반영)
         if (typeof closeSidePanel === 'function') {
@@ -201,7 +216,7 @@ function switchMainView(viewType, subTab = 'dash-overview') {
                 }
                 if (!mapManager.gisDataLoaded && window.GIMHAE_GIS_DATA) {
                     await mapManager.loadGisDataset(window.GIMHAE_GIS_DATA);
-                } else if (typeof mapManager.fitGisBounds === 'function') {
+                } else if (!sameMap && typeof mapManager.fitGisBounds === 'function') {
                     mapManager.fitGisBounds();
                 }
 
@@ -4553,7 +4568,7 @@ function setWorkMode(mode, modeTitle, modeDesc) {
         panelTitle.textContent = '관망 현장 업무';
         tabSearchLabel.textContent = '시설물 검색';
         if (currentMainView === 'MAP') {
-            badge.textContent = '3. 공종관리 (전체)';
+            badge.textContent = '3. 관망도 (전체)';
         }
     } else {
         banner.style.display = 'flex';
@@ -4562,7 +4577,7 @@ function setWorkMode(mode, modeTitle, modeDesc) {
         panelTitle.textContent = modeTitle;
         tabSearchLabel.textContent = modeTitle + ' 대상';
         if (currentMainView === 'MAP') {
-            badge.textContent = '3. 공종관리 (' + modeTitle + ')';
+            badge.textContent = '3. 관망도 (' + modeTitle + ')';
         }
         
         openSidePanel();
@@ -5580,6 +5595,14 @@ function initUIEvents() {
     if (btnMenuWork) {
         btnMenuWork.addEventListener('click', (e) => {
             switchMainView('MAP');
+        });
+    }
+
+    // [대메뉴: 현장조사] 관망도와 같은 지도에서 조사 작업 모드로 전환
+    const btnMenuSurvey = document.getElementById('btnMenuSurvey');
+    if (btnMenuSurvey) {
+        btnMenuSurvey.addEventListener('click', () => {
+            switchMainView('SURVEY');
         });
     }
 
@@ -6689,7 +6712,7 @@ function initVWorldMapControls() {
 
     const openSearchModal = () => {
         // 관망도 화면이 아니면 먼저 관망도(3. 공종관리 GIS) 화면으로 전환
-        if (typeof switchMainView === 'function' && currentMainView !== 'MAP') {
+        if (typeof switchMainView === 'function' && currentMainView !== 'MAP' && currentMainView !== 'SURVEY') {
             switchMainView('MAP');
         }
 

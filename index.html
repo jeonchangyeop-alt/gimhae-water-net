@@ -23,7 +23,7 @@
     <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0"></script>
     <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.0.1"></script>
     <!-- 커스텀 스타일 -->
-    <link rel="stylesheet" href="css/style.css?v=20261129L">
+    <link rel="stylesheet" href="css/style.css?v=20261130D">
 </head>
 <body>
 
@@ -101,11 +101,11 @@
                 </div>
             </div>
 
-            <!-- 대메뉴 3: 공종관리 드롭다운 (GIS 지도 현장조사 뷰) -->
+            <!-- 대메뉴 3: 관망도 드롭다운 (GIS 지도 뷰) -->
             <div class="nav-dropdown">
                 <button class="nav-dropbtn" id="btnMenuWork">
                     <i class="fa-solid fa-screwdriver-wrench"></i>
-                    <span>3. 공종관리 (GIS)</span>
+                    <span>3. 관망도 (GIS)</span>
                     <i class="fa-solid fa-chevron-down drop-arrow"></i>
                 </button>
                 <div class="dropdown-content">
@@ -140,6 +140,12 @@
                     </a>
                 </div>
             </div>
+
+            <!-- 대메뉴: 현장조사 (관망도와 같은 지도에서 조사항목 지정·수행, js/surveyTargets.js) -->
+            <button class="nav-single-btn" id="btnMenuSurvey" title="현장조사: 조사항목 지정·진행 현황">
+                <i class="fa-solid fa-clipboard-check"></i>
+                <span class="nav-num">4. </span><span>현장조사</span>
+            </button>
 
             <!-- 대메뉴 4: 불용관관리 -->
             <button class="nav-single-btn" id="btnMenuUnused" title="김해시 불용관 관리">
@@ -1226,6 +1232,20 @@
                 </div>
             </div>
 
+            <!-- 조사항목 선택 도구 막대 -->
+            <div id="surveySelectBar" class="field-add-bar survey-select-bar" style="display:none;">
+                <div class="fab-msg"><b>조사항목 선택</b><span id="surveySelHint">사각형의 한 모서리를 누르세요</span></div>
+                <div class="fab-tools">
+                    <button type="button" id="svBtnRemove" class="fa-tool" title="켜면 사각형 안의 시설을 선택에서 뺌"><i class="fa-solid fa-eraser"></i><span>빼기</span></button>
+                    <button type="button" id="svBtnClear" class="fa-tool" title="고른 것 모두 비우기"><i class="fa-solid fa-broom"></i><span>비우기</span></button>
+                    <button type="button" id="svBtnUnassign" class="fa-tool" title="고른 시설을 조사항목에서 빼기"><i class="fa-solid fa-circle-minus"></i><span>항목 해제</span></button>
+                    <button type="button" id="svBtnClose" class="fa-tool" title="선택 끝내기"><i class="fa-solid fa-xmark"></i><span>닫기</span></button>
+                    <button type="button" id="svBtnAssign" class="fa-tool primary" title="고른 시설을 조사항목(미조사)으로 지정"><i class="fa-solid fa-clipboard-check"></i><span>조사항목 지정</span></button>
+                </div>
+            </div>
+            <!-- 조사항목 범례·진행률 (누르면 표시 켜고 끔) -->
+            <div id="surveyLegend" class="survey-legend" style="display:none;" title="누르면 조사항목 표시 켜기/끄기"></div>
+
             <!-- 모바일 전용: 지도 회전 나침반(북쪽 복귀) + 회전 잠금 버튼 (PC 에서는 숨김) -->
             <div id="mapRotateControls" class="map-rotate-controls" style="display:none;">
                 <button type="button" id="btnMapCompass" class="btn-map-rotate-fab" title="북쪽이 위로 오게 되돌리기">
@@ -1279,6 +1299,12 @@
                 </div>
                 
                 <div class="glc-body" id="glcBody">
+                    <div class="sv-task-section" id="svTaskSection">
+                        <div class="glc-section-heading">조사 작업 <small>(켜고 끄기로 작업 구분)</small></div>
+                        <div id="svTaskList" class="sv-task-list"></div>
+                        <div class="sv-task-help">오른쪽 위 <i class="fa-solid fa-vector-square"></i> [선택] 아이콘을 켜고 두 점을 눌러 시설을 고른 뒤 <b>조사항목 지정</b>을 누르면 작업이 생깁니다. 보이는 레이어는 '관망도'에서 켜 둔 레이어를 따릅니다.</div>
+                    </div>
+                    <div class="glc-network-section">
                     <div class="glc-section-heading">관망 공간 레이어 (9종)</div>
                     
                     <!-- 1. 블록경계 -->
@@ -1874,6 +1900,7 @@
                         </div>
                     </div>
 
+                    </div>
                     <div class="glc-divider"></div>
                     <div class="glc-section-heading">배경지도 (국토교통부)</div>
                     <div class="glc-base-grid">
@@ -2011,6 +2038,14 @@
                     <!-- 2. 로드뷰(거리뷰) 모드 토글 버튼 -->
                     <button type="button" id="btnMapRoadview" class="btn-map-ctrl-fab" title="로드뷰 (거리뷰) 모드 (클릭 후 원하는 도로를 클릭하세요)">
                         <i class="fa-solid fa-street-view" id="mapRoadviewIcon"></i>
+                    </button>
+
+                    <!-- 조사항목: 선택(클릭 투 클릭 사각형) / 조사항목 원 표시 켜고 끄기 (js/surveyTargets.js) -->
+                    <button type="button" id="btnSurveySelect" class="btn-map-ctrl-fab" title="조사항목 선택 (두 점을 눌러 사각형으로 선택)">
+                        <i class="fa-solid fa-vector-square"></i>
+                    </button>
+                    <button type="button" id="btnSurveyShow" class="btn-map-ctrl-fab btn-survey-show" title="조사항목 표시 켜기/끄기">
+                        <i class="fa-solid fa-clipboard-check"></i>
                     </button>
 
                     <!-- 3. 지도 전체화면 토글 버튼 -->
@@ -3320,7 +3355,7 @@
 <script src="js/offlineStore.js?v=20261112f"></script>
 <!-- 김해시 실제 관망 GIS 공간데이터셋 (WGS84 변환) -->
 <script src="data/gimhae_gis_dataset.js?v=20261130A"></script>
-<script src="js/map.js?v=20261130C"></script>
+<script src="js/map.js?v=20261130D"></script>
 <!-- 수용가 부과량 데이터 (file:// 환경 CORS 차단 방지 및 고속 로드) -->
 <script defer src="data/consumer_charge_data.js"></script>
 <!-- 1. 유량 및 유수율 관리(수정작업) 100% 검증 기준 데이터셋 -->
@@ -3330,9 +3365,10 @@
 <script src="js/targetManager.js?v=20261121C"></script>
 <!-- 9. 기준 및 근거 AI 어시스턴트 (노트북LM Grounded Engine) -->
 <script src="js/standardsLm.js?v=20261113Q"></script>
-<script src="js/facilityEditor.js?v=20261130A"></script>
-<script src="js/fieldAdd.js?v=20261129K"></script>
-<script src="js/app.js?v=20261129H"></script>
+<script src="js/facilityEditor.js?v=20261130B"></script>
+<script src="js/fieldAdd.js?v=20261130A"></script>
+<script src="js/surveyTargets.js?v=20261130B"></script>
+<script src="js/app.js?v=20261130A"></script>
 
 <script>
     // 카카오톡 인앱 브라우저 감지 시 안내 및 크롬 전환

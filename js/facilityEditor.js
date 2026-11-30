@@ -563,6 +563,12 @@
             ${f._draft ? `<div class="fe-hint"><i class="fa-solid fa-circle-info"></i> 주소·소블록·인근 관로는 자동으로 들어갔습니다. 나머지 값을 확인한 뒤 아래에 <b>등록자</b>를 적고 <b>신규 등록 저장</b>을 누르세요.</div>`
                 : editMode ? `<div class="fe-hint"><i class="fa-solid fa-circle-info"></i> 값을 고친 뒤 아래 <b>수정 내용 저장</b>을 누르세요. 원본 값은 그대로 보관됩니다.</div>` : ''}
         `;
+        // 조사항목 상태 (미조사/조사완료/조사불가) - js/surveyTargets.js
+        if (window.SurveyTargets) {
+            const sv = window.SurveyTargets.panelHtml(f);
+            if (sv) container.insertAdjacentHTML('afterbegin', sv);
+            window.SurveyTargets.bindPanel(f);
+        }
 
         const btnEdit = document.getElementById('feBtnEdit');
         if (btnEdit) btnEdit.onclick = () => { editMode = !editMode; renderDetail(f); };
@@ -932,6 +938,7 @@
                         <div class="fe-hist-top"><b>${esc(formatTime(h.at))}</b><span>${esc(h.by || '-')}</span></div>
                         ${h.created ? '<div class="fe-hist-changes"><b>현장 신규 등록</b></div>' : ''}
                         ${h.deleted ? '<div class="fe-hist-changes"><b style="color:#DC2626;">삭제</b></div>' : ''}
+                        ${h.survey ? `<div class="fe-hist-changes"><b>조사 ${esc(window.SurveyTargets ? window.SurveyTargets.statusName(h.survey) : h.survey)}</b>${h.task ? ` <span class="fe-sub">(${esc(h.task)})</span>` : ''}</div>` : ''}
                         ${h.changes && Object.keys(h.changes).length ? `<div class="fe-hist-changes">${Object.keys(h.changes).map(k => {
                             const c = h.changes[k];
                             return `<div><span class="fe-hist-k">${esc(fieldLabel(layer, k))}</span> ${esc(c.from || '-')} → <b>${esc(c.to || '-')}</b>${c.orig !== undefined && c.orig !== c.from ? ` <span class="fe-sub">(원본 ${esc(c.orig || '-')})</span>` : ''}</div>`;

@@ -12350,3 +12350,162 @@ body.theme-navy .glc-base-btn, body.theme-navy .glc-reset-btn {
     color: #E2E8F0;
 }
 body.theme-navy .glc-base-btn.active { background: #1E3A8A; border-color: #38BDF8; color: #FFFFFF; }
+
+/* ===================== 조사항목 (js/surveyTargets.js) ===================== */
+#btnSurveySelect.active,
+#btnSurveyShow.active {
+    background: #111827 !important;
+    border-color: #111827 !important;
+    color: #FFFFFF !important;
+}
+#btnSurveySelect.active { background: #2563EB !important; border-color: #1D4ED8 !important; }
+#map.survey-selecting, #map.survey-selecting .leaflet-interactive { cursor: crosshair !important; }
+.survey-sel-rect {
+    position: absolute;
+    display: none;
+    z-index: 650;
+    pointer-events: none;
+    border: 2px dashed #2563EB;
+    background: rgba(37, 99, 235, 0.10);
+    border-radius: 2px;
+}
+.survey-sel-rect.remove { border-color: #DC2626; background: rgba(220, 38, 38, 0.10); }
+.survey-sel-dot {
+    position: absolute;
+    display: none;
+    z-index: 651;
+    pointer-events: none;
+    width: 12px;
+    height: 12px;
+    margin: -6px 0 0 -6px;
+    border-radius: 50%;
+    background: #2563EB;
+    border: 2px solid #FFFFFF;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
+}
+.survey-select-bar .fab-msg b { color: #93C5FD; }
+.survey-select-bar .fa-tool.active { background: #DC2626; border-color: #FCA5A5; }
+
+.survey-legend {
+    position: absolute;
+    left: calc(var(--glc-edge, 16px) + 10px);
+    bottom: 22px;
+    z-index: 560;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 10px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.95);
+    border: 1px solid #CBD5E1;
+    box-shadow: 0 4px 14px rgba(15, 23, 42, 0.15);
+    font-size: 12px;
+    color: #334155;
+    cursor: pointer;
+    user-select: none;
+    transition: left 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+}
+.survey-legend b { font-size: 12px; color: #0F172A; }
+.survey-legend span { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.survey-legend i { width: 10px; height: 10px; border-radius: 50%; display: inline-block; border: 1px solid #FFFFFF; box-shadow: 0 0 0 1px rgba(0,0,0,0.15); }
+.survey-legend .sv-progress { font-weight: 800; color: #2563EB; }
+.survey-legend .sv-off { color: #94A3B8; }
+.survey-legend.off { opacity: 0.7; }
+
+/* 상세창 위쪽: 조사 상태 */
+.sv-panel {
+    border: 1px solid #CBD5E1;
+    border-left: 4px solid #2563EB;
+    border-radius: 10px;
+    padding: 10px 12px;
+    margin-bottom: 10px;
+    background: #F8FAFC;
+}
+.sv-panel-none {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border-left-color: #CBD5E1;
+    color: #64748B;
+    font-size: 12px;
+    padding: 7px 10px;
+}
+.sv-panel-top { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.sv-panel-top .sv-task { color: #64748B; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1 1 auto; }
+.sv-dot { width: 12px; height: 12px; border-radius: 50%; display: inline-block; flex: 0 0 auto; }
+.sv-status-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 8px; }
+.sv-status-btn {
+    padding: 9px 4px;
+    border-radius: 8px;
+    border: 1.5px solid var(--c);
+    background: #FFFFFF;
+    color: var(--c);
+    font-weight: 800;
+    font-size: 13px;
+    cursor: pointer;
+    touch-action: manipulation;
+}
+.sv-status-btn.on { background: var(--c); color: #FFFFFF; }
+.sv-panel-meta { margin-top: 6px; font-size: 11px; color: #64748B; }
+.sv-mini, .sv-link {
+    border: 1px solid #BFDBFE;
+    background: #EFF6FF;
+    color: #1D4ED8;
+    border-radius: 7px;
+    padding: 4px 8px;
+    font-size: 11.5px;
+    font-weight: 700;
+    cursor: pointer;
+}
+.sv-link { border: none; background: transparent; color: #64748B; text-decoration: underline; padding: 2px 0; font-weight: 600; }
+
+@media (max-width: 768px) {
+    .survey-legend { bottom: 14px; gap: 7px; font-size: 11px; padding: 5px 8px; max-width: calc(100% - 150px); overflow: hidden; }
+    /* 아래쪽 상세창이 열리면 범례를 창 위로 올림 (내 위치 버튼과 같은 방식) */
+    .main-content.side-panel-open .survey-legend { bottom: calc(60% + 14px); }
+    .survey-select-bar .fa-tool span { font-size: 10px; }
+}
+
+/* ===================== 현장조사 화면 (상단 메뉴 '현장조사', body.survey-mode) ===================== */
+#btnSurveySelect, #btnSurveyShow { display: none !important; }
+body.survey-mode #btnSurveySelect, body.survey-mode #btnSurveyShow { display: flex !important; }
+.sv-task-section { display: none; }
+body.survey-mode .sv-task-section { display: block; }
+body.survey-mode .glc-network-section { display: none; }
+body.survey-mode #btnGlcExportGeoJson, body.survey-mode #btnGlcToggleAll { display: none !important; }
+.sv-task-section .glc-section-heading small { font-weight: 500; color: #94A3B8; }
+.sv-task-list { display: flex; flex-direction: column; gap: 6px; margin: 4px 0 6px; }
+.sv-task-empty { font-size: 12px; color: #94A3B8; padding: 8px 4px; }
+.sv-task {
+    border: 1px solid #E2E8F0;
+    border-radius: 9px;
+    padding: 6px 8px;
+    background: #FFFFFF;
+}
+.sv-task.off { opacity: 0.55; background: #F8FAFC; }
+.sv-task-row { display: flex; align-items: center; gap: 4px; }
+.sv-task-chk { display: flex; align-items: center; gap: 6px; flex: 1 1 auto; min-width: 0; cursor: pointer; }
+.sv-task-chk input { flex: 0 0 auto; width: 15px; height: 15px; accent-color: #2563EB; }
+.sv-task-name { font-size: 12.5px; font-weight: 700; color: #0F172A; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; word-break: break-all; line-height: 1.3; }
+.sv-task-total { font-size: 11px; font-weight: 700; color: #475569; background: #F1F5F9; border-radius: 999px; padding: 1px 7px; flex: 0 0 auto; }
+.sv-task-btn {
+    flex: 0 0 auto;
+    width: 26px;
+    height: 26px;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: #475569;
+    cursor: pointer;
+    font-size: 12px;
+}
+.sv-task-btn:hover, .sv-task-btn:active { background: #EFF6FF; color: #2563EB; }
+.sv-task-btn.danger:hover, .sv-task-btn.danger:active { background: #FEF2F2; color: #DC2626; }
+.sv-task-sub { display: flex; flex-wrap: wrap; gap: 4px 10px; margin: 5px 0 4px 21px; font-size: 11.5px; color: #475569; }
+.sv-task-sub span { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.sv-task-sub i { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+.sv-task-bar { position: relative; height: 14px; margin-left: 21px; border-radius: 999px; background: #E2E8F0; overflow: hidden; }
+.sv-task-bar span { position: absolute; left: 0; top: 0; bottom: 0; background: linear-gradient(90deg, #16A34A, #22C55E); border-radius: 999px; }
+.sv-task-bar em { position: absolute; right: 6px; top: 0; font-size: 10px; line-height: 14px; font-style: normal; font-weight: 800; color: #0F172A; }
+.sv-task-help { font-size: 11px; color: #64748B; line-height: 1.5; padding: 4px 2px 2px; }
+body.theme-navy .sv-task { background: #0F172A; border-color: #334155; }
+body.theme-navy .sv-task-name { color: #F8FAFC; }
