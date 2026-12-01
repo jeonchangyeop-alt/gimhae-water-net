@@ -919,6 +919,8 @@
         if (!on && selecting) stopSelect();
         mode = on;
         document.body.classList.toggle('survey-mode', on);
+        // 관망 레이어 창 (관망관리와 같은 옆 창, js/netManage.js)
+        if (window.NetManage && window.NetManage.syncNetPanel) window.NetManage.syncNetPanel();
         const title = document.querySelector('#gisLayerControlPanel .glc-title');
         if (title) title.textContent = on ? '현장조사 작업' : 'GIS 관망 레이어';
         updateLegend();
@@ -941,6 +943,7 @@
         $('svBtnUnassign') && $('svBtnUnassign').addEventListener('click', async () => { if (await unassign([...sel.keys()])) { sel.clear(); setHint(); redraw(); } });
         $('svBtnClose') && $('svBtnClose').addEventListener('click', stopSelect);
         $('svTaskQuery') && $('svTaskQuery').addEventListener('click', openQuery);
+        $('svNetToggle') && $('svNetToggle').addEventListener('click', () => { if (window.NetManage) window.NetManage.toggleNetPanel(); });
         // 레이어 창의 [지도에서 선택]: 한 번 누르면 켜고, 다시 누르면 끔
         $('svTaskSelect') && $('svTaskSelect').addEventListener('click', () => { selecting ? stopSelect() : startSelect(); });
         document.addEventListener('keydown', (e) => {

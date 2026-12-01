@@ -321,6 +321,10 @@ function switchDashboardTab(tabId) {
     } else if (tabId === 'dash-yield') {
         document.getElementById('sectionDashYield').style.display = 'block';
         renderDashboardYield();
+    } else if (tabId === 'dash-modern') {
+        const sec = document.getElementById('sectionDashModern');
+        if (sec) sec.style.display = 'block';
+        if (window.ModernManage) window.ModernManage.render();
     } else if (tabId === 'dash-target') {
         document.getElementById('sectionDashTarget').style.display = 'block';
         if (typeof initTargetYieldManager === 'function') {

@@ -179,8 +179,13 @@
     let searchText = '';
     let selectedId = null;
     let placing = null;           // { mode:'pt'|'ln'|'pick', pts:[], group, ind, rubber }
-    let showLayers = false;
-    try { showLayers = localStorage.getItem(LS_SHOWLAYERS) === 'true'; } catch (e) {}
+    // 관망 레이어 창 열림 여부: 화면별 { manage, survey }
+    const LS_NETOPEN = 'net_layers_open_v1';
+    let netOpen = { manage: false, survey: false };
+    try { netOpen = Object.assign(netOpen, JSON.parse(localStorage.getItem(LS_NETOPEN) || 'null') || {}); } catch (e) {}
+    try { if (localStorage.getItem(LS_SHOWLAYERS) === 'true') netOpen.manage = true; } catch (e) {}
+    function netMode() { return kind ? 'manage' : (document.body.classList.contains('survey-mode') ? 'survey' : null); }
+    let showLayers = false; // 지금 화면 기준 (버튼 표시용)
 
     // ───────────────────────── 레이어 켜고 끄기 (관리 종류·상태별) ─────────────────────────
     const LS_VIS = 'net_manage_vis_v2';
@@ -297,7 +302,7 @@
         if (kind && !activeLayer) activeLayer = kind;
         if (!kind) closeReport();
         document.body.classList.toggle('manage-mode', !!kind);
-        if (kind && showLayers) openNetPanel(); else closeNetPanel();
+        syncNetPanel();
         const title = document.querySelector('#gisLayerControlPanel .glc-title');
         if (title && kind) title.textContent = '관망관리';
         else if (title && !document.body.classList.contains('survey-mode')) title.textContent = 'GIS 관망 레이어';
@@ -432,11 +437,25 @@
     // ───── 관망 레이어 창: 관망관리 레이어 창 오른쪽에 붙어 열리고, X 로 닫힘 ─────
     // 3.관망도 레이어 목록(.glc-network-section)을 이 창으로 옮겨 그대로 씀 (닫거나 관망관리를 떠나면 원래 자리로)
     let netHome = null;
+    // 지금 화면(관망관리·현장조사)에 맞춰 창을 열거나 닫고, 두 화면의 버튼 글자를 맞춤
+    function syncNetPanel() {
+        const md = netMode();
+        showLayers = !!(md && netOpen[md]);
+        if (showLayers) openNetPanel(); else closeNetPanel();
+        const sv = $('svNetToggle');
+        if (sv) {
+            const on = !!netOpen.survey;
+            sv.classList.toggle('on', on);
+            sv.innerHTML = `<i class="fa-solid fa-layer-group"></i> 관망 레이어 ${on ? '닫기' : '열기'} <i class="fa-solid fa-chevron-${on ? 'left' : 'right'}"></i>`;
+        }
+    }
     function setShowLayers(on) {
-        showLayers = !!on;
-        try { localStorage.setItem(LS_SHOWLAYERS, String(showLayers)); } catch (e) {}
-        if (showLayers && kind) openNetPanel(); else closeNetPanel();
-        renderPanel();
+        const md = netMode();
+        if (!md) return;
+        netOpen[md] = !!on;
+        try { localStorage.setItem(LS_NETOPEN, JSON.stringify(netOpen)); localStorage.removeItem(LS_SHOWLAYERS); } catch (e) {}
+        syncNetPanel();
+        if (kind) renderPanel();
     }
     function openNetPanel() {
         const sec = document.querySelector('.glc-network-section');
@@ -472,7 +491,7 @@
     // 레이어 서랍을 접으면 관망 레이어 창도 닫음
     document.addEventListener('glc-drawer-change', () => {
         const m = mm();
-        if (showLayers && m && m.isLayerDrawerOpen && !m.isLayerDrawerOpen()) { closeNetPanel(); showLayers = false; renderPanel(); }
+        if (showLayers && m && m.isLayerDrawerOpen && !m.isLayerDrawerOpen()) setShowLayers(false);
     });
 
     // [+] 등록 방법 고르기
@@ -1727,6 +1746,8 @@
         records,
         exportKindShp,
         runAging,
+        syncNetPanel,
+        toggleNetPanel: () => setShowLayers(!showLayers),
         setActiveLayer,
         flash,
         tmToWgs,

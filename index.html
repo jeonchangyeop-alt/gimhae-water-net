@@ -23,7 +23,7 @@
     <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0"></script>
     <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.0.1"></script>
     <!-- 커스텀 스타일 -->
-    <link rel="stylesheet" href="css/style.css?v=20261202C">
+    <link rel="stylesheet" href="css/style.css?v=20261202E">
 </head>
 <body>
 
@@ -149,6 +149,9 @@
                     </button>
                     <button class="dash-tab-btn" data-tab="dash-target">
                         <i class="fa-solid fa-bullseye"></i> 4. 목표유수율 관리
+                    </button>
+                    <button class="dash-tab-btn" data-tab="dash-modern">
+                        <i class="fa-solid fa-city"></i> 5. 현대화관리
                     </button>
                 </div>
 
@@ -938,6 +941,33 @@
                     </div>
                 </section>
 
+                <!-- 5. 현대화관리: 진영·구산 현대화 블록 총괄 + 소블록 (js/modernManage.js) -->
+                <section id="sectionDashModern" class="dash-section" style="display:none;">
+                    <div class="yield-report-card mm-card">
+                        <div class="yield-header-bar">
+                            <div class="yhb-top-row">
+                                <div class="yhb-title-group">
+                                    <h3><i class="fa-solid fa-city" style="color:#2563EB;"></i> 현대화관리 유수율</h3>
+                                    <p>현대화 사업 블록의 소블록 합으로 총괄(통합유수율)을 내고, 소블록별 값을 함께 봅니다.</p>
+                                </div>
+                            </div>
+                            <div class="yhb-filter-row">
+                                <div class="yhb-month-filter">
+                                    <label for="mmYear">연도:</label>
+                                    <select id="mmYear" class="yield-select-sm"></select>
+                                    <span class="mm-filter-note">1월~12월 · 1년 평균</span>
+                                </div>
+                                <div class="yhb-btn-group">
+                                    <button type="button" id="mmExport" class="btn-yield-action success"><i class="fa-solid fa-file-excel"></i> 엑셀 내보내기</button>
+                                </div>
+                            </div>
+                        </div>
+                        <div id="mmTables" class="mm-tables"></div>
+                        <div class="yield-table-footer"><span><i class="fa-solid fa-circle-info" style="color:#0284C7;"></i> 진영총괄: 진영3-7 자료가 있는 달은 진영3~7 + 구역외(진영3-7 − 소블록 합, 같은 날끼리 빼서 평균), 없는 달은 진영3~7 합. 통합유수율 = 부과량 합 ÷ 공급량 합 × 100.
+                            월 값은 유수율 리포트와 같이 공급량·야간최소는 검침 기간(전월 16일~당월 15일) 일평균입니다. <b>*</b> = 그 달 자료가 없는 소블록이 있음. 칸에 마우스를 올리면 자료 일수가 보입니다.</span></div>
+                    </div>
+                </section>
+
                 <!-- 4. 목표유수율 관리 (2열 분할 UI: 좌측 결과 표 + 우측 총괄 & 삼계·덕산·명동 우선순위 추천) -->
                 <section id="sectionDashTarget" class="dash-section" style="display:none;">
                     <div class="target-split-container">
@@ -1261,6 +1291,7 @@
                             <button type="button" class="sv-mini" id="svTaskQuery"><i class="fa-solid fa-filter"></i> 조건으로 선택</button>
                         </div>
                         <div id="svTaskList" class="sv-task-list"></div>
+                        <button type="button" class="nm-layers-toggle" id="svNetToggle"><i class="fa-solid fa-layer-group"></i> 관망 레이어 열기 <i class="fa-solid fa-chevron-right"></i></button>
                     </div>
                     <div class="glc-network-section">
                     <div class="glc-section-heading">관망 공간 레이어 (9종)</div>
@@ -3350,9 +3381,10 @@
 <script src="js/layerEdit.js?v=20261201E"></script>
 <script src="js/blockInfo.js?v=20261201H"></script>
 <script src="js/shpExport.js?v=20261201J"></script>
-<script src="js/netManage.js?v=20261202C"></script>
-<script src="js/surveyTargets.js?v=20261201G"></script>
-<script src="js/app.js?v=20261201J"></script>
+<script src="js/netManage.js?v=20261202D"></script>
+<script src="js/surveyTargets.js?v=20261202D"></script>
+<script src="js/modernManage.js?v=20261202G"></script>
+<script src="js/app.js?v=20261202D"></script>
 
 <script>
     // 카카오톡 인앱 브라우저 감지 시 안내 및 크롬 전환

@@ -13063,3 +13063,22 @@ body.nm-net-open .nm-report-dock:not([data-geo]) { left: calc(var(--glc-edge, 16
     .nm-net-body .glc-count-badge, .nm-net-body .glc-sub-badge { display: none !important; }
     body.nm-net-open .btn-field-add-fab { transform: translateX(208px); }
 }
+
+/* 2.유수율분석 ▸ 5.현대화관리 (js/modernManage.js) */
+.mm-tables { display: flex; flex-direction: column; gap: 18px; padding: 10px 0; }
+.mm-group-title { margin: 0 0 6px; font-size: 15px; color: var(--c); display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.mm-group-title small { font-size: 11.5px; color: #64748B; font-weight: 500; }
+.mm-viewport { max-height: none !important; }
+.mm-table tr.mm-total-row td { background: #F0F9FF; font-weight: 700; }
+.mm-table td.mm-total-block { background: #DBEAFE !important; color: #1D4ED8; font-weight: 800; }
+.mm-partial { color: #D97706; font-weight: 800; margin-left: 1px; }
+body.theme-navy .mm-table tr.mm-total-row td { background: rgba(37, 99, 235, 0.14); }
+body.theme-navy .mm-table td.mm-total-block { background: rgba(37, 99, 235, 0.3) !important; color: #BFDBFE; }
+.mm-filter-note { font-size: 12px; color: #64748B; margin-left: 8px; }
+.mm-table th.mm-avg, .mm-table td.mm-avg { background: #FEFCE8; font-weight: 700; border-left: 2px solid #FDE68A; }
+.mm-table td.mm-master-block { background: #ECFEFF !important; color: #0E7490; font-weight: 800; }
+.mm-table tr.mm-master-row td { background: #F0FDFF; }
+.mm-table td.mm-outside-block { background: #FFF7ED !important; color: #C2410C; font-weight: 800; }
+.mm-table tr.mm-outside-row td { background: #FFFBF5; }
+.mm-table td.col-block small { font-size: 10.5px; font-weight: 500; color: #64748B; }
+.mm-table td.mm-neg { color: #DC2626 !important; }
