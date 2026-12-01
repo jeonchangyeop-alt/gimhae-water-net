@@ -119,15 +119,19 @@ function switchMainView(viewType, subTab = 'dash-overview') {
     if (window.SurveyTargets && typeof window.SurveyTargets.setMode === 'function') {
         window.SurveyTargets.setMode(viewType === 'SURVEY');
     }
+    if (window.NetManage && typeof window.NetManage.setView === 'function') {
+        window.NetManage.setView(viewType);
+    }
 
     const containers = {
         'TOPOLOGY': document.getElementById('topologyViewContainer'),
         'DASHBOARD': document.getElementById('dashboardViewContainer'),
         'MAP': document.getElementById('mapViewContainer'),
         'SURVEY': document.getElementById('mapViewContainer'), // 현장조사 = 같은 지도 화면 + 조사 작업 모드
-        'LEAK_MGMT': document.getElementById('leakMgmtViewContainer'),
-        'UNUSED_PIPE': document.getElementById('unusedPipeViewContainer'),
-        'NET_FIX': document.getElementById('netFixViewContainer'),
+        // 5. 관망관리 누수·불용관·관망도보완 = 관망도와 같은 지도 화면 + 관리 목록 (js/netManage.js)
+        'LEAK_MGMT': document.getElementById('mapViewContainer'),
+        'UNUSED_PIPE': document.getElementById('mapViewContainer'),
+        'NET_FIX': document.getElementById('mapViewContainer'),
         'AGING_PIPE': document.getElementById('agingPipeViewContainer'),
         'BLOCK_MAP': document.getElementById('blockMapViewContainer'),
         'SCHEDULE': document.getElementById('scheduleViewContainer'),
@@ -193,10 +197,14 @@ function switchMainView(viewType, subTab = 'dash-overview') {
         }
 
         switchDashboardTab(subTab);
-    } else if (viewType === 'MAP' || viewType === 'SURVEY') {
+    } else if (viewType === 'MAP' || viewType === 'SURVEY' || MANAGE_VIEWS.includes(viewType)) {
         if (badge) {
             const workText = document.getElementById('workModeText')?.textContent?.replace('작업 모드: ', '');
-            if (viewType === 'SURVEY') {
+            if (MANAGE_VIEWS.includes(viewType)) {
+                badge.textContent = { LEAK_MGMT: '5. 관망관리 · 누수관리', UNUSED_PIPE: '5. 관망관리 · 불용관관리', NET_FIX: '5. 관망관리 · 관망도보완' }[viewType];
+                badge.style.background = 'rgba(124, 58, 237, 0.16)';
+                badge.style.color = '#7C3AED';
+            } else if (viewType === 'SURVEY') {
                 badge.textContent = '4. 현장조사';
                 badge.style.background = 'rgba(37, 99, 235, 0.16)';
                 badge.style.color = '#1D4ED8';
@@ -207,7 +215,7 @@ function switchMainView(viewType, subTab = 'dash-overview') {
             }
         }
         // 관망도 ↔ 현장조사 사이 이동은 같은 지도이므로 보던 위치를 그대로 유지
-        const sameMap = prevMainView === 'MAP' || prevMainView === 'SURVEY';
+        const sameMap = prevMainView === 'MAP' || prevMainView === 'SURVEY' || MANAGE_VIEWS.includes(prevMainView);
 
         // 지도가 전체 화면을 차지하도록 초기 상태 보장 (사용자 요구사항 반영)
         if (typeof closeSidePanel === 'function') {
@@ -235,18 +243,6 @@ function switchMainView(viewType, subTab = 'dash-overview') {
                 }
             }
         }, 150);
-    } else if (viewType === 'LEAK_MGMT' || viewType === 'NET_FIX') {
-        if (badge) {
-            badge.textContent = viewType === 'LEAK_MGMT' ? '5. 관망관리 · 누수관리' : '5. 관망관리 · 관망도보완';
-            badge.style.background = 'rgba(124, 58, 237, 0.16)';
-            badge.style.color = '#7C3AED';
-        }
-    } else if (viewType === 'UNUSED_PIPE') {
-        if (badge) {
-            badge.textContent = '5. 관망관리 · 불용관관리';
-            badge.style.background = 'rgba(239, 68, 68, 0.18)';
-            badge.style.color = '#DC2626';
-        }
     } else if (viewType === 'AGING_PIPE') {
         if (badge) {
             badge.textContent = '5. 관망관리 · 노후관선별';
@@ -284,6 +280,9 @@ function switchMainView(viewType, subTab = 'dash-overview') {
  * 5. 관망관리 하위 목록: 버튼을 누르면 열고, 다시 누르거나 바깥을 누르면 닫음
  * - 메뉴 줄이 휴대폰에서 가로로 스크롤되므로 목록은 화면 기준(fixed) 위치로 버튼 아래에 붙임
  */
+// 5.관망관리 중 지도에서 관리하는 화면 (나머지 노후관선별은 별도 화면)
+const MANAGE_VIEWS = ['LEAK_MGMT', 'UNUSED_PIPE', 'NET_FIX'];
+
 function initNetMgmtMenu() {
     const btn = document.getElementById('btnMenuNetMgmt');
     const menu = document.getElementById('netMgmtMenu');
@@ -4783,6 +4782,8 @@ window.setSidePanelTitle = function (item, mode) {
 };
 
 async function onFacilitySelected(facility) {
+    const fdc = document.getElementById('facilityDetailContent');
+    if (fdc) fdc.dataset.owner = '';
     window.setSidePanelTitle(facility);
     currentFacility = facility;
     currentPhotos = [];
@@ -4831,6 +4832,7 @@ async function onFacilitySelected(facility) {
 window.showMultiSelection = function (hits) {
     const container = document.getElementById('facilityDetailContent');
     if (!container) return;
+    container.dataset.owner = 'multi';
     const el = document.getElementById('sidePanelMainTitle');
     if (el) el.textContent = `다중 선택 ${hits.length}개`;
     openSidePanel();

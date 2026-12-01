@@ -188,6 +188,7 @@
         const b = blockFor(facility);
         if (!b || !b.coordinates || b.coordinates.length < 3) return false;
         shown = b.id;
+        container.dataset.owner = 'blk:' + b.id;
         const surveySection = document.getElementById('surveySectionForm');
         if (surveySection) surveySection.style.display = 'none';
         const le = LE();

@@ -23,7 +23,7 @@
     <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0"></script>
     <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.0.1"></script>
     <!-- 커스텀 스타일 -->
-    <link rel="stylesheet" href="css/style.css?v=20261201F">
+    <link rel="stylesheet" href="css/style.css?v=20261201G">
 </head>
 <body>
 
@@ -1175,6 +1175,16 @@
                 </div>
             </div>
 
+            <!-- 5.관망관리: 위치 찍기·선 그리기·기존 시설 선택 도구 막대 (js/netManage.js) -->
+            <div id="nmBar" class="field-add-bar nm-bar" style="display:none;">
+                <div class="fab-msg"><b id="nmBarTitle">관망관리</b><span id="nmBarHint">지도에서 위치를 누르세요</span></div>
+                <div class="fab-tools">
+                    <button type="button" id="nmBarUndo" class="fa-tool" title="마지막 점 지우기"><i class="fa-solid fa-rotate-left"></i><span>되돌리기</span></button>
+                    <button type="button" id="nmBarCancel" class="fa-tool" title="취소"><i class="fa-solid fa-xmark"></i><span>취소</span></button>
+                    <button type="button" id="nmBarDone" class="fa-tool primary" title="완료"><i class="fa-solid fa-check"></i><span>완료</span></button>
+                </div>
+            </div>
+
             <!-- 조사항목 선택 도구 막대 -->
             <div id="surveySelectBar" class="field-add-bar survey-select-bar" style="display:none;">
                 <div class="fab-msg"><b>조사항목 선택</b><span id="surveySelHint">사각형의 한 모서리를 누르세요</span></div>
@@ -1249,6 +1259,8 @@
                 </div>
                 
                 <div class="glc-body" id="glcBody">
+                    <!-- 5.관망관리 화면 (body.manage-mode): 관리 종류·기록 목록 (js/netManage.js) -->
+                    <div class="nm-section" id="nmSection"></div>
                     <div class="sv-task-section" id="svTaskSection">
                         <div class="glc-section-heading">조사 작업 <small>(켜고 끄기로 작업 구분)</small></div>
                         <div class="sv-task-actions">
@@ -2278,46 +2290,6 @@
                     </div>
                 </div>
             </aside>
-        </div>
-    </div>
-
-    <!-- ============================================================= -->
-    <!-- 뷰 5-1: [5. 관망관리 · 누수관리] (내용 준비 중)                  -->
-    <!-- ============================================================= -->
-    <div id="leakMgmtViewContainer" class="main-viewport-container" style="display:none;">
-        <div class="module-view-wrapper">
-            <div class="dashboard-header-bar">
-                <div class="dash-title-group">
-                    <h2 class="dash-main-title"><i class="fa-solid fa-droplet" style="color:#DC2626;"></i> 5. 관망관리 · 누수관리</h2>
-                    <span class="dash-sub-desc">누수 지점 등록·탐사 결과·복구 이력 관리</span>
-                </div>
-            </div>
-            <div class="nm-placeholder">
-                <i class="fa-solid fa-person-digging"></i>
-                <b>화면을 준비하고 있습니다</b>
-                <p>지금은 관망도(GIS)의 [+] → 누수지점 으로 현장에서 누수 지점을 등록할 수 있습니다.</p>
-                <button type="button" class="btn-dash-action" onclick="switchMainView('MAP')"><i class="fa-solid fa-map"></i> 3. 관망도로 이동</button>
-            </div>
-        </div>
-    </div>
-
-    <!-- ============================================================= -->
-    <!-- 뷰 5-3: [5. 관망관리 · 관망도보완] (내용 준비 중)                -->
-    <!-- ============================================================= -->
-    <div id="netFixViewContainer" class="main-viewport-container" style="display:none;">
-        <div class="module-view-wrapper">
-            <div class="dashboard-header-bar">
-                <div class="dash-title-group">
-                    <h2 class="dash-main-title"><i class="fa-solid fa-pen-ruler" style="color:#7C3AED;"></i> 5. 관망관리 · 관망도보완</h2>
-                    <span class="dash-sub-desc">관망도 오류 수정·보완 내역 관리</span>
-                </div>
-            </div>
-            <div class="nm-placeholder">
-                <i class="fa-solid fa-person-digging"></i>
-                <b>화면을 준비하고 있습니다</b>
-                <p>지금은 관망도(GIS)의 [+] → 레이어 수정 으로 관로·밸브·블록경계를 고칠 수 있습니다.</p>
-                <button type="button" class="btn-dash-action" onclick="switchMainView('MAP')"><i class="fa-solid fa-map"></i> 3. 관망도로 이동</button>
-            </div>
         </div>
     </div>
 
@@ -3369,7 +3341,7 @@
 <script src="js/offlineStore.js?v=20261112f"></script>
 <!-- 김해시 실제 관망 GIS 공간데이터셋 (WGS84 변환) -->
 <script src="data/gimhae_gis_dataset.js?v=20261201C"></script>
-<script src="js/map.js?v=20261201E"></script>
+<script src="js/map.js?v=20261201G"></script>
 <!-- 수용가 부과량 데이터 (file:// 환경 CORS 차단 방지 및 고속 로드) -->
 <script defer src="data/consumer_charge_data.js"></script>
 <!-- 1. 유량 및 유수율 관리(수정작업) 100% 검증 기준 데이터셋 -->
@@ -3379,13 +3351,14 @@
 <script src="js/targetManager.js?v=20261121C"></script>
 <!-- 9. 기준 및 근거 AI 어시스턴트 (노트북LM Grounded Engine) -->
 <script src="js/standardsLm.js?v=20261113Q"></script>
-<script src="js/facilityEditor.js?v=20261201D"></script>
+<script src="js/facilityEditor.js?v=20261201H"></script>
 <script src="js/floatDrag.js?v=20261130B"></script>
 <script src="js/fieldAdd.js?v=20261201E"></script>
 <script src="js/layerEdit.js?v=20261201E"></script>
-<script src="js/blockInfo.js?v=20261201D"></script>
-<script src="js/surveyTargets.js?v=20261201D"></script>
-<script src="js/app.js?v=20261201F"></script>
+<script src="js/blockInfo.js?v=20261201H"></script>
+<script src="js/netManage.js?v=20261201H"></script>
+<script src="js/surveyTargets.js?v=20261201G"></script>
+<script src="js/app.js?v=20261201H"></script>
 
 <script>
     // 카카오톡 인앱 브라우저 감지 시 안내 및 크롬 전환

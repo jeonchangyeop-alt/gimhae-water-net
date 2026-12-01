@@ -252,6 +252,12 @@
         redrawMap();
     }
 
+    // 상세창이 지금도 이 시설물을 보여 주고 있는지 (관리 기록·블록 정보 등으로 바뀌었으면 false)
+    function ownsPanel(f) {
+        const c = document.getElementById('facilityDetailContent');
+        return !!(c && f && c.dataset.owner === 'fe:' + f.id);
+    }
+
     let listening = false;
     function listen() {
         if (listening) return;
@@ -262,7 +268,7 @@
             current = snap.val() || {};
             saveLocalCurrent();
             applyAllToMap();
-            if (selected && !selected._draft) {
+            if (selected && !selected._draft && ownsPanel(selected)) {
                 renderDetail(selected);
                 updateHistoryBadge(selected);
             }
@@ -273,7 +279,7 @@
             rebuildAdded();
             if (selected && selected._added && !selected._draft) {
                 const f = addedObjs.get(selected.id);
-                if (f) { selected = f; renderDetail(f); }
+                if (f && ownsPanel(selected)) { selected = f; renderDetail(f); }
             }
         });
     }
@@ -488,6 +494,7 @@
         const container = document.getElementById('facilityDetailContent');
         const layer = layerOf(f);
         if (!container || !layer) return;
+        container.dataset.owner = 'fe:' + f.id; // 다른 창(관리 기록·블록 등)이 덮어쓰면 클라우드 갱신 때 다시 그리지 않음
         const at = attrOf(f, layer);
         const { orig, eff, edited } = effectiveValues(f, layer, at);
         const head = headerInfo(f, layer, at);
@@ -578,6 +585,12 @@
             const sv = window.SurveyTargets.panelHtml(f);
             if (sv) container.insertAdjacentHTML('afterbegin', sv);
             window.SurveyTargets.bindPanel(f);
+        }
+        // 관리 등록 (누수·불용관·관망도보완) - js/netManage.js
+        if (window.NetManage && !f._draft) {
+            const nm = window.NetManage.panelHtml(f);
+            if (nm) container.insertAdjacentHTML('beforeend', nm);
+            window.NetManage.bindPanel(f);
         }
 
         const btnEdit = document.getElementById('feBtnEdit');
