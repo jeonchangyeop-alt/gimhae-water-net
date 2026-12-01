@@ -4705,7 +4705,7 @@ function getLayerTitleForItem(item) {
     if (/^SP-/.test(id)) return '급수관로';
     if (/^VLV-/.test(id) || item.facilityType === 'VALVE') return item.cat ? `밸브류 · ${item.cat}` : '밸브류';
     if (/^BIL-/.test(id) || item.facilityType === 'CONSUMER') return '부과 수용가';
-    if (/^RES-/.test(id) || item.facilityType === 'RESERVOIR') return '정수장·배수지';
+    if (/^RES-/.test(id) || item.facilityType === 'RESERVOIR') return item.category === '정수장' || item.cde === 'SA113' ? '정수장' : '배수지';
     if (/^BST-/.test(id) || item.facilityType === 'BOOSTER') return '가압장';
     if (/^FLOW-/.test(id) || item.facilityType === 'FLOW_METER') return '유량계';
     if (/^BLK-/.test(id) || item.isBlock || item.facilityType === 'BLOCK') return '블록경계';
@@ -4750,6 +4750,13 @@ async function onFacilitySelected(facility) {
     }
     if (window.FacilityEditor) window.FacilityEditor.restoreBottomLabels();
 
+    // 정수장·배수지: H.W.L·L.W.L·시설용량 등 제원만 표시 (구경·관종 같은 관로 항목은 의미 없음)
+    if (facility.facilityType === 'RESERVOIR' || /^RES-/.test(String(facility.id || ''))) {
+        if (surveySection) surveySection.style.display = 'none';
+        renderReservoirDetail(facility);
+        return;
+    }
+
     const mods = await window.offlineStore.getAllFacilityModifications();
     if (mods[facility.id]) {
         facility = { ...facility, ...mods[facility.id], isModified: true };
@@ -4759,6 +4766,51 @@ async function onFacilitySelected(facility) {
     setupSurveyForm(facility);
     renderPhotoThumbs();
     renderFacilityList();
+}
+
+/**
+ * 정수장(SA113)·배수지(SA114) 상세정보: 원본 GIS 제원 (data/gimhae_gis_dataset.js reservoirs[].info, add_valve_state.py)
+ */
+function renderReservoirDetail(item) {
+    const container = document.getElementById('facilityDetailContent');
+    if (!container) return;
+    const src = (window.mapManager && window.mapManager.gisData && window.mapManager.gisData.reservoirs || []).find(r => r.id === item.id) || item;
+    const info = src.info || {};
+    const isWtp = src.cde === 'SA113';
+    const esc = (v) => String(v === undefined || v === null ? '' : v).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+    const n = (v, unit, dig) => (v === undefined || v === null || v === '' ? '-' : `${Number(v).toLocaleString(undefined, { maximumFractionDigits: dig === undefined ? 2 : dig })}${unit ? ' ' + unit : ''}`);
+    const depth = (info.hwl !== undefined && info.lwl !== undefined) ? Math.round((info.hwl - info.lwl) * 100) / 100 : null;
+    const fns = info.fns ? (info.fns.length === 8 ? `${info.fns.slice(0, 4)}-${info.fns.slice(4, 6)}-${info.fns.slice(6)}` : info.fns) : '';
+    const row = (label, val, cls) => `<div class="fe-item ${cls || ''}"><span class="fe-label">${label}</span><span class="fe-val">${val}</span></div>`;
+    const lat = parseFloat(src.lat), lng = parseFloat(src.lng);
+    container.innerHTML = `
+        <div class="fe-head">
+            <div class="fe-head-row">
+                <span class="fe-layer-tag">${isWtp ? '정수장' : '배수지'}</span>
+                <span class="fe-code">${esc(isWtp ? 'SA113' : 'SA114')}</span>
+            </div>
+            <div class="fe-actions">
+                ${!isNaN(lat) ? '<button type="button" class="fe-btn fe-btn-rv" id="resBtnRoadview" title="이 위치 로드뷰"><i class="fa-solid fa-street-view"></i></button>' : ''}
+            </div>
+        </div>
+        <div class="fe-title">${esc(info.srv || src.name || '')}</div>
+        <div class="fe-grid">
+            ${row('관리번호', info.ftr ? esc(Math.round(info.ftr)) + ` <small class="fe-sub">${esc(src.id)}</small>` : esc(src.id))}
+            ${isWtp ? '' : row('수원 (정수장)', esc(info.pur || '-'))}
+            ${row('H.W.L (고수위)', n(info.hwl, 'EL.m'))}
+            ${row('L.W.L (저수위)', n(info.lwl, 'EL.m'))}
+            ${row('유효수심', depth !== null ? n(depth, 'm') : '-')}
+            ${row('시설용량', n(info.vol, 'm³', 0))}
+            ${info.hgh !== undefined || info.low !== undefined ? row('최고·최저 수위', `${n(info.hgh, 'm')} / ${n(info.low, 'm')}`) : ''}
+            ${info.pon !== undefined ? row('지수', n(info.pon, '지', 0)) : ''}
+            ${info.pop !== undefined ? row('급수인구', n(info.pop, '명', 0)) : ''}
+            ${fns ? row('준공일', esc(fns)) : ''}
+            ${info.are ? row('급수지역', `<span class="fe-val-sm">${esc(info.are)}</span>`, 'fe-span2') : ''}
+        </div>
+        ${(info.hwl === undefined || info.lwl === undefined || info.vol === undefined) ? '<div class="fe-hint"><i class="fa-solid fa-circle-info"></i> &quot;-&quot; 는 원본 GIS 자료에 값이 없거나 0으로 되어 있는 항목입니다.</div>' : ''}
+    `;
+    const rv = document.getElementById('resBtnRoadview');
+    if (rv) rv.onclick = () => window.mapManager && window.mapManager.openRoadview(lat, lng, info.srv || src.name);
 }
 
 /**
@@ -6888,7 +6940,7 @@ function initVWorldMapControls() {
                     } else if (item.category === '구역유량계' || item.facilityType === 'FLOW_METER') {
                         catIcon = '<i class="fa-solid fa-gauge-high"></i>';
                         catClass = 'cat-meter';
-                    } else if (['경계제수변', '제수변', '공기변', '이토변', '감압변', '안전변'].includes(item.category) || item.facilityType === 'VALVE') {
+                    } else if (['경계제수변', '제수변', '공기변', '이토변', '감압변', '안전변', '역지밸브', '퇴수밸브', '안전밸브'].includes(item.category) || item.facilityType === 'VALVE') {
                         catIcon = '<i class="fa-solid fa-gear"></i>';
                         catClass = 'cat-valve';
                     } else if (item.category === '상수도관로' || item.facilityType === 'PIPE') {

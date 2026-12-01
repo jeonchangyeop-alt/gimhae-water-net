@@ -971,132 +971,150 @@ function gisPolylabel(ring, precision = 2) {
 /**
  * QGIS 표준 밸브류 SA코드별 특화 심볼 렌더러 (사용자 제공 도식 100% 일치)
  */
+/**
+ * 정수장(SA113)·배수지(SA114)·가압장(SA206)·유량계(SA117) 지도 심볼 (범례 기준 SVG, 크기는 바깥 div 폭·높이로 조절)
+ */
+function gisFacilitySymbolHtml(type, size) {
+    const RED = '#E11D2A';
+    let svg;
+    if (type === 'SA113') { // 정수장: 위 흰색 / 아래 검정 사각형
+        svg = '<rect x="2" y="2" width="20" height="20" fill="#fff" stroke="#000" stroke-width="2"/><rect x="2" y="12" width="20" height="10" fill="#000"/>';
+    } else if (type === 'SA114') { // 배수지: 사각형 안 위·아래 검정 삼각형 (모래시계)
+        svg = '<rect x="2" y="2" width="20" height="20" fill="#fff" stroke="#000" stroke-width="2"/><path d="M2 2 L22 2 L12 12 Z M2 22 L22 22 L12 12 Z" fill="#000"/>';
+    } else if (type === 'SA206') { // 가압장: 빨강 테두리 사각형 + 가운데 빨강 점
+        svg = `<rect x="2.5" y="2.5" width="19" height="19" fill="#fff" stroke="${RED}" stroke-width="2"/><circle cx="12" cy="12" r="4.2" fill="${RED}"/>`;
+    } else { // SA117 유량계: 검정 테두리 사각형 + M
+        svg = '<rect x="2" y="2" width="20" height="20" fill="#fff" stroke="#000" stroke-width="2"/><text x="12" y="17.2" text-anchor="middle" font-size="15" font-family="Arial, sans-serif" fill="#000">M</text>';
+    }
+    return `<div class="gis-fac-sym" style="width:${size}px;height:${size}px;"><svg viewBox="0 0 24 24" width="100%" height="100%">${svg}</svg></div>`;
+}
+
 function drawValveSymbol(ctx, v, x, y, r) {
-    const cde = v.cde || 'SA200';
+    // 범례 기준 (2026-12-01 사용자 제공 범례표):
+    //   제수밸브 SA200 ⋈ (흰 바탕 검정 테두리, 닫힘이면 빨강 채움) · 공기밸브 SA203 Ⓐ · 소화전 SA119 붉은 원 火
+    //   퇴수밸브 SA202 붉은 ┬ 와 왼쪽 화살표 · 감압밸브 SA204 붉은 마름모 + 가로선 + 세로 눈금 2개
+    const code = String(v.cde || 'SA200');
+    const closed = !!v.cl || code.endsWith('#CL');
+    const cde = code.replace('#CL', '');
+    const RED = '#E11D2A';
+    const bowtie = (fill, stroke) => {
+        // 세로로 조금 긴 나비넥타이: 양옆 세로변 + 가운데로 모이는 두 삼각형
+        const w = r * 0.78, h = r * 0.95;
+        ctx.fillStyle = fill;
+        ctx.strokeStyle = stroke;
+        ctx.lineWidth = 1.3;
+        ctx.lineJoin = 'miter';
+        ctx.beginPath();
+        ctx.moveTo(x - w, y - h);
+        ctx.lineTo(x, y);
+        ctx.lineTo(x - w, y + h);
+        ctx.closePath();
+        ctx.moveTo(x + w, y - h);
+        ctx.lineTo(x, y);
+        ctx.lineTo(x + w, y + h);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+    };
     switch (cde) {
         case 'SA200':
-        case 'SA201':
+        case 'SA201': // 역지밸브
+        case 'SA205': // 안전밸브
+        case 'SA910': // 제수변(원형)도 일반 제수밸브 모양
         case 'SA220':
         default:
-            // ▷◁ 수평 나비넥타이 외곽선 (검정 외곽선, 흰색 채움)
-            ctx.fillStyle = '#FFFFFF';
-            ctx.strokeStyle = '#0F172A';
-            ctx.lineWidth = 1.2;
-            ctx.beginPath();
-            ctx.moveTo(x - r, y - r * 0.7);
-            ctx.lineTo(x, y);
-            ctx.lineTo(x - r, y + r * 0.7);
-            ctx.closePath();
-            ctx.moveTo(x + r, y - r * 0.7);
-            ctx.lineTo(x, y);
-            ctx.lineTo(x + r, y + r * 0.7);
-            ctx.closePath();
-            ctx.fill();
-            ctx.stroke();
-            break;
-
-        case 'SA205':
-            // ▷◁ 적색 솔리드 채움 나비넥타이 (이토변/버터플라이)
-            ctx.fillStyle = '#DC2626';
-            ctx.strokeStyle = '#991B1B';
-            ctx.lineWidth = 1.0;
-            ctx.beginPath();
-            ctx.moveTo(x - r, y - r * 0.7);
-            ctx.lineTo(x, y);
-            ctx.lineTo(x - r, y + r * 0.7);
-            ctx.closePath();
-            ctx.moveTo(x + r, y - r * 0.7);
-            ctx.lineTo(x, y);
-            ctx.lineTo(x + r, y + r * 0.7);
-            ctx.closePath();
-            ctx.fill();
-            ctx.stroke();
-            break;
-
-        case 'SA910':
-            // ⊗ 원형 속 대각선 X (제수변 원형 심볼)
-            ctx.fillStyle = '#FFFFFF';
-            ctx.strokeStyle = '#0F172A';
-            ctx.lineWidth = 1.2;
-            ctx.beginPath();
-            ctx.arc(x, y, r, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.stroke();
-            ctx.beginPath();
-            const diag = r * 0.707;
-            ctx.moveTo(x - diag, y - diag);
-            ctx.lineTo(x + diag, y + diag);
-            ctx.moveTo(x - diag, y + diag);
-            ctx.lineTo(x + diag, y - diag);
-            ctx.stroke();
+            // 제수밸브 모양 (역지·안전밸브도 같은 모양): 열림 = 흰 채움·검정 테두리, 닫힘(개폐코드 OFF002) = 빨강 채움·검정 테두리
+            bowtie(closed ? RED : '#FFFFFF', '#0F172A');
             break;
 
         case 'SA203':
-            // Ⓐ 원형 속 대문자 A (공기변)
+        {
+            // 공기밸브: 흰 원 + 검정 테두리 + 가운데 A (제수밸브와 비슷한 크기로 1.2배)
+            const rr = r * 1.2;
             ctx.fillStyle = '#FFFFFF';
             ctx.strokeStyle = '#0F172A';
-            ctx.lineWidth = 1.2;
+            ctx.lineWidth = 1.3;
             ctx.beginPath();
-            ctx.arc(x, y, r, 0, Math.PI * 2);
+            ctx.arc(x, y, rr, 0, Math.PI * 2);
             ctx.fill();
             ctx.stroke();
-            ctx.font = `bold ${Math.round(r * 1.35)}px sans-serif`;
+            ctx.font = `${Math.round(rr * 1.45)}px sans-serif`;
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
             ctx.fillStyle = '#0F172A';
-            ctx.fillText('A', x, y + 0.5);
+            ctx.fillText('A', x, y + rr * 0.08);
             break;
+        }
 
         case 'SA119':
-            // ㊋ 적색 원형 속 火 (소화전)
-            ctx.fillStyle = '#FEF2F2';
-            ctx.strokeStyle = '#DC2626';
-            ctx.lineWidth = 1.3;
+        {
+            // 소화전: 흰 원 + 빨강 테두리 + 빨강 火 (1.2배)
+            const rr = r * 1.2;
+            ctx.fillStyle = '#FFFFFF';
+            ctx.strokeStyle = RED;
+            ctx.lineWidth = 1.4;
             ctx.beginPath();
-            ctx.arc(x, y, r, 0, Math.PI * 2);
+            ctx.arc(x, y, rr, 0, Math.PI * 2);
             ctx.fill();
             ctx.stroke();
-            ctx.font = `bold ${Math.round(r * 1.3)}px sans-serif`;
+            ctx.font = `${Math.round(rr * 1.3)}px sans-serif`;
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
-            ctx.fillStyle = '#DC2626';
-            ctx.fillText('火', x, y + 0.5);
+            ctx.fillStyle = RED;
+            ctx.fillText('火', x, y + rr * 0.06);
             break;
+        }
 
-        case 'SA202':
-            // ⮑ 적색 역지 기호 (역지변)
-            ctx.strokeStyle = '#DC2626';
-            ctx.lineWidth = 1.6;
+        case 'SA202': {
+            // 퇴수밸브: 위쪽 가로선(┬) → 가운데 세로선 → 아래에서 왼쪽 화살표 (1.35배)
+            const s = r * 1.35;
+            ctx.strokeStyle = RED;
+            ctx.fillStyle = RED;
+            ctx.lineWidth = 1.8;
+            ctx.lineCap = 'butt';
             ctx.beginPath();
-            ctx.moveTo(x - r, y + r * 0.35);
-            ctx.lineTo(x + r, y + r * 0.35);
-            ctx.moveTo(x - r * 0.3, y + r * 0.35);
-            ctx.lineTo(x - r * 0.3, y - r * 0.55);
-            ctx.lineTo(x + r * 0.6, y - r * 0.55);
-            ctx.lineTo(x + r * 0.2, y - r * 0.85);
-            ctx.moveTo(x + r * 0.6, y - r * 0.55);
-            ctx.lineTo(x + r * 0.2, y - r * 0.25);
+            ctx.moveTo(x - s * 1.1, y - s * 0.55);      // 위쪽 가로선
+            ctx.lineTo(x + s * 1.1, y - s * 0.55);
+            ctx.moveTo(x - s * 0.15, y - s * 0.55);     // 가로선에서 내려오는 짧은 세로
+            ctx.lineTo(x - s * 0.15, y - s * 0.2);
+            ctx.moveTo(x - s * 0.15, y - s * 0.2);      // 오른쪽으로 꺾인 뒤
+            ctx.lineTo(x + s * 0.45, y - s * 0.2);
+            ctx.lineTo(x + s * 0.45, y + s * 0.55);     // 아래로
+            ctx.lineTo(x - s * 0.6, y + s * 0.55);      // 왼쪽으로 (화살표 몸통)
             ctx.stroke();
+            ctx.beginPath();                            // 왼쪽 화살촉
+            ctx.moveTo(x - s * 1.05, y + s * 0.55);
+            ctx.lineTo(x - s * 0.55, y + s * 0.25);
+            ctx.lineTo(x - s * 0.55, y + s * 0.85);
+            ctx.closePath();
+            ctx.fill();
             break;
+        }
 
-        case 'SA204':
-            // ◇ 적색 마름모 속 중심선 (감압변)
-            ctx.fillStyle = '#FEF2F2';
-            ctx.strokeStyle = '#DC2626';
+        case 'SA204': {
+            // 감압밸브: 빨강 마름모 테두리 + 마름모를 지나는 긴 가로선 + 가운데 세로 눈금 2개 (1.3배)
+            const d = r * 1.25;
+            ctx.strokeStyle = RED;
+            ctx.fillStyle = '#FFFFFF';
             ctx.lineWidth = 1.3;
             ctx.beginPath();
-            ctx.moveTo(x, y - r * 1.15);
-            ctx.lineTo(x + r * 0.9, y);
-            ctx.lineTo(x, y + r * 1.15);
-            ctx.lineTo(x - r * 0.9, y);
+            ctx.moveTo(x, y - d);
+            ctx.lineTo(x + d, y);
+            ctx.lineTo(x, y + d);
+            ctx.lineTo(x - d, y);
             ctx.closePath();
             ctx.fill();
             ctx.stroke();
             ctx.beginPath();
-            ctx.moveTo(x - r * 0.9, y);
-            ctx.lineTo(x + r * 0.9, y);
+            ctx.moveTo(x - d * 1.55, y);
+            ctx.lineTo(x + d * 1.55, y);
+            ctx.moveTo(x - d * 0.28, y - d * 0.42);
+            ctx.lineTo(x - d * 0.28, y + d * 0.42);
+            ctx.moveTo(x + d * 0.28, y - d * 0.42);
+            ctx.lineTo(x + d * 0.28, y + d * 0.42);
             ctx.stroke();
             break;
+        }
     }
 }
 
@@ -1424,7 +1442,7 @@ function initGisCanvasLayerClass() {
                 this._valveSprites.clear();
             }
 
-            const cssSize = Math.ceil(r * 2.4 + 6);
+            const cssSize = Math.ceil(r * 4.2 + 6); // 감압밸브 가로선(약 ±1.95r)까지 들어가게
             const half = cssSize * 0.5;
             sprite = document.createElement('canvas');
             sprite.width = Math.ceil(cssSize * dpr);
@@ -1960,7 +1978,9 @@ function initGisCanvasLayerClass() {
 
                             const baseR = sizes[subKey] !== undefined ? sizes[subKey] : 5.0;
                             const r = baseR * zoomScale;
-                            const sprite = this._getValveSprite(v.cde || 'SA200', r, dpr, spriteRot);
+                            // 닫힌 밸브(개폐코드 OFF002 또는 현장 수정 '닫힘')는 빨강 채움 심볼
+                            const isCl = v._editCl !== undefined ? v._editCl : v.off === 2;
+                            const sprite = this._getValveSprite((v.cde || 'SA200') + (isCl ? '#CL' : ''), r, dpr, spriteRot);
                             const half = sprite._halfCss;
                             ctx.drawImage(sprite, px - half, py - half, sprite._cssSize, sprite._cssSize);
                         }
@@ -2086,7 +2106,7 @@ function initGisCanvasLayerClass() {
                         ctx.strokeStyle = 'rgba(236, 72, 153, 0.9)';
                         ctx.stroke();
                         if (a.t === 'valve') {
-                            const sprite = this._getValveSprite(a.cde || 'SA200', 5.0 * zs, dpr, valveRot);
+                            const sprite = this._getValveSprite((a.cde || 'SA200') + (a._editCl ? '#CL' : ''), 5.0 * zs, dpr, valveRot);
                             ctx.drawImage(sprite, px - sprite._halfCss, py - sprite._halfCss, sprite._cssSize, sprite._cssSize);
                         } else if (a.t === 'leak') {
                             const r = 5.5 * zs;
@@ -2346,6 +2366,11 @@ class WaterMapManager {
 
         // 사용자 요청: 레이어 소분류 가시성 On/Off 설정 (관경별 소분류 & SA910, SA202 초기 제외)
         this.subLayerVisibility = {
+            // 정수·배수지: 정수장(SA113) / 배수지(SA114)
+            reservoirs: {
+                SA113: true,
+                SA114: true
+            },
             pipesLm: {
                 d250: true,   // 0~250mm 이하 (파란색)
                 d500: true,   // 250~500mm (빨간색)
@@ -2834,7 +2859,7 @@ class WaterMapManager {
                 }
             }
 
-            // GIS 밸브(제수·공기·역지·감압·이토변 등) 스마트 선택 (클릭 반경 18px 이내)
+            // GIS 밸브(제수·공기·역지·퇴수·감압·안전밸브 등) 스마트 선택 (클릭 반경 18px 이내)
             const clickedValve = this.findNearestGisValve(e.latlng.lat, e.latlng.lng, 18);
             if (clickedValve) {
                 this.highlightGisValve(clickedValve);
@@ -3636,23 +3661,25 @@ class WaterMapManager {
                 if (res.lat && res.lng) {
                     const icon = L.divIcon({
                         className: 'gis-marker-reservoir',
-                        html: `<div style="background:#0284C7; color:white; border-radius:50%; width:${resSize}px; height:${resSize}px; display:flex; align-items:center; justify-content:center; box-shadow:0 2px 6px rgba(0,0,0,0.3); border:2px solid white; font-size:${Math.round(resSize*0.45)}px;"><i class="fa-solid fa-water"></i></div>`,
+                        html: gisFacilitySymbolHtml(res.cde === 'SA113' ? 'SA113' : 'SA114', resSize),
                         iconSize: [resSize, resSize],
                         iconAnchor: [resHalf, resHalf]
                     });
                     const m = L.marker([res.lat, res.lng], { icon: icon });
+                    m._resCde = res.cde === 'SA113' ? 'SA113' : 'SA114';
                     m.bindTooltip(`<b>${res.name}</b>`, { sticky: true });
                     m.on('click', () => {
                     if (window.__gisToolBusy && window.__gisToolBusy()) return; // 현장 추가 그리는 중에는 선택 안 함
-                        this.onFacilitySelect({ ...res, category: '배수지', facilityType: 'RESERVOIR' });
+                        this.onFacilitySelect({ ...res, category: m._resCde === 'SA113' ? '정수장' : '배수지', facilityType: 'RESERVOIR' });
                     });
+                    (this._reservoirMarkers = this._reservoirMarkers || []).push(m);
                     this.layers.reservoirs.addLayer(m);
                     allBounds.extend([res.lat, res.lng]);
                 }
             });
 
-            // 정수·배수지 시설물명 라벨 렌더링
-            this.renderReservoirLabels();
+            // 정수·배수지 시설물명 라벨 렌더링 (소분류 켜짐에 맞춰 마커·라벨 정리)
+            this.applyReservoirSubVisibility();
         }
 
         // 3. 가압장 (63개 Point)
@@ -3663,7 +3690,7 @@ class WaterMapManager {
                 if (bst.lat && bst.lng) {
                     const icon = L.divIcon({
                         className: 'gis-marker-booster',
-                        html: `<div style="background:#EA580C; color:white; border-radius:50%; width:${bstSize}px; height:${bstSize}px; display:flex; align-items:center; justify-content:center; box-shadow:0 2px 6px rgba(0,0,0,0.3); border:2px solid white; font-size:${Math.round(bstSize*0.45)}px;"><i class="fa-solid fa-bolt"></i></div>`,
+                        html: gisFacilitySymbolHtml('SA206', bstSize),
                         iconSize: [bstSize, bstSize],
                         iconAnchor: [bstHalf, bstHalf]
                     });
@@ -3687,14 +3714,15 @@ class WaterMapManager {
         if (gisData.flowMeters && gisData.flowMeters.length > 0) {
             gisData.flowMeters.forEach(flw => {
                 if (flw.lat && flw.lng) {
-                    const m = L.circleMarker([flw.lat, flw.lng], {
-                        renderer: renderer,
-                        radius: meterR,
-                        fillColor: '#10B981',
-                        color: '#FFFFFF',
-                        weight: 2,
-                        opacity: 1,
-                        fillOpacity: 0.95
+                    // 유량계 심볼: 사각형 안 M (크기 = 반지름 설정값 × 2.6)
+                    const mSize = Math.round(meterR * 2.6);
+                    const m = L.marker([flw.lat, flw.lng], {
+                        icon: L.divIcon({
+                            className: 'gis-marker-meter',
+                            html: gisFacilitySymbolHtml('SA117', mSize),
+                            iconSize: [mSize, mSize],
+                            iconAnchor: [mSize / 2, mSize / 2]
+                        })
                     });
                     m.bindTooltip(`<b>${flw.name}</b>`, { sticky: true });
                     m.on('click', () => {
@@ -4005,6 +4033,10 @@ class WaterMapManager {
                     this.gisCanvasLayer.redraw();
                 }
                 this.syncParentCheckboxState(group);
+                if (group === 'reservoirs') {
+                    this.toggleGisLayer('reservoirs', !!this.layerVisibility.reservoirs, false);
+                    this.applyReservoirSubVisibility();
+                }
             });
         });
 
@@ -4280,7 +4312,16 @@ class WaterMapManager {
                 });
             } else if (subtype === 'meters' && this.layers.meters) {
                 this.layers.meters.eachLayer(l => {
-                    if (l.setRadius) l.setRadius(val);
+                    if (l.setRadius) { l.setRadius(val); return; }
+                    const el = l.getElement ? l.getElement() : null;
+                    const box = el && el.querySelector('.gis-fac-sym');
+                    if (box) {
+                        const sz = Math.round(val * 2.6);
+                        box.style.width = `${sz}px`;
+                        box.style.height = `${sz}px`;
+                        el.style.marginLeft = `${-sz / 2}px`;
+                        el.style.marginTop = `${-sz / 2}px`;
+                    }
                 });
             } else if (subtype === 'reservoirs' && this.layers.reservoirs) {
                 this.layers.reservoirs.eachLayer(m => {
@@ -4440,13 +4481,31 @@ class WaterMapManager {
     /**
      * 정수·배수지 시설물명 라벨 생성 및 렌더링
      */
+    /**
+     * 정수장(SA113)·배수지(SA114) 소분류 켜짐에 맞춰 마커를 넣고 빼고, 라벨도 다시 그림
+     */
+    applyReservoirSubVisibility() {
+        const sv = (this.subLayerVisibility && this.subLayerVisibility.reservoirs) || {};
+        const grp = this.layers && this.layers.reservoirs;
+        if (grp && this._reservoirMarkers) {
+            this._reservoirMarkers.forEach(m => {
+                const on = sv[m._resCde] !== false;
+                if (on && !grp.hasLayer(m)) grp.addLayer(m);
+                else if (!on && grp.hasLayer(m)) grp.removeLayer(m);
+            });
+        }
+        this.renderReservoirLabels();
+    }
+
     renderReservoirLabels() {
         if (!this.labelLayers || !this.labelLayers.reservoirs) return;
         this.labelLayers.reservoirs.clearLayers();
         if (!this.gisData || !this.gisData.reservoirs) return;
         const size = (this.labelSizes && this.labelSizes.reservoirs) || 10;
 
+        const resSub = (this.subLayerVisibility && this.subLayerVisibility.reservoirs) || {};
         this.gisData.reservoirs.forEach(res => {
+            if (resSub[res.cde === 'SA113' ? 'SA113' : 'SA114'] === false) return;
             if (res.lat && res.lng) {
                 const resFld = (this.labelFields && this.labelFields.reservoirs) || 'name';
                 let resText = res.name;
@@ -5027,6 +5086,7 @@ class WaterMapManager {
                 if (subChk) subChk.checked = targetState;
             });
             this.syncParentCheckboxState(layerKey);
+            if (layerKey === 'reservoirs') this.applyReservoirSubVisibility();
         }
 
         if (layerKey === 'hybrid') {

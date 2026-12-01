@@ -37,9 +37,9 @@
         consumer: { key: 'billingConsumers', name: '부과 수용가', kind: 'consumerNew', geom: 'point', vis: 'billing', added: true }
     };
     const VALVE_TYPES = [
-        { v: 'SA200', l: '제수변' }, { v: 'SA910', l: '제수변(원형)' }, { v: 'SA201', l: '제수변(특수)' },
-        { v: 'SA119', l: '소화전' }, { v: 'SA203', l: '공기변' }, { v: 'SA202', l: '역지변' },
-        { v: 'SA205', l: '이토변' }, { v: 'SA204', l: '감압변' }, { v: 'SA220', l: '밸브기타' }
+        { v: 'SA200', l: '제수변' }, { v: 'SA910', l: '제수변(원형)' }, { v: 'SA201', l: '역지밸브' },
+        { v: 'SA119', l: '소화전' }, { v: 'SA203', l: '공기변' }, { v: 'SA202', l: '퇴수밸브' },
+        { v: 'SA205', l: '안전밸브' }, { v: 'SA204', l: '감압변' }, { v: 'SA220', l: '밸브기타' }
     ];
     const valveTypeName = (cde) => (VALVE_TYPES.find(x => x.v === cde) || {}).l || '';
 
@@ -162,7 +162,8 @@
                 year: String(at.ist || '').slice(0, 4),
                 dia: f.dia ? String(f.dia) : '',
                 turn: f.turn !== undefined && f.turn !== null ? String(f.turn) : '',
-                state: ''
+                // 원본 개폐코드: OFF001 열림, OFF002 닫힘 (add_valve_state.py)
+                state: f.off === 2 ? '닫힘' : (f.off === 1 ? '열림' : '')
             };
         }
         return { mno: f.mno || '', dia: f.dia ? String(f.dia) : '', cat: f.cat || '' };
@@ -231,7 +232,7 @@
         const layer = ADD_TYPES[f.t];
         const v = { ...originalValues(f, layer, {}), ...((current[f.id] && current[f.id].fields) || {}) };
         f.dia = parseFloat(v.dia) || 0;
-        if (layer.kind === 'valveNew') f.cde = v.cde || 'SA200';
+        if (layer.kind === 'valveNew') { f.cde = v.cde || 'SA200'; f._editCl = v.state === '닫힘'; }
         if (layer.kind === 'leak') f.state = v.state || '미복구';
         if (layer.kind === 'pipe') {
             f.pip_lbl = `${v.year || ''}/${v.mat || ''}/Ø${v.dia || ''}/L${v.len || ''}/D${v.dep || ''}`;
@@ -331,6 +332,15 @@
             return;
         }
         const layer = layerOf(it);
+        // 밸브: 개폐 상태를 고치면 지도 심볼(닫힘 = 빨강 채움)도 바로 바뀜
+        if (layer && layer.kind === 'valve') {
+            const st = current[fid] && current[fid].fields && current[fid].fields.state;
+            if (st === '닫힘') it._editCl = true;
+            else if (st === '열림') it._editCl = false;
+            else delete it._editCl;
+            if (redraw) redrawMap();
+            return;
+        }
         if (!layer || layer.kind !== 'pipe' || !it.pip_lbl) return;
         const ed = current[fid] && current[fid].fields;
         if (ed && Object.keys(ed).length) {

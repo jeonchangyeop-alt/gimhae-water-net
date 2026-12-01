@@ -12648,3 +12648,10 @@ body.theme-navy .sv-task-name { color: #F8FAFC; }
 .is-float-dragging { box-shadow: 0 16px 40px rgba(15, 23, 42, 0.35) !important; transition: none !important; }
 /* 레이어 창 [지도에서 선택] 켜짐 표시 */
 #svTaskSelect.active { background: #2563EB; border-color: #1D4ED8; color: #FFFFFF; }
+
+/* 범례 기준 시설 심볼 (map.js gisFacilitySymbolHtml) */
+.gis-marker-reservoir, .gis-marker-booster, .gis-marker-meter { background: transparent !important; border: none !important; }
+.gis-fac-sym { filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.35)); }
+.gis-fac-sym svg { display: block; }
+.glc-sub-symbol .glc-sym-svg { display: block; }
+.glc-indicator.glc-indicator-svg { background: transparent !important; display: inline-flex; align-items: center; justify-content: center; }
