@@ -297,7 +297,7 @@
         if (kind && !activeLayer) activeLayer = kind;
         if (!kind) closeReport();
         document.body.classList.toggle('manage-mode', !!kind);
-        document.body.classList.toggle('nm-show-layers', !!kind && showLayers);
+        if (kind && showLayers) openNetPanel(); else closeNetPanel();
         const title = document.querySelector('#gisLayerControlPanel .glc-title');
         if (title && kind) title.textContent = '관망관리';
         else if (title && !document.body.classList.contains('survey-mode')) title.textContent = 'GIS 관망 레이어';
@@ -381,7 +381,7 @@
                 ${Object.keys(KINDS).map(kindRowHtml).join('')}
                 ${agingHtml()}
             </div>
-            <button type="button" class="nm-layers-toggle" id="nmLayersToggle"><i class="fa-solid fa-layer-group"></i> 관망 레이어 ${showLayers ? '숨기기' : '보기'} <i class="fa-solid fa-chevron-${showLayers ? 'up' : 'down'}"></i></button>`;
+            <button type="button" class="nm-layers-toggle ${showLayers ? 'on' : ''}" id="nmLayersToggle"><i class="fa-solid fa-layer-group"></i> 관망 레이어 ${showLayers ? '닫기' : '열기'} <i class="fa-solid fa-chevron-${showLayers ? 'left' : 'right'}"></i></button>`;
         const tree = box.querySelector('.nm-tree');
         if (tree) tree.scrollTop = scroll;
         box.querySelectorAll('[data-act]').forEach(b => b.onclick = () => {
@@ -411,12 +411,7 @@
             };
         }
         const lt = $('nmLayersToggle');
-        if (lt) lt.onclick = () => {
-            showLayers = !showLayers;
-            try { localStorage.setItem(LS_SHOWLAYERS, String(showLayers)); } catch (e) {}
-            document.body.classList.toggle('nm-show-layers', showLayers);
-            renderPanel();
-        };
+        if (lt) lt.onclick = () => setShowLayers(!showLayers);
         // 노후관선정
         const on = $('nmAgingOn');
         if (on) on.onchange = () => { aging.on = on.checked; drawAging(); renderPanel(); };
@@ -433,6 +428,52 @@
         const ashp = $('nmAgingShp');
         if (ashp) ashp.onclick = exportAgingShp;
     }
+
+    // ───── 관망 레이어 창: 관망관리 레이어 창 오른쪽에 붙어 열리고, X 로 닫힘 ─────
+    // 3.관망도 레이어 목록(.glc-network-section)을 이 창으로 옮겨 그대로 씀 (닫거나 관망관리를 떠나면 원래 자리로)
+    let netHome = null;
+    function setShowLayers(on) {
+        showLayers = !!on;
+        try { localStorage.setItem(LS_SHOWLAYERS, String(showLayers)); } catch (e) {}
+        if (showLayers && kind) openNetPanel(); else closeNetPanel();
+        renderPanel();
+    }
+    function openNetPanel() {
+        const sec = document.querySelector('.glc-network-section');
+        const drawer = $('gisLayerControlPanel');
+        if (!sec || !drawer) return;
+        let pn = $('nmNetPanel');
+        if (!pn) {
+            pn = document.createElement('div');
+            pn.id = 'nmNetPanel';
+            pn.className = 'nm-net-panel';
+            pn.innerHTML = `<div class="nm-net-head"><b><i class="fa-solid fa-layer-group"></i> 관망 레이어</b>
+                <button type="button" class="glc-toggle-all-btn" id="nmNetAll" title="관망 레이어 모두 켜기/끄기">전체</button>
+                <button type="button" class="nm-net-x" id="nmNetClose" title="닫기"><i class="fa-solid fa-xmark"></i></button></div>
+                <div class="nm-net-body"></div>`;
+            drawer.parentElement.appendChild(pn);
+            if (window.L) { L.DomEvent.disableClickPropagation(pn); L.DomEvent.disableScrollPropagation(pn); }
+            $('nmNetClose').onclick = () => setShowLayers(false);
+            $('nmNetAll').onclick = () => { const b = $('btnGlcToggleAll'); if (b) b.click(); };
+        }
+        if (!netHome) netHome = { parent: sec.parentElement, next: sec.nextSibling };
+        pn.querySelector('.nm-net-body').appendChild(sec);
+        pn.style.display = 'flex';
+        document.body.classList.add('nm-net-open');
+    }
+    function closeNetPanel() {
+        const pn = $('nmNetPanel');
+        const sec = pn && pn.querySelector('.glc-network-section');
+        if (sec && netHome) netHome.parent.insertBefore(sec, netHome.next && netHome.next.parentElement === netHome.parent ? netHome.next : null);
+        netHome = null;
+        if (pn) pn.style.display = 'none';
+        document.body.classList.remove('nm-net-open');
+    }
+    // 레이어 서랍을 접으면 관망 레이어 창도 닫음
+    document.addEventListener('glc-drawer-change', () => {
+        const m = mm();
+        if (showLayers && m && m.isLayerDrawerOpen && !m.isLayerDrawerOpen()) { closeNetPanel(); showLayers = false; renderPanel(); }
+    });
 
     // [+] 등록 방법 고르기
     function openAddMenu(btn, k) {

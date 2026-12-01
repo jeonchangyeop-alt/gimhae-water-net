@@ -13028,3 +13028,38 @@ textarea.nm-input { resize: vertical; }
     .nm-rs-n, .nm-rs-s { height: 16px; } .nm-rs-e, .nm-rs-w { width: 16px; }
     .nm-rs-ne, .nm-rs-nw, .nm-rs-se, .nm-rs-sw { width: 26px; height: 26px; }
 }
+
+/* 5.관망관리: 관망 레이어 창 (관리 레이어 창 오른쪽에 붙어 열림, 2026-12-02) */
+.nm-net-panel {
+    position: absolute;
+    top: 16px;
+    left: calc(var(--glc-edge, 16px) + 8px);
+    width: 250px;
+    max-height: calc(100% - 32px);
+    z-index: 520;
+    display: none;
+    flex-direction: column;
+    background: rgba(255, 255, 255, 0.97);
+    border: 1px solid rgba(203, 213, 225, 0.9);
+    border-radius: 12px;
+    box-shadow: 0 6px 22px rgba(15, 23, 42, 0.18);
+    animation: nmNetIn 0.18s ease-out;
+    transition: left 0.22s ease;
+}
+@keyframes nmNetIn { from { opacity: 0; transform: translateX(-12px); } to { opacity: 1; transform: none; } }
+.nm-net-head { display: flex; align-items: center; gap: 6px; padding: 9px 10px; border-bottom: 1px solid #E2E8F0; flex: 0 0 auto; }
+.nm-net-head b { flex: 1 1 auto; font-size: 13.5px; color: #0F172A; }
+.nm-net-head b i { color: #2563EB; margin-right: 4px; }
+.nm-net-x { border: none; background: transparent; width: 28px; height: 28px; border-radius: 6px; color: #64748B; cursor: pointer; font-size: 15px; }
+.nm-net-x:hover { background: #F1F5F9; color: #0F172A; }
+.nm-net-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 6px 8px 10px; }
+.nm-net-body .glc-network-section { display: block !important; border: none; margin: 0; padding: 0; }
+.nm-layers-toggle.on { background: #EFF6FF; border-color: #93C5FD; color: #1D4ED8; }
+/* 열려 있는 동안 + 버튼·조서 창이 관망 레이어 창에 가리지 않게 옆으로 */
+body.nm-net-open .btn-field-add-fab { transform: translateX(258px); }
+body.nm-net-open .nm-report-dock:not([data-geo]) { left: calc(var(--glc-edge, 16px) + 268px); }
+@media (max-width: 768px) {
+    .nm-net-panel { width: 200px; }
+    .nm-net-body .glc-count-badge, .nm-net-body .glc-sub-badge { display: none !important; }
+    body.nm-net-open .btn-field-add-fab { transform: translateX(208px); }
+}
