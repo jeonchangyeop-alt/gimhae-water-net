@@ -4774,6 +4774,56 @@ async function onFacilitySelected(facility) {
 }
 
 /**
+ * Shift+클릭 다중 선택 목록 (map.js toggleMultiSelect 가 부름)
+ *  - 레이어별 개수, 항목 목록(누르면 그 항목 상세), [레이어 수정으로 함께 이동·삭제]
+ */
+window.showMultiSelection = function (hits) {
+    const container = document.getElementById('facilityDetailContent');
+    if (!container) return;
+    const el = document.getElementById('sidePanelMainTitle');
+    if (el) el.textContent = `다중 선택 ${hits.length}개`;
+    openSidePanel();
+    switchTab('surveyTab');
+    const surveySection = document.getElementById('surveySectionForm');
+    if (surveySection) surveySection.style.display = 'none';
+    const esc = (v) => String(v === undefined || v === null ? '' : v).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+    const layerOfHit = (h) => getLayerTitleForItem(h.facility).split(' · ')[0];
+    const counts = {};
+    hits.forEach(h => { const k = layerOfHit(h); counts[k] = (counts[k] || 0) + 1; });
+    const label = (h) => {
+        const it = h.item;
+        if (/^BIL-/.test(it.id || '')) return `${it.name || ''} <small>${esc(it.addr || it.oaddr || '')}</small>`;
+        if (it.pip_lbl || it._editLbl) return esc(it._editLbl || it.pip_lbl);
+        if (/^VLV-/.test(it.id || '')) return `${esc(it.cat || '밸브')} Ø${esc(it.dia || '-')}`;
+        return esc(it.name || it.id);
+    };
+    container.innerHTML = `
+        <div class="fe-head"><div class="fe-head-row"><span class="fe-layer-tag">다중 선택</span><span class="fe-code">${hits.length}개</span></div></div>
+        <div class="ms-counts">${Object.keys(counts).map(k => `<span>${esc(k)} <b>${counts[k]}</b></span>`).join('')}</div>
+        <ul class="ms-list">${hits.map((h, i) => `<li data-i="${i}"><span class="ms-layer">${esc(layerOfHit(h))}</span><span class="ms-name">${label(h)}</span><span class="ms-id">${esc(h.item.id || '')}</span></li>`).join('')}</ul>
+        <div class="fe-hint"><i class="fa-solid fa-circle-info"></i> Shift 를 누른 채 시설물을 누르면 더하거나 뺍니다. 항목을 누르면 그 시설물의 상세정보를 봅니다.</div>
+        <div class="blk-actions"><button type="button" class="fe-btn-wide" id="msBtnEdit"><i class="fa-solid fa-up-down-left-right"></i> 레이어 수정 (함께 이동·삭제)</button></div>`;
+    container.querySelectorAll('.ms-list li').forEach(li => {
+        li.onclick = () => {
+            const h = hits[Number(li.dataset.i)];
+            const mm = window.mapManager;
+            if (!h || !mm) return;
+            mm.clearMultiSelect();
+            mm._lastPickHit = h;
+            mm.setGisSelection(h.sel);
+            onFacilitySelected(h.facility);
+        };
+    });
+    const eb = document.getElementById('msBtnEdit');
+    if (eb) eb.onclick = () => {
+        if (!window.LayerEdit) return;
+        const items = hits.map(h => h.item);
+        if (window.mapManager) window.mapManager.clearMultiSelect();
+        window.LayerEdit.editItems(items);
+    };
+};
+
+/**
  * 정수장(SA113)·배수지(SA114) 상세정보: 원본 GIS 제원 (data/gimhae_gis_dataset.js reservoirs[].info, add_valve_state.py)
  */
 function renderReservoirDetail(item) {

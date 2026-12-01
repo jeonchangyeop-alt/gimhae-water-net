@@ -310,7 +310,7 @@
      *  - cs 를 통째로 감싸는 블록(상위 블록)은 빼지 않음
      *  - 결과: { cs, removed: 뺀 블록 이름들, pieces, hole } 또는 null(남는 부분 없음)
      */
-    async function clipAgainstOthers(cs, selfId) {
+    async function clipAgainstOthers(cs, selfId, excludeIds) {
         const m = mm();
         const blocks = (m && m.gisData && m.gisData.blocks) || [];
         const bb = bboxOf(cs);
@@ -318,6 +318,7 @@
         const removed = [];
         for (const b of blocks) {
             if (b.id === selfId || !b.coordinates || b.coordinates.length < 3) continue;
+            if (excludeIds && excludeIds.has(b.id)) continue;
             const ob = bboxOf(b.coordinates);
             if (ob[1] < bb[0] || ob[0] > bb[1] || ob[3] < bb[2] || ob[2] > bb[3]) continue;
             // 상위 블록: 새 블록의 꼭지점이 모두 그 안에 있음
@@ -390,10 +391,11 @@
 
     function hintText() {
         if (!ed) return '';
-        if (ed.mode === 'pick') return '수정할 시설물이나 블록을 누르세요';
+        if (ed.mode === 'pick') return '수정할 시설물이나 블록을 누르세요 · Shift+클릭으로 여러 개 선택';
+        if (ed.mode === 'multi') return ed.dirty ? `${ed.multi.length}개를 옮겼습니다 · [저장]` : '✥ 로 함께 이동 · [삭제] 로 모두 삭제 · Shift+클릭으로 더하기/빼기';
         if (ed.mode === 'draw') {
             const n = ed.geom.length;
-            let h = n === 0 ? '첫 꼭지점을 누르세요' : n < 3 ? '다음 꼭지점을 누르세요' : `꼭지점 ${n}개 · ${(ringAreaM2(ed.geom) / 1e6).toFixed(3)}km² · [완료]`;
+            let h = n === 0 ? '첫 꼭지점을 누르세요' : n < 3 ? '다음 꼭지점을 누르세요' : `꼭지점 ${n}개 · ${(ringAreaM2(ed.geom) / 1e6).toFixed(3)}km² · [완료]${isTouch() ? '' : ' 또는 오른쪽 클릭'}`;
             h += overlapOn ? ' · 중첩 허용' : ' · 겹치면 기존 경계에 맞춰 잘림';
             return h;
         }
@@ -407,6 +409,7 @@
         if (!ed) return '';
         if (ed.mode === 'pick') return '레이어 수정';
         if (ed.mode === 'draw') return '블록경계 추가';
+        if (ed.mode === 'multi') return `${ed.multi.length}개 선택`;
         const t = ed.target;
         return `${t.layerName} ${t.kind === 'block' ? (t.item.name || '') : ''}`.trim();
     }
@@ -418,13 +421,14 @@
         $('leTitle').textContent = titleText();
         $('leHint').textContent = hintText();
         const show = (id, on) => { const el = $(id); if (el) el.style.display = on ? '' : 'none'; };
-        const isBlock = ed.mode === 'draw' || (ed.mode === 'edit' && ed.target.kind === 'block');
-        show('leSnap', ed.mode !== 'pick');
+        const isBlock = ed.mode === 'draw' || (ed.mode === 'edit' && ed.target.kind === 'block')
+            || (ed.mode === 'multi' && ed.multi.some(x => x.t.kind === 'block'));
+        show('leSnap', ed.mode === 'edit' || ed.mode === 'draw');
         show('leOverlap', isBlock);
         show('leVertex', ed.mode === 'edit' && ed.target.kind === 'block');
         show('leDelVertex', ed.mode === 'edit' && ed.target.kind !== 'point' && ed.selV !== null && ed.selV !== undefined);
         show('leUndo', ed.mode === 'draw');
-        show('leDelete', ed.mode === 'edit');
+        show('leDelete', ed.mode === 'edit' || ed.mode === 'multi');
         show('leSave', ed.mode !== 'pick');
         $('leSnap') && $('leSnap').classList.toggle('active', snapOn);
         const ov = $('leOverlap');
@@ -461,6 +465,7 @@
         mp.on('click', onMapClick);
         mp.on('mousemove', onMouseMove);
         mp.on('moveend', onMoveEnd);
+        mp.on('contextmenu', onContextMenu);
         if (mp.doubleClickZoom) mp.doubleClickZoom.disable();
         mp.getContainer().classList.add('layer-editing');
         $('btnFieldAdd') && $('btnFieldAdd').classList.add('drawing');
@@ -478,12 +483,14 @@
             mp.off('click', onMapClick);
             mp.off('mousemove', onMouseMove);
             mp.off('moveend', onMoveEnd);
+            mp.off('contextmenu', onContextMenu);
             if (mp.doubleClickZoom) mp.doubleClickZoom.enable();
             mp.getContainer().classList.remove('layer-editing', 'field-add-drawing');
             if (ed && ed.group) mp.removeLayer(ed.group);
         }
         ed = null;
         $('btnFieldAdd') && $('btnFieldAdd').classList.remove('drawing');
+        setMultiHighlight(null);
         const m = mm();
         if (m) m.clearGisSelection();
         syncBar();
@@ -515,41 +522,47 @@
         return best;
     }
 
+    // 지도의 시설물 객체 → 편집 대상
+    function targetFor(it) {
+        if (!it) return null;
+        if (it._added) {
+            const L0 = window.FacilityEditor && window.FacilityEditor.layerOf(it);
+            return { kind: it._geom === 'line' ? 'line' : 'point', src: 'added', id: it.id, item: it, layerName: (L0 && L0.name) || '현장 추가' };
+        }
+        const info = prefixInfo(it.id);
+        if (!info) return null;
+        const point = isPointItem(it);
+        return { kind: point ? 'point' : 'line', src: 'orig', id: it.id, item: it, layerName: point && /^VLV-/.test(it.id) ? (it.cat || '밸브') : info[3] };
+    }
     function pickAt(ll) {
-        const m = mm(), mp = map();
-        if (!m || !mp) return null;
-        const z = mp.getZoom();
-        const added = window.FieldAdd ? window.FieldAdd.hitTest(ll) : null;
-        if (added) {
-            const L0 = window.FacilityEditor && window.FacilityEditor.layerOf(added);
-            return { kind: added._geom === 'line' ? 'line' : 'point', src: 'added', id: added.id, item: added, layerName: (L0 && L0.name) || '현장 추가' };
-        }
-        if (z >= 16 && m.layerVisibility.billing) {
-            const b = m.findNearestGisBilling(ll.lat, ll.lng, isTouch() ? 22 : 18);
-            if (b) return { kind: 'point', src: 'orig', id: b.id, item: b, layerName: '부과 수용가' };
-        }
-        if (z >= 15 && m.layerVisibility.valves) {
-            const v = m.findNearestGisValve(ll.lat, ll.lng, isTouch() ? 22 : 18);
-            if (v) return { kind: 'point', src: 'orig', id: v.id, item: v, layerName: v.cat || '밸브' };
-        }
-        if (z >= 14) {
-            const mpp = 40075016.686 * Math.cos(ll.lat * Math.PI / 180) / Math.pow(2, z + 8);
-            const p = m.findNearestGisPipe(ll.lat, ll.lng, Math.max(1.5, mpp * (isTouch() ? 16 : 10)));
-            if (p) {
-                const info = prefixInfo(p.id);
-                return { kind: 'line', src: 'orig', id: p.id, item: p, layerName: info ? info[3] : '관로' };
-            }
-        }
+        const m = mm();
+        if (!m) return null;
+        const hit = typeof m.pickFacilityAt === 'function' ? m.pickFacilityAt(ll) : null;
+        const t = hit ? targetFor(hit.item) : null;
+        if (t) return t;
         if (m.layerVisibility.blocks !== false) {
             const b = containingBlock(ll);
             if (b) return { kind: 'block', src: 'block', id: b.id, item: b, layerName: '블록경계' };
         }
         return null;
     }
+    function selFor(t) {
+        if (t.kind === 'point') return { kind: 'point', lat: t.item.lat, lng: t.item.lng, item: t.item };
+        if (t.kind === 'line') return { kind: 'line', item: t.item };
+        return null;
+    }
+    function setMultiHighlight(list) {
+        const m = mm();
+        if (!m) return;
+        m.gisSelectionMulti = list && list.length ? list.map(selFor).filter(Boolean) : null;
+        if (m.gisCanvasLayer) m.gisCanvasLayer.redraw();
+    }
 
     function select(t) {
         if (!ed) begin('pick');
         clearHandles();
+        setMultiHighlight(null);
+        ed.multi = null;
         ed.mode = 'edit';
         ed.target = t;
         ed.dirty = false;
@@ -786,19 +799,93 @@
             syncBar();
             return;
         }
-        if (ed.mode === 'edit' && ed.dirty) {
+        if ((ed.mode === 'edit' || ed.mode === 'multi') && ed.dirty) {
             flash('수정한 내용이 있습니다 · [저장] 또는 [취소]를 누르세요');
             return;
         }
+        const shift = !!(e.originalEvent && e.originalEvent.shiftKey);
         const t = pickAt(e.latlng);
-        if (t) select(t);
-        else if (ed.mode === 'edit') { // 빈 곳 → 선택 해제
-            clearHandles();
-            ed.mode = 'pick'; ed.target = null;
-            const m = mm(); if (m) m.clearGisSelection();
-            syncBar();
+        if (shift) {
+            if (!t) return;
+            const cur = ed.mode === 'multi' ? ed.multi.map(x => x.t) : (ed.mode === 'edit' && ed.target ? [ed.target] : []);
+            const i = cur.findIndex(x => x.id === t.id && x.src === t.src);
+            if (i >= 0) cur.splice(i, 1); else cur.push(t);
+            if (cur.length >= 2) enterMulti(cur);
+            else if (cur.length === 1) select(cur[0]);
+            else toPick();
+            return;
         }
+        if (t) select(t);
+        else if (ed.mode === 'edit' || ed.mode === 'multi') toPick();
     }
+    function toPick() {
+        clearHandles();
+        setMultiHighlight(null);
+        ed.mode = 'pick'; ed.target = null; ed.multi = null; ed.dirty = false;
+        const m = mm(); if (m) m.clearGisSelection();
+        syncBar();
+    }
+    // 오른쪽 클릭: 블록 그리기 완료
+    function onContextMenu(e) {
+        if (e && e.originalEvent) e.originalEvent.preventDefault();
+        if (ed && ed.mode === 'draw' && ed.geom.length >= 3) finishDraw();
+    }
+
+    // ───────────────────────── 여러 개 선택 (Shift+클릭): 함께 이동·삭제 ─────────────────────────
+    function geomOf(t) {
+        return t.kind === 'point' ? { lat: t.item.lat, lng: t.item.lng } : (t.item.coordinates || t.item.c || []).map(p => [p[0], p[1]]);
+    }
+    function enterMulti(targets) {
+        clearHandles();
+        ed.mode = 'multi';
+        ed.target = null;
+        ed.dirty = false;
+        ed.vertexMode = false;
+        ed.selV = null;
+        ed.multi = targets.map(t => ({ t, geom: geomOf(t), orig: geomOf(t) }));
+        const m = mm(); if (m) m.setGisSelection(null);
+        setMultiHighlight(targets);
+        drawMulti();
+        syncBar();
+    }
+    function multiBounds() {
+        const pts = [];
+        ed.multi.forEach(x => { if (x.t.kind === 'point') pts.push([x.geom.lat, x.geom.lng]); else x.geom.forEach(p => pts.push(p)); });
+        return pts;
+    }
+    function drawMulti() {
+        if (!ed || ed.mode !== 'multi') return;
+        clearHandles();
+        const shapes = ed.multi.map(x => {
+            if (x.t.kind === 'point') return L.circleMarker([x.geom.lat, x.geom.lng], { radius: 9, color: '#EC4899', weight: 3, fillOpacity: 0.15, interactive: false }).addTo(ed.group);
+            if (x.t.kind === 'line') return L.polyline(x.geom, { color: '#EC4899', weight: 4, opacity: 0.9, interactive: false }).addTo(ed.group);
+            return L.polygon(x.geom, { color: '#EC4899', weight: 3, dashArray: '8 5', fillColor: '#EC4899', fillOpacity: 0.1, interactive: false }).addTo(ed.group);
+        });
+        const c = centerOf(multiBounds());
+        const mv = L.marker(c, { icon: handleIcon('le-move-handle', 34), draggable: true, autoPan: true, zIndexOffset: 1300, keyboard: false, title: '함께 이동' });
+        let start = null, startGeoms = null;
+        mv.on('dragstart', (e) => { start = e.target.getLatLng(); startGeoms = ed.multi.map(x => JSON.parse(JSON.stringify(x.geom))); });
+        mv.on('drag', (e) => {
+            const ll = e.target.getLatLng();
+            const dLat = ll.lat - start.lat, dLng = ll.lng - start.lng;
+            ed.multi.forEach((x, i) => {
+                const g0 = startGeoms[i];
+                if (x.t.kind === 'point') { x.geom = { lat: g0.lat + dLat, lng: g0.lng + dLng }; shapes[i].setLatLng([x.geom.lat, x.geom.lng]); }
+                else { x.geom = g0.map(p => [p[0] + dLat, p[1] + dLng]); shapes[i].setLatLngs(x.geom); }
+            });
+        });
+        mv.on('dragend', () => {
+            ed.multi.forEach(x => {
+                if (x.t.kind === 'point') x.geom = { lat: r7(x.geom.lat), lng: r7(x.geom.lng) };
+                else x.geom = x.geom.map(p => [r7(p[0]), r7(p[1])]);
+            });
+            ed.dirty = ed.multi.some(x => JSON.stringify(x.geom) !== JSON.stringify(x.orig));
+            syncBar();
+        });
+        mv.addTo(ed.group);
+        ed.moveHandle = mv;
+    }
+
     let moveRaf = 0, moveLL = null;
     function onMouseMove(e) {
         if (!ed || ed.mode !== 'draw' || isTouch()) return;
@@ -857,59 +944,96 @@
         updates[BASE + '/recent/' + key] = { fid, at: now, by, layer: layerName, code: fid, summary };
     }
 
+    /**
+     * 대상 1개의 위치·모양 저장 내용을 updates 에 넣고, 저장 뒤 기기 쪽에 반영할 함수를 돌려줌
+     */
+    async function buildSave(t, geom, by, now, updates, excludeIds) {
+        let summary = t.kind === 'line' ? '관로 모양 수정' : '위치 이동';
+        if (t.src === 'orig') {
+            const rec = t.kind === 'point'
+                ? { lat: r7(geom.lat), lng: r7(geom.lng), at: now, by }
+                : { c: geom.map(p => [r7(p[0]), r7(p[1])]), at: now, by };
+            updates[BASE + '/geom/' + t.id] = rec;
+            history(updates, t.id, by, { at: now, hist: { geom: true } }, t.layerName, summary);
+            return { summary, apply: () => { geomRaw[t.id] = rec; } };
+        }
+        if (t.src === 'added') {
+            const patch = t.kind === 'point' ? { lat: r7(geom.lat), lng: r7(geom.lng) } : { c: geom.map(p => [r7(p[0]), r7(p[1])]) };
+            Object.keys(patch).forEach(k => { updates[BASE + '/added/' + t.id + '/' + k] = patch[k]; });
+            history(updates, t.id, by, { at: now, hist: { geom: true } }, t.layerName, summary);
+            return { summary, apply: () => { if (window.FacilityEditor && window.FacilityEditor.patchAddedLocal) window.FacilityEditor.patchAddedLocal(t.id, patch); } };
+        }
+        let cs = geom.map(p => [r7(p[0]), r7(p[1])]);
+        if (!overlapOn) {
+            const r = await clipAgainstOthers(cs, t.id, excludeIds).catch(() => ({ cs }));
+            if (!r) throw new Error(`블록 '${t.item.name}'이(가) 다른 블록과 완전히 겹쳐 저장할 수 없습니다.`);
+            cs = r.cs;
+        }
+        const rec = { ...(blockRaw[t.id] || {}), name: t.item.name, c: cs, at: now, by };
+        delete rec.deleted;
+        updates[BASE + '/blocks/' + t.id] = rec;
+        summary = `블록 경계 수정 (${t.item.name})`;
+        history(updates, t.id, by, { at: now, hist: { geom: true, block: true } }, '블록경계', summary);
+        return { summary, apply: () => { blockRaw[t.id] = rec; } };
+    }
+    function buildDelete(t, by, now, updates) {
+        if (t.src === 'orig') {
+            const rec = { deleted: { at: now, by }, at: now, by };
+            updates[BASE + '/geom/' + t.id] = rec;
+            history(updates, t.id, by, { at: now, hist: { deleted: true } }, t.layerName, '삭제');
+            return () => { geomRaw[t.id] = rec; };
+        }
+        if (t.src === 'added') {
+            updates[BASE + '/added/' + t.id + '/deleted'] = { at: now, by };
+            history(updates, t.id, by, { at: now, hist: { deleted: true } }, t.layerName, '삭제');
+            return () => { if (window.FacilityEditor && window.FacilityEditor.patchAddedLocal) window.FacilityEditor.patchAddedLocal(t.id, { deleted: { at: now, by } }); };
+        }
+        const rec = { ...(blockRaw[t.id] || {}), name: t.item.name, deleted: { at: now, by }, at: now, by };
+        if (!rec.c && t.item.coordinates) rec.c = t.item.coordinates.map(p => [r7(p[0]), r7(p[1])]);
+        updates[BASE + '/blocks/' + t.id] = rec;
+        history(updates, t.id, by, { at: now, hist: { deleted: true, block: true } }, '블록경계', `블록 삭제 (${t.item.name})`);
+        return () => { blockRaw[t.id] = rec; };
+    }
+    function persistLocal() {
+        try { localStorage.setItem(LS_GEOM, JSON.stringify(geomRaw)); } catch (e) {}
+        try { localStorage.setItem(LS_BLOCKS, JSON.stringify(blockRaw)); } catch (e) {}
+        applyAllGeom();
+        refreshBlocksOnMap();
+    }
+    function nameOf(t) { return t.kind === 'block' ? `블록 '${t.item.name}'` : `${t.layerName} ${t.id}`; }
+
     async function saveEdit() {
         if (!ed) return;
         if (ed.mode === 'draw') { finishDraw(); return; }
-        if (ed.mode !== 'edit' || !ed.dirty) return;
-        const t = ed.target;
+        if (!ed.dirty || (ed.mode !== 'edit' && ed.mode !== 'multi')) return;
+        const list = ed.mode === 'multi' ? ed.multi.filter(x => JSON.stringify(x.geom) !== JSON.stringify(x.orig)) : [{ t: ed.target, geom: ed.geom }];
         const by = askName('수정');
         if (!by) return;
         const now = new Date().toISOString();
         const updates = {};
-        let summary = '위치 이동';
-        if (t.src === 'orig') {
-            const rec = t.kind === 'point'
-                ? { lat: r7(ed.geom.lat), lng: r7(ed.geom.lng), at: now, by }
-                : { c: ed.geom.map(p => [r7(p[0]), r7(p[1])]), at: now, by };
-            if (t.kind === 'line') summary = '관로 모양 수정';
-            updates[BASE + '/geom/' + t.id] = rec;
-            history(updates, t.id, by, { at: now, hist: { geom: true } }, t.layerName, summary);
-            const result = await writeUpdates(updates);
-            if (result === 'error') { alert('저장하지 못했습니다. 잠시 후 다시 시도해 주세요.'); return; }
-            geomRaw[t.id] = rec;
-            try { localStorage.setItem(LS_GEOM, JSON.stringify(geomRaw)); } catch (e) {}
-            applyAllGeom();
-            doneMsg(`[저장 완료] ${t.layerName} ${t.id} ${summary}`, result);
-        } else if (t.src === 'added') {
-            const patch = t.kind === 'point' ? { lat: r7(ed.geom.lat), lng: r7(ed.geom.lng) } : { c: ed.geom.map(p => [r7(p[0]), r7(p[1])]) };
-            Object.keys(patch).forEach(k => { updates[BASE + '/added/' + t.id + '/' + k] = patch[k]; });
-            history(updates, t.id, by, { at: now, hist: { geom: true } }, t.layerName, summary);
-            const result = await writeUpdates(updates);
-            if (result === 'error') { alert('저장하지 못했습니다. 잠시 후 다시 시도해 주세요.'); return; }
-            if (window.FacilityEditor && window.FacilityEditor.patchAddedLocal) window.FacilityEditor.patchAddedLocal(t.id, patch);
-            doneMsg(`[저장 완료] ${t.layerName}(현장 추가) ${summary}`, result);
-        } else if (t.src === 'block') {
-            let cs = ed.geom.map(p => [r7(p[0]), r7(p[1])]);
-            if (!overlapOn) {
-                const r = await clipAgainstOthers(cs, t.id).catch(() => ({ cs }));
-                if (!r) { alert('다른 블록과 완전히 겹쳐 저장할 수 없습니다.'); return; }
-                cs = r.cs;
-            }
-            const prev = blockRaw[t.id] || {};
-            const rec = { ...prev, name: t.item.name, c: cs, at: now, by };
-            delete rec.deleted;
-            updates[BASE + '/blocks/' + t.id] = rec;
-            history(updates, t.id, by, { at: now, hist: { geom: true, block: true } }, '블록경계', `블록 경계 수정 (${t.item.name})`);
-            const result = await writeUpdates(updates);
-            if (result === 'error') { alert('저장하지 못했습니다. 잠시 후 다시 시도해 주세요.'); return; }
-            blockRaw[t.id] = rec;
-            try { localStorage.setItem(LS_BLOCKS, JSON.stringify(blockRaw)); } catch (e) {}
-            refreshBlocksOnMap();
-            doneMsg(`[저장 완료] 블록 ${t.item.name} 경계 수정`, result);
+        const exclude = new Set(list.map(x => x.t.id));
+        const built = [];
+        try {
+            for (const x of list) built.push(await buildSave(x.t, x.geom, by, now, updates, exclude));
+        } catch (err) { alert(err.message); return; }
+        const result = await writeUpdates(updates);
+        if (result === 'error') { alert('저장하지 못했습니다. 잠시 후 다시 시도해 주세요.'); return; }
+        built.forEach(b => b.apply());
+        persistLocal();
+        const head = list.length === 1 ? `[저장 완료] ${nameOf(list[0].t)} ${built[0].summary}` : `[저장 완료] ${list.length}개 함께 이동`;
+        doneMsg(head, result);
+        // 저장한 뒤 새 위치로 다시 선택
+        const fresh = (t) => {
+            const it = t.src === 'block' ? blockById(t.id) : t.src === 'added' ? (window.FacilityEditor && window.FacilityEditor.getAdded(t.id)) : datasetItem(t.id);
+            return it ? { ...t, item: it } : null;
+        };
+        if (ed.mode === 'multi') {
+            const ts = ed.multi.map(x => fresh(x.t)).filter(Boolean);
+            if (ts.length >= 2) enterMulti(ts); else if (ts.length) select(ts[0]); else toPick();
+        } else {
+            const t = fresh(ed.target);
+            if (t) select(t); else toPick();
         }
-        const keep = ed.target;
-        const fresh = keep.src === 'block' ? blockById(keep.id) : keep.src === 'added' ? (window.FacilityEditor && window.FacilityEditor.getAdded(keep.id)) : datasetItem(keep.id);
-        if (fresh) select({ ...keep, item: fresh });
     }
     function doneMsg(head, result) {
         flash(head.replace(/^\[저장 완료\] /, '저장했습니다: '));
@@ -917,48 +1041,22 @@
     }
 
     async function deleteSelected() {
-        if (!ed || ed.mode !== 'edit') return;
-        const t = ed.target;
-        const nm = t.kind === 'block' ? `블록 '${t.item.name}'` : `${t.layerName} ${t.id}`;
-        if (!confirm(`${nm} 을(를) 지도에서 삭제할까요?\n삭제한 기록은 수정 이력에 남고, 관리자가 되살릴 수 있습니다.`)) return;
+        if (!ed || (ed.mode !== 'edit' && ed.mode !== 'multi')) return;
+        const list = ed.mode === 'multi' ? ed.multi.map(x => x.t) : [ed.target];
+        const what = list.length === 1 ? nameOf(list[0]) : `선택한 ${list.length}개(${list.slice(0, 3).map(nameOf).join(', ')}${list.length > 3 ? ' …' : ''})`;
+        if (!confirm(`${what} 을(를) 지도에서 삭제할까요?\n삭제한 기록은 수정 이력에 남고, 관리자가 되살릴 수 있습니다.`)) return;
         const by = askName('삭제');
         if (!by) return;
         const now = new Date().toISOString();
         const updates = {};
-        if (t.src === 'orig') {
-            const rec = { deleted: { at: now, by }, at: now, by };
-            updates[BASE + '/geom/' + t.id] = rec;
-            history(updates, t.id, by, { at: now, hist: { deleted: true } }, t.layerName, '삭제');
-            const result = await writeUpdates(updates);
-            if (result === 'error') { alert('삭제를 저장하지 못했습니다.'); return; }
-            geomRaw[t.id] = rec;
-            try { localStorage.setItem(LS_GEOM, JSON.stringify(geomRaw)); } catch (e) {}
-            applyAllGeom();
-            doneMsg(`[삭제 완료] ${nm}`, result);
-        } else if (t.src === 'added') {
-            updates[BASE + '/added/' + t.id + '/deleted'] = { at: now, by };
-            history(updates, t.id, by, { at: now, hist: { deleted: true } }, t.layerName, '삭제');
-            const result = await writeUpdates(updates);
-            if (result === 'error') { alert('삭제를 저장하지 못했습니다.'); return; }
-            if (window.FacilityEditor && window.FacilityEditor.patchAddedLocal) window.FacilityEditor.patchAddedLocal(t.id, { deleted: { at: now, by } });
-            doneMsg(`[삭제 완료] ${nm}`, result);
-        } else {
-            const rec = { ...(blockRaw[t.id] || {}), name: t.item.name, deleted: { at: now, by }, at: now, by };
-            if (!rec.c && t.item.coordinates) rec.c = t.item.coordinates.map(p => [r7(p[0]), r7(p[1])]);
-            updates[BASE + '/blocks/' + t.id] = rec;
-            history(updates, t.id, by, { at: now, hist: { deleted: true, block: true } }, '블록경계', `블록 삭제 (${t.item.name})`);
-            const result = await writeUpdates(updates);
-            if (result === 'error') { alert('삭제를 저장하지 못했습니다.'); return; }
-            blockRaw[t.id] = rec;
-            try { localStorage.setItem(LS_BLOCKS, JSON.stringify(blockRaw)); } catch (e) {}
-            refreshBlocksOnMap();
-            if (typeof window.closeSidePanel === 'function') window.closeSidePanel();
-            doneMsg(`[삭제 완료] ${nm}`, result);
-        }
-        clearHandles();
-        ed.mode = 'pick'; ed.target = null; ed.dirty = false;
-        const m = mm(); if (m) m.clearGisSelection();
-        syncBar();
+        const applies = list.map(t => buildDelete(t, by, now, updates));
+        const result = await writeUpdates(updates);
+        if (result === 'error') { alert('삭제를 저장하지 못했습니다.'); return; }
+        applies.forEach(f => f());
+        persistLocal();
+        if (list.some(t => t.kind === 'block') && typeof window.closeSidePanel === 'function') window.closeSidePanel();
+        doneMsg(`[삭제 완료] ${what}`, result);
+        toPick();
     }
 
     async function finishDraw() {
@@ -1010,13 +1108,12 @@
             select({ ...ed.target });
             return;
         }
-        if (ed.mode === 'edit') {
-            clearHandles();
-            ed.mode = 'pick'; ed.target = null;
-            const m = mm(); if (m) m.clearGisSelection();
-            syncBar();
+        if (ed.mode === 'multi' && ed.dirty) {
+            if (!confirm('옮긴 내용을 버릴까요?')) return;
+            enterMulti(ed.multi.map(x => x.t));
             return;
         }
+        if (ed.mode === 'edit' || ed.mode === 'multi') { toPick(); return; }
         end();
     }
 
@@ -1096,6 +1193,7 @@
             if (e.key === 'Escape') cancel();
             else if (e.key === 'Enter' && ed.mode === 'draw') finishDraw();
             else if ((e.key === 'Delete' || e.key === 'Backspace') && ed.mode === 'edit' && ed.selV !== null) { e.preventDefault(); deleteVertex(); }
+            else if (e.key === 'Delete' && (ed.mode === 'multi' || (ed.mode === 'edit' && ed.selV === null))) { e.preventDefault(); deleteSelected(); }
             else if (e.key === 'Backspace' && ed.mode === 'draw') { e.preventDefault(); if (ed.geom.length) { ed.geom.pop(); drawDrawHandles(); syncBar(); } }
         });
         if (!overlapOn) setTimeout(() => loadClipLib().catch(() => {}), 8000); // 미리 받아 둠 (약 50KB)
@@ -1110,6 +1208,13 @@
         stop: end,
         editBlock,
         renameBlock,
+        // 일반 화면에서 Shift+클릭으로 고른 시설물들을 레이어 수정(함께 이동·삭제)으로 넘김
+        editItems: (items) => {
+            const ts = (items || []).map(targetFor).filter(Boolean);
+            if (!ts.length) return;
+            begin('pick');
+            if (ts.length >= 2) enterMulti(ts); else select(ts[0]);
+        },
         blockById,
         blockByName,
         clipAgainstOthers,

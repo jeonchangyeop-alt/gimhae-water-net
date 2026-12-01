@@ -246,6 +246,7 @@
             hint = n === 0 ? '시작점을 누르세요' : n === 1 ? '다음 꼭지점을 누르세요' : `꼭지점 ${n}개 · ${lengthM(st.pts).toFixed(1)}m · [완료]로 속성 입력`;
         }
         if (snapOn && t.snap !== false) hint += ' · 관로에 자동으로 붙음';
+        if (!isTouch() && (t.geom === 'point' ? n >= 1 : n >= 2)) hint += ' · 오른쪽 클릭 = 완료';
         $('fieldAddHint').textContent = hint;
         const done = $('faDone');
         if (done) done.disabled = t.geom === 'point' ? n < 1 : n < 2;
@@ -348,6 +349,7 @@
         mp.on('mousemove', onMouseMove);
         mp.on('dblclick', onDblClick);
         mp.on('zoomend', onZoomEnd);
+        mp.on('contextmenu', onContextMenu);
         // 점 레이어는 확대해야 보이므로 너무 넓게 보고 있으면 확대
         if (mp.getZoom() < 17) mp.setZoom(17);
         setHint();
@@ -360,6 +362,7 @@
             mp.off('mousemove', onMouseMove);
             mp.off('dblclick', onDblClick);
             mp.off('zoomend', onZoomEnd);
+            mp.off('contextmenu', onContextMenu);
             if (mp.doubleClickZoom) mp.doubleClickZoom.enable();
             mp.getContainer().classList.remove('field-add-drawing');
         }
@@ -403,6 +406,12 @@
         if (st && st.type.geom === 'line' && st.pts.length >= 2) finish();
     }
     function onZoomEnd() { if (st) setHint(); }
+    // 오른쪽 클릭: 그리기 완료 (점은 위치를 찍은 뒤, 선은 꼭지점 2개 이상일 때)
+    function onContextMenu(e) {
+        if (e && e.originalEvent) e.originalEvent.preventDefault();
+        if (!st || st.phase !== 'draw') return;
+        if (st.type.geom === 'point' ? st.pts.length >= 1 : st.pts.length >= 2) finish();
+    }
 
     function undo() {
         if (!st || !st.pts.length) return;
@@ -502,6 +511,7 @@
             mp.off('click', onMapClick);
             mp.off('mousemove', onMouseMove);
             mp.off('dblclick', onDblClick);
+            mp.off('contextmenu', onContextMenu);
             if (mp.doubleClickZoom) mp.doubleClickZoom.enable();
             mp.getContainer().classList.remove('field-add-drawing');
             if (st.group) mp.removeLayer(st.group);
@@ -542,7 +552,7 @@
         const vis = m.layerVisibility || {};
         const z = mp.getZoom();
         const cp = mp.latLngToContainerPoint(ll);
-        let best = null, bd = isTouch() ? 22 : 16;
+        let best = null, bd = m.pickTolPx ? m.pickTolPx('point') : (isTouch() ? 16 : 9);
         for (const a of list) {
             if (a._vis && vis[a._vis] === false) continue;
             if (a._geom === 'point') {
@@ -553,7 +563,7 @@
             }
         }
         if (best) return best;
-        bd = isTouch() ? 16 : 10;
+        bd = m.pickTolPx ? m.pickTolPx('line') : (isTouch() ? 11 : 5);
         for (const a of list) {
             if (a._geom !== 'line' || z < 14) continue;
             if (a._vis && vis[a._vis] === false) continue;

@@ -12746,3 +12746,15 @@ body.theme-navy .sv-task-name { color: #F8FAFC; }
 body.dark-mode .blk-large { background: #1E293B; border-color: #334155; }
 body.dark-mode .blk-large summary { color: #E2E8F0; }
 body.dark-mode .blk-actions .fe-btn-wide { background: #1E293B; color: #E2E8F0; border-color: #475569; }
+
+/* Shift 다중 선택 목록 (app.js showMultiSelection) */
+.ms-counts { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.ms-counts span { font-size: 12px; background: #F1F5F9; border-radius: 12px; padding: 3px 10px; color: #334155; }
+.ms-list { list-style: none; margin: 0; padding: 0; max-height: 46vh; overflow-y: auto; border: 1px solid #E2E8F0; border-radius: 8px; }
+.ms-list li { display: grid; grid-template-columns: auto 1fr; gap: 2px 8px; padding: 7px 10px; border-top: 1px solid #EEF2F7; cursor: pointer; font-size: 12px; }
+.ms-list li:first-child { border-top: none; }
+.ms-list li:hover { background: #EFF6FF; }
+.ms-list .ms-layer { font-weight: 700; color: #0369A1; white-space: nowrap; }
+.ms-list .ms-name { color: #1E293B; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ms-list .ms-name small { color: #94A3B8; }
+.ms-list .ms-id { grid-column: 2; color: #94A3B8; font-size: 11px; }

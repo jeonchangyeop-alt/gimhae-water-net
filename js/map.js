@@ -2161,8 +2161,9 @@ function initGisCanvasLayerClass() {
             }
 
             // 5-1. 선택한 시설물 표시 (QField 방식): 관로와 같은 좌표로 그려 정확히 겹침, 라벨은 그 위에 표시
-            const sel = mm.gisSelection;
-            if (sel) {
+            const selList = mm.gisSelectionMulti ? mm.gisSelectionMulti.slice() : [];
+            if (mm.gisSelection) selList.push(mm.gisSelection);
+            for (const sel of selList) {
                 ctx.save();
                 ctx.lineJoin = 'round';
                 ctx.lineCap = 'round';
@@ -2837,67 +2838,31 @@ class WaterMapManager {
                 return;
             }
 
-            // 현장에서 추가한 시설물 (가장 먼저 검사, 개수가 적어 즉시)
-            const clickedAdded = window.FieldAdd ? window.FieldAdd.hitTest(e.latlng) : null;
-            if (clickedAdded) {
-                if (clickedAdded._geom === 'point') this.setGisSelection({ kind: 'point', lat: clickedAdded.lat, lng: clickedAdded.lng, item: clickedAdded });
-                else this.highlightGisPipe(clickedAdded);
-                if (typeof this.onFacilitySelect === 'function') {
-                    this.onFacilitySelect({ ...clickedAdded, facilityType: window.FacilityEditor.facilityTypeOf(clickedAdded) });
-                }
+            // 시설물(현장 추가·조사항목·수용가·밸브·관로)을 화면 픽셀 기준으로 정확히 누른 경우만 선택
+            const hit = this.pickFacilityAt(e.latlng);
+            const shift = !!(e.originalEvent && e.originalEvent.shiftKey);
+            if (hit) {
+                if (shift) { this.toggleMultiSelect(hit); return; }
+                this.clearMultiSelect();
+                this._lastPickHit = hit;
+                this.setGisSelection(hit.sel);
+                if (typeof this.onFacilitySelect === 'function') this.onFacilitySelect(hit.facility);
                 return;
             }
 
-            // 조사항목 원 (레이어를 꺼 두어도 보이므로 먼저 검사)
-            const clickedTarget = window.SurveyTargets ? window.SurveyTargets.hitTest(e.latlng) : null;
-            if (clickedTarget) {
-                if (clickedTarget._added || /^BIL-/.test(clickedTarget.id)) {
-                    this.setGisSelection({ kind: 'point', lat: clickedTarget.lat, lng: clickedTarget.lng, item: clickedTarget });
-                } else {
-                    this.highlightGisValve(clickedTarget);
-                }
-                if (typeof this.onFacilitySelect === 'function') {
-                    const ft = clickedTarget._added ? window.FacilityEditor.facilityTypeOf(clickedTarget)
-                        : (/^BIL-/.test(clickedTarget.id) ? 'CONSUMER' : 'VALVE');
-                    this.onFacilitySelect({ ...clickedTarget, category: clickedTarget.cat || '', facilityType: ft });
-                }
-                return;
-            }
-
-            // GIS 부과 수용가 스마트 선택 (클릭 반경 18px 이내)
-            if (this.layerVisibility.billing) {
-                const clickedConsumer = this.findNearestGisBilling(e.latlng.lat, e.latlng.lng, 18);
-                if (clickedConsumer) {
-                    this.highlightGisBilling(clickedConsumer);
-                    if (typeof this.onFacilitySelect === 'function') {
-                        this.onFacilitySelect({ ...clickedConsumer, category: '부과 수용가', facilityType: 'CONSUMER' });
-                    }
+            // 시설물이 없는 빈 지도: 그 지점을 감싸는 블록(겹치면 가장 작은 블록)을 선택. 지도는 움직이지 않음
+            if (!shift && this.layerVisibility.blocks !== false && this.layers.blocks && this.map.hasLayer(this.layers.blocks)) {
+                const blk = this.findContainingBlock(e.latlng.lat, e.latlng.lng);
+                if (blk) {
+                    this.clearMultiSelect();
+                    this.clearGisSelection();
+                    this.highlightBlock(blk, { fit: false });
                     return;
                 }
             }
 
-            // GIS 밸브(제수·공기·역지·퇴수·감압·안전밸브 등) 스마트 선택 (클릭 반경 18px 이내)
-            const clickedValve = this.findNearestGisValve(e.latlng.lat, e.latlng.lng, 18);
-            if (clickedValve) {
-                this.highlightGisValve(clickedValve);
-                if (typeof this.onFacilitySelect === 'function') {
-                    this.onFacilitySelect({ ...clickedValve, category: clickedValve.cat || '제수변', facilityType: 'VALVE' });
-                }
-                return;
-            }
-
-            // GIS 관로 스마트 선택 (클릭 반경 25m 이내)
-            const clickedPipe = this.findNearestGisPipe(e.latlng.lat, e.latlng.lng, 25);
-            if (clickedPipe) {
-                this.highlightGisPipe(clickedPipe);
-                if (typeof this.onFacilitySelect === 'function') {
-                    this.onFacilitySelect({ ...clickedPipe, category: '상수관로', facilityType: 'PIPE' });
-                }
-                return;
-            }
-
             // 빈 곳을 누르면 선택 표시 해제
-            this.clearGisSelection();
+            if (!shift) { this.clearMultiSelect(); this.clearGisSelection(); }
         });
 
         // 2. 지도 우클릭(마우스 오른쪽 버튼 클릭): 사용자 요청 반영 -> 컨텍스트 메뉴 표출 후 주소 검색 및 로드뷰 선택 가능
@@ -3281,12 +3246,91 @@ class WaterMapManager {
      * 지도 클릭 위치에 선택할 시설물이 있는지 (줌 16 이상에서만 블록보다 시설물 우선)
      */
     _hasFacilityAt(ll) {
-        if (!this.map || this.map.getZoom() < 16) return false;
-        if (window.FieldAdd && window.FieldAdd.hitTest(ll)) return true;
-        if (window.SurveyTargets && window.SurveyTargets.hitTest(ll)) return true;
-        if (this.layerVisibility.billing && this.findNearestGisBilling(ll.lat, ll.lng, 18)) return true;
-        if (this.findNearestGisValve(ll.lat, ll.lng, 18)) return true;
-        return !!this.findNearestGisPipe(ll.lat, ll.lng, 25);
+        return !!this.pickFacilityAt(ll);
+    }
+
+    /**
+     * 클릭 허용 거리(화면 픽셀). 관로·밸브는 정확히 누르므로 좁게, 손가락은 조금 넓게
+     *  - 점(밸브·수용가): PC 9px / 터치 16px,  선(관로): PC 5px / 터치 11px
+     */
+    pickTolPx(kind) {
+        const touch = (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) || ('ontouchstart' in window);
+        if (kind === 'line') return touch ? 11 : 5;
+        return touch ? 16 : 9;
+    }
+
+    /** 현재 축척에서 화면 1픽셀이 몇 m 인지 */
+    metersPerPixel(lat) {
+        return 40075016.686 * Math.cos(lat * Math.PI / 180) / Math.pow(2, this.map.getZoom() + 8);
+    }
+
+    /**
+     * 클릭 지점의 시설물 1개 (없으면 null) → { item, sel(선택 표시), facility(상세창용) }
+     * 우선순위: 현장 추가 → 조사항목 원 → 수용가 → 밸브 → 관로
+     */
+    pickFacilityAt(ll) {
+        if (!this.map) return null;
+        const ptTol = this.pickTolPx('point');
+        const added = window.FieldAdd ? window.FieldAdd.hitTest(ll) : null;
+        if (added) {
+            return {
+                item: added,
+                sel: added._geom === 'point' ? { kind: 'point', lat: added.lat, lng: added.lng, item: added } : { kind: 'line', item: added },
+                facility: { ...added, facilityType: window.FacilityEditor.facilityTypeOf(added) }
+            };
+        }
+        const tgt = window.SurveyTargets ? window.SurveyTargets.hitTest(ll) : null;
+        if (tgt) {
+            const ft = tgt._added ? window.FacilityEditor.facilityTypeOf(tgt) : (/^BIL-/.test(tgt.id) ? 'CONSUMER' : 'VALVE');
+            return { item: tgt, sel: { kind: 'point', lat: tgt.lat, lng: tgt.lng, item: tgt }, facility: { ...tgt, category: tgt.cat || '', facilityType: ft } };
+        }
+        if (this.layerVisibility.billing && this.map.getZoom() >= 16) {
+            const c = this.findNearestGisBilling(ll.lat, ll.lng, ptTol);
+            if (c) return { item: c, sel: { kind: 'point', lat: c.lat, lng: c.lng, item: c }, facility: { ...c, category: '부과 수용가', facilityType: 'CONSUMER' } };
+        }
+        if (this.map.getZoom() >= 15) {
+            const v = this.findNearestGisValve(ll.lat, ll.lng, ptTol);
+            if (v) return { item: v, sel: { kind: 'point', lat: v.lat, lng: v.lng, item: v }, facility: { ...v, category: v.cat || '제수변', facilityType: 'VALVE' } };
+        }
+        const pm = Math.max(0.2, this.metersPerPixel(ll.lat) * this.pickTolPx('line'));
+        const p = this.findNearestGisPipe(ll.lat, ll.lng, pm);
+        if (p) return { item: p, sel: { kind: 'line', item: p }, facility: { ...p, category: '상수관로', facilityType: 'PIPE' } };
+        return null;
+    }
+
+    /**
+     * Shift+클릭 다중 선택: 누른 시설물을 목록에 넣거나(없으면) 빼고(있으면), 상세창에 목록 표시
+     */
+    toggleMultiSelect(hit) {
+        if (!this.multiSel) this.multiSel = [];
+        // 처음 Shift 를 누를 때는 지금 1개 선택된 것부터 목록에 넣음
+        if (!this.multiSel.length && this.gisSelection && this._lastPickHit && this._lastPickHit.item === this.gisSelection.item) {
+            this.multiSel.push(this._lastPickHit);
+        }
+        const same = (h) => h.item === hit.item || (h.item.id && h.item.id === hit.item.id);
+        const i = this.multiSel.findIndex(same);
+        if (i >= 0) this.multiSel.splice(i, 1);
+        else this.multiSel.push(hit);
+        this.gisSelection = null;
+        if (this.multiSel.length === 1) {
+            const one = this.multiSel[0];
+            this.clearMultiSelect();
+            this._lastPickHit = one;
+            this.setGisSelection(one.sel);
+            if (typeof this.onFacilitySelect === 'function') this.onFacilitySelect(one.facility);
+            return;
+        }
+        if (!this.multiSel.length) { this.clearMultiSelect(); return; }
+        this.gisSelectionMulti = this.multiSel.map(h => h.sel);
+        if (this.gisCanvasLayer) this.gisCanvasLayer.redraw();
+        if (typeof window.showMultiSelection === 'function') window.showMultiSelection(this.multiSel.slice());
+    }
+
+    clearMultiSelect() {
+        const had = this.multiSel && this.multiSel.length;
+        this.multiSel = [];
+        this.gisSelectionMulti = null;
+        if (had && this.gisCanvasLayer) this.gisCanvasLayer.redraw();
     }
 
     /**
@@ -3333,6 +3377,7 @@ class WaterMapManager {
 
     clearGisSelection() {
         if (this.layers && this.layers.highlight) this.layers.highlight.clearLayers();
+        if (this.multiSel && this.multiSel.length) this.clearMultiSelect();
         if (this.gisSelection) this.setGisSelection(null);
     }
 
@@ -5560,12 +5605,7 @@ class WaterMapManager {
                             });
                         }
                     });
-                    poly.on('click', (e) => {
-                        if (window.__gisToolBusy && window.__gisToolBusy()) return; // 현장 추가 그리는 중에는 선택 안 함
-                        // 확대(16 이상)해서 시설물을 누른 경우에는 블록을 선택·이동하지 않고 시설물 선택(지도 클릭)에 맡김
-                        if (e && e.latlng && this._hasFacilityAt(e.latlng)) return;
-                        this.highlightBlock(b.name);
-                    });
+                    // 블록 클릭은 지도 클릭 처리(시설물이 없으면 그 지점의 블록)에서 한 번에 함
                     this.layers.blocks.addLayer(poly);
                     if (allBounds) allBounds.extend(poly.getBounds());
                 }
@@ -5598,8 +5638,9 @@ class WaterMapManager {
         }
     }
 
-    highlightBlock(blockName) {
+    highlightBlock(blockName, opts) {
         if (!blockName) return;
+        const fit = !(opts && opts.fit === false);
         const blockSelect = document.getElementById('blockSelect');
         if (blockSelect) blockSelect.value = blockName;
         this.activeBlock = blockName;
@@ -5628,7 +5669,7 @@ class WaterMapManager {
                         dashArray: null
                     });
                     if (l.bringToFront) l.bringToFront();
-                    if (l.getBounds) {
+                    if (fit && l.getBounds) {
                         this.map.fitBounds(l.getBounds().pad(0.12), { animate: true });
                     }
                     if (typeof this.onFacilitySelect === 'function') {
