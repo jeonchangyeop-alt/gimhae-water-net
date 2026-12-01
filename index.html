@@ -54,91 +54,20 @@
                 <span>1. 계통도</span>
             </button>
 
-            <!-- 대메뉴 2: 유수율분석 드롭다운 (전문 대시보드 뷰) -->
+            <!-- 대메뉴 2: 유수율분석 (하위 탭은 대시보드 화면 안에서 전환) -->
             <div class="nav-dropdown">
                 <button class="nav-dropbtn" id="btnMenuRevenue">
                     <i class="fa-solid fa-chart-pie"></i>
                     <span>2. 유수율분석</span>
-                    <i class="fa-solid fa-chevron-down drop-arrow"></i>
                 </button>
-                <div class="dropdown-content">
-                    <div class="dropdown-header">유수율 전문 분석 대시보드</div>
-                    <a href="javascript:void(0)" class="dropdown-item" data-action="dash-overview">
-                        <i class="fa-solid fa-gauge-high" style="color:#0ea5e9;"></i>
-                        <div>
-                            <strong>0. 대시보드 (특이사항 알림)</strong>
-                            <small>매월 공급량·부과량·유수율 이상징후 종합 모니터링</small>
-                        </div>
-                    </a>
-                    <a href="javascript:void(0)" class="dropdown-item" data-action="dash-supply">
-                        <i class="fa-solid fa-faucet" style="color:#0284c7;"></i>
-                        <div>
-                            <strong>1. 공급량 분석</strong>
-                            <small>블록별 일공급량, 야간최소유량(MNF), 수압 분석</small>
-                        </div>
-                    </a>
-                    <a href="javascript:void(0)" class="dropdown-item" data-action="dash-charge">
-                        <i class="fa-solid fa-receipt" style="color:#10b981;"></i>
-                        <div>
-                            <strong>2. 부과량 현황</strong>
-                            <small>수용가 검침 사용량 집계 및 블록별 월간 부과량 현황</small>
-                        </div>
-                    </a>
-                    <a href="javascript:void(0)" class="dropdown-item" data-action="dash-yield">
-                        <i class="fa-solid fa-chart-line" style="color:#8b5cf6;"></i>
-                        <div>
-                            <strong>3. 유수율 리포트</strong>
-                            <small>공급량 대비 부과량 산출 및 누수량·통합 유수율</small>
-                        </div>
-                    </a>
-                    <a href="javascript:void(0)" class="dropdown-item" data-action="dash-target">
-                        <i class="fa-solid fa-bullseye" style="color:#f59e0b;"></i>
-                        <div>
-                            <strong>4. 목표유수율 관리</strong>
-                            <small>기준/목표 유수율 달성·미달성 블록 필터 및 필요 MNF</small>
-                        </div>
-                    </a>
-                </div>
             </div>
 
-            <!-- 대메뉴 3: 관망도 드롭다운 (GIS 지도 뷰) -->
+            <!-- 대메뉴 3: 관망도 (GIS 지도 뷰) -->
             <div class="nav-dropdown">
                 <button class="nav-dropbtn" id="btnMenuWork">
                     <i class="fa-solid fa-screwdriver-wrench"></i>
                     <span>3. 관망도 (GIS)</span>
-                    <i class="fa-solid fa-chevron-down drop-arrow"></i>
                 </button>
-                <div class="dropdown-content">
-                    <div class="dropdown-header">현장 공종별 공간조사 업무</div>
-                    <a href="javascript:void(0)" class="dropdown-item" data-action="work-valve">
-                        <i class="fa-solid fa-gear" style="color:#d97706;"></i>
-                        <div>
-                            <strong>경계밸브조사</strong>
-                            <small>블록 경계 제수변 개폐상태, 회전수, 토사매몰</small>
-                        </div>
-                    </a>
-                    <a href="javascript:void(0)" class="dropdown-item" data-action="work-meter">
-                        <i class="fa-solid fa-faucet-drip" style="color:#0284c7;"></i>
-                        <div>
-                            <strong>수용가조사</strong>
-                            <small>계량기 검침, 구경, 수용가 상태, 고화질 사진</small>
-                        </div>
-                    </a>
-                    <a href="javascript:void(0)" class="dropdown-item" data-action="work-pressure">
-                        <i class="fa-solid fa-gauge-high" style="color:#10b981;"></i>
-                        <div>
-                            <strong>수압조사</strong>
-                            <small>소화전/급수전 정수압 및 동수압(kgf/cm²) 실측</small>
-                        </div>
-                    </a>
-                    <a href="javascript:void(0)" class="dropdown-item" data-action="work-leak">
-                        <i class="fa-solid fa-triangle-exclamation" style="color:#ef4444;"></i>
-                        <div>
-                            <strong>누수탐사 및 복구</strong>
-                            <small>청음 조사 지점 등록, 징후 기록, 복구 전후 사진</small>
-                        </div>
-                    </a>
-                </div>
             </div>
 
             <!-- 대메뉴: 현장조사 (관망도와 같은 지도에서 조사항목 지정·수행, js/surveyTargets.js) -->
