@@ -6580,6 +6580,8 @@ function initVWorldMapControls() {
     const btnGlcExportGeoJson = document.getElementById('btnGlcExportGeoJson');
     const handleGisExport = (e) => {
         if (e) e.stopPropagation();
+        // SHP(원본 그대로 / 현장 수정 반영) 또는 기존 GeoJSON 을 고르는 창 (js/shpExport.js)
+        if (window.GisExport) { window.GisExport.open(); return; }
         if (mapManager && typeof mapManager.exportModifiedGisGeoJson === 'function') {
             mapManager.exportModifiedGisGeoJson();
         } else {

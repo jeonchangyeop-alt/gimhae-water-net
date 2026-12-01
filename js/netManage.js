@@ -34,7 +34,7 @@
         leak: {
             name: '누수관리', short: '누수', color: '#DC2626', prefix: 'L', view: 'LEAK_MGMT', icon: 'fa-droplet', geom: 'pt',
             dateLabel: '발견일',
-            status: [{ k: 'todo', n: '미복구', c: '#DC2626' }, { k: 'done', n: '복구완료', c: '#16A34A' }],
+            status: [{ k: 'todo', n: '미수리', c: '#DC2626' }, { k: 'done', n: '수리완료', c: '#16A34A' }, { k: 'false', n: '오탐', c: '#94A3B8' }],
             fields: [
                 { k: 'date', l: '발견일', type: 'date', req: true },
                 ...COMMON_HEAD,
@@ -42,8 +42,8 @@
                 { k: 'cause', l: '누수 원인', type: 'select', opts: ['부식', '노후', '접합부 불량', '외부 충격', '동파', '지반 침하', '기타'], group: true },
                 { k: 'detect', l: '탐지 방법', type: 'select', opts: ['청음', '상관식', '육안', '민원 신고', '기타'], group: true },
                 { k: 'qty', l: '누수량(m³/일)', type: 'num', sum: true },
-                { k: 'rdate', l: '복구일', type: 'date' },
-                { k: 'rmethod', l: '복구 방법', type: 'select', opts: ['관 교체', '보수밴드', '접합부 재시공', '밸브 교체', '기타'], group: true },
+                { k: 'rdate', l: '수리일', type: 'date' },
+                { k: 'rmethod', l: '수리 방법', type: 'select', opts: ['관 교체', '보수밴드', '접합부 재시공', '밸브 교체', '기타'], group: true },
                 { k: 'firm', l: '시공업체', type: 'text' },
                 { k: 'cost', l: '공사비(원)', type: 'num', sum: true },
                 { k: 'memo', l: '비고', type: 'area', wide: true }
@@ -52,7 +52,7 @@
         unused: {
             name: '불용관관리', short: '불용관', color: '#EA580C', prefix: 'U', view: 'UNUSED_PIPE', icon: 'fa-link-slash', geom: 'ln',
             dateLabel: '발견일',
-            status: [{ k: 'todo', n: '정비대상', c: '#EA580C' }, { k: 'doing', n: '정비중', c: '#2563EB' }, { k: 'done', n: '정비완료', c: '#16A34A' }],
+            status: [{ k: 'todo', n: '정비대상', c: '#EA580C' }, { k: 'done', n: '정비완료', c: '#16A34A' }],
             fields: [
                 { k: 'date', l: '발견일', type: 'date', req: true },
                 ...COMMON_HEAD,
@@ -182,6 +182,25 @@
     let showLayers = false;
     try { showLayers = localStorage.getItem(LS_SHOWLAYERS) === 'true'; } catch (e) {}
 
+    // ───────────────────────── 레이어 켜고 끄기 (관리 종류·상태별) ─────────────────────────
+    const LS_VIS = 'net_manage_vis_v2';
+    const vis = {};
+    Object.keys(KINDS).forEach(k => { vis[k] = { on: true, open: false }; KINDS[k].status.forEach(s => { vis[k][s.k] = true; }); });
+    try {
+        const v = JSON.parse(localStorage.getItem(LS_VIS) || 'null');
+        if (v) Object.keys(v).forEach(k => { if (vis[k]) Object.assign(vis[k], v[k]); });
+    } catch (e) {}
+    function saveVis() { try { localStorage.setItem(LS_VIS, JSON.stringify(vis)); } catch (e) {} }
+    // 레이어 창에서 이름을 눌러 고른 레이어 = [총괄조서]·[대장] 대상 (leak·unused·netfix·aging)
+    let activeLayer = null;
+    try { activeLayer = localStorage.getItem('net_manage_active_v1') || null; } catch (e) {}
+    function setActiveLayer(k) {
+        activeLayer = k;
+        try { localStorage.setItem('net_manage_active_v1', k); } catch (e) {}
+        renderPanel();
+    }
+    function stKey(k, r) { const s = r.st || 'todo'; return KINDS[k].status.some(x => x.k === s) ? s : KINDS[k].status[0].k; }
+
     // ───────────────────────── 지도 표시 ─────────────────────────
     let grp = null, renderer = null;
     function ensureLayer() {
@@ -193,21 +212,28 @@
         if (!kind && mp.hasLayer(grp)) mp.removeLayer(grp);
         return grp;
     }
-    function visibleRecords() {
-        if (!kind) return [];
+    function matchSearch(r) {
         const q = searchText.trim().toLowerCase();
-        return records(kind).filter(r => (filterSt === 'all' || (r.st || 'todo') === filterSt)
-            && (!q || [r.no, (r.f || {}).addr, (r.f || {}).blk, (r.f || {}).ref, (r.f || {}).memo].some(v => String(v || '').toLowerCase().includes(q))));
+        return !q || [r.no, (r.f || {}).addr, (r.f || {}).blk, (r.f || {}).ref, (r.f || {}).memo].some(v => String(v || '').toLowerCase().includes(q));
+    }
+    // 지도에 보이는 기록 (켜 둔 종류·상태 + 검색)
+    function visibleRecords(onlyKind) {
+        if (!kind) return [];
+        const out = [];
+        (onlyKind ? [onlyKind] : Object.keys(KINDS)).forEach(k => {
+            if (!vis[k].on) return;
+            records(k).forEach(r => { if (vis[k][stKey(k, r)] !== false && matchSearch(r)) out.push({ ...r, kind: k }); });
+        });
+        return out;
     }
     function drawMap() {
         const g = ensureLayer();
         if (!g) return;
         g.clearLayers();
         if (!kind) return;
-        const K = KINDS[kind];
         visibleRecords().forEach(r => {
             if (!r.g) return;
-            const s = statusOf(kind, r.st);
+            const s = statusOf(r.kind, stKey(r.kind, r));
             const sel = r.id === selectedId;
             if (r.g.t === 'pt') {
                 L.circleMarker([r.g.lat, r.g.lng], {
@@ -217,10 +243,10 @@
             } else if (r.g.c && r.g.c.length >= 2) {
                 if (sel) L.polyline(r.g.c, { renderer, interactive: false, color: '#FFEB00', weight: 11, opacity: 0.9 }).addTo(g);
                 L.polyline(r.g.c, { renderer, interactive: false, color: '#FFFFFF', weight: 8, opacity: 0.9 }).addTo(g);
-                L.polyline(r.g.c, { renderer, interactive: false, color: s.c, weight: 5, opacity: 1, dashArray: r.st === 'done' ? null : '10 6' }).addTo(g);
+                L.polyline(r.g.c, { renderer, interactive: false, color: s.c, weight: 5, opacity: 1, dashArray: stKey(r.kind, r) === 'done' ? null : '10 6' }).addTo(g);
             }
         });
-        void K;
+        drawAging();
     }
     function hitTest(ll) {
         const mp = map();
@@ -254,9 +280,10 @@
     function onMapClick(e) {
         if (!kind || placing) return false;
         const r = hitTest(e.latlng);
-        if (!r) return false;
-        openRecord(r.id);
-        return true;
+        if (r) { openRecord(r.id); return true; }
+        const a = agingHit(e.latlng);
+        if (a) { openAgingItem(a); return true; }
+        return false;
     }
 
     // ───────────────────────── 화면 전환 ─────────────────────────
@@ -264,75 +291,117 @@
         const k = VIEW_KIND[viewType] || null;
         if (k === kind) { if (k) renderPanel(); return; }
         if (placing) stopPlacing();
+        const wasOn = !!kind;
         kind = k;
         selectedId = null;
-        filterSt = 'all';
+        if (kind && !activeLayer) activeLayer = kind;
+        if (!kind) closeReport();
         document.body.classList.toggle('manage-mode', !!kind);
         document.body.classList.toggle('nm-show-layers', !!kind && showLayers);
         const title = document.querySelector('#gisLayerControlPanel .glc-title');
-        if (title && kind) title.textContent = `관망관리 · ${KINDS[kind].name}`;
+        if (title && kind) title.textContent = '관망관리';
         else if (title && !document.body.classList.contains('survey-mode')) title.textContent = 'GIS 관망 레이어';
         ensureLayer();
         drawMap();
         renderPanel();
-        // 레이어 창이 닫혀 있으면 열어서 목록을 보여 줌
-        if (kind && mm() && typeof mm().setLayerDrawerOpen === 'function' && mm().isLayerDrawerOpen && !mm().isLayerDrawerOpen() && window.innerWidth > 768) mm().setLayerDrawerOpen(true);
+        if (kind && !wasOn && mm() && typeof mm().setLayerDrawerOpen === 'function' && mm().isLayerDrawerOpen && !mm().isLayerDrawerOpen() && window.innerWidth > 768) mm().setLayerDrawerOpen(true);
     }
 
-    // ───────────────────────── 레이어 창 (관리 목록) ─────────────────────────
+    // ───────────────────────── 레이어 창: 조서·대장·가져오기 + 관리 레이어 트리 + 노후관선정 ─────────────────────────
+    function kindRowHtml(k) {
+        const K = KINDS[k];
+        const all = records(k);
+        const cnt = {};
+        all.forEach(r => { const s = stKey(k, r); cnt[s] = (cnt[s] || 0) + 1; });
+        const showSubs = K.status.length > 1 && k !== 'netfix';
+        const list = vis[k].open ? visibleRecords(k).filter(r => r.kind === k).sort((a, b) => String((b.f || {}).date || b.createdAt || '').localeCompare(String((a.f || {}).date || a.createdAt || ''))) : [];
+        const noLoc = all.filter(r => !r.g).length;
+        return `<div class="nm-layer ${vis[k].on ? '' : 'off'} ${activeLayer === k ? 'active' : ''}" data-k="${k}" style="--c:${K.color}">
+            <div class="nm-layer-head">
+                <span class="nm-layer-chk"><input type="checkbox" data-vis="${k}" ${vis[k].on ? 'checked' : ''} title="지도에 보이기">
+                    <button type="button" class="nm-layer-sel" data-sel="${k}" title="이 레이어 선택 (총괄조서·대장 대상)"><span class="nm-layer-ic" style="background:${K.color}"><i class="fa-solid ${K.icon}"></i></span>
+                    <span class="nm-layer-name">${esc(K.name)}</span></button></span>
+                <span class="nm-layer-cnt">${all.length}</span>
+                <span class="nm-layer-acts">
+                <button type="button" class="nm-ic-btn" data-add="${k}" title="${esc(K.name)} 등록"><i class="fa-solid fa-plus"></i></button>
+                <button type="button" class="nm-ic-btn" data-shp="${k}" title="${esc(K.name)} SHP 내보내기"><i class="fa-solid fa-file-export"></i></button>
+                <button type="button" class="nm-ic-btn" data-open="${k}" title="목록 보기"><i class="fa-solid fa-chevron-${vis[k].open ? 'up' : 'down'}"></i></button>
+                </span>
+            </div>
+            ${showSubs ? `<div class="nm-subs">${K.status.map(s => `<label class="nm-sub"><input type="checkbox" data-sub="${k}:${s.k}" ${vis[k][s.k] !== false ? 'checked' : ''}>
+                <span class="nm-dot" style="background:${s.c}"></span><span>${esc(s.n)}</span><b>${cnt[s.k] || 0}</b></label>`).join('')}</div>` : ''}
+            ${noLoc ? `<div class="nm-warn">위치 없는 기록 ${noLoc}건 · 목록에서 눌러 위치 지정</div>` : ''}
+            ${vis[k].open ? `<div class="nm-list">${list.slice(0, 300).map(r => {
+                const s = statusOf(k, stKey(k, r)); const f = r.f || {};
+                return `<div class="nm-row ${r.id === selectedId ? 'on' : ''}" data-id="${esc(r.id)}"><span class="nm-dot" style="background:${s.c}"></span>
+                    <span class="nm-row-main"><b>${esc(r.no || '-')}</b> <small>${esc(f.date || '')}</small><br><span class="nm-row-sub">${esc(f.addr || (r.g ? '' : '위치 없음'))}${f.blk ? ' · ' + esc(f.blk) : ''}</span></span>
+                    <span class="nm-st" style="color:${s.c}">${esc(s.n)}</span></div>`;
+            }).join('') || '<div class="sv-task-empty">기록이 없습니다</div>'}${list.length > 300 ? `<div class="sv-task-empty">… 외 ${list.length - 300}건</div>` : ''}</div>` : ''}
+        </div>`;
+    }
+    function agingHtml() {
+        const m = mm();
+        const blocks = ((m && m.gisData && m.gisData.blocks) || []).map(b => b.name).sort((a, b) => a.localeCompare(b, 'ko'));
+        const res = aging.results;
+        return `<div class="nm-layer nm-aging ${aging.on ? '' : 'off'} ${activeLayer === 'aging' ? 'active' : ''}" style="--c:#F59E0B">
+            <div class="nm-layer-head">
+                <span class="nm-layer-chk"><input type="checkbox" id="nmAgingOn" ${aging.on ? 'checked' : ''} title="지도에 보이기">
+                    <button type="button" class="nm-layer-sel" data-sel="aging" title="이 레이어 선택 (총괄조서·대장 대상)"><span class="nm-layer-ic" style="background:#F59E0B"><i class="fa-solid fa-clock-rotate-left"></i></span>
+                    <span class="nm-layer-name">노후관선정</span></button></span>
+                <span class="nm-layer-cnt">${res.length}</span>
+                <button type="button" class="nm-ic-btn" id="nmAgingShp" title="선정 결과 SHP 내보내기" ${res.length ? '' : 'disabled'}><i class="fa-solid fa-file-export"></i></button>
+            </div>
+            <div class="nm-aging-run">
+                <select class="nm-sel" id="nmAgingBlk"><option value="">블록 선택…</option>${blocks.map(b => `<option ${b === aging.blk ? 'selected' : ''}>${esc(b)}</option>`).join('')}</select>
+                <button type="button" class="nm-ic-btn strong" id="nmAgingRun" title="선택한 블록에서 노후관 선정"><i class="fa-solid fa-play"></i></button>
+                <button type="button" class="nm-ic-btn strong" id="nmAgingAll" title="김해 전체 블록에서 점수가 높은 관로 자동 선정"><i class="fa-solid fa-wand-magic-sparkles"></i></button>
+                <button type="button" class="nm-ic-btn" id="nmAgingClear" title="결과 지우기" ${res.length ? '' : 'disabled'}><i class="fa-solid fa-eraser"></i></button>
+            </div>
+            <div class="nm-aging-opt">경과 <input type="number" id="nmAgingAge" value="${aging.minAge}" min="0" max="80"> 년 이상 · 점수 = 경과연수 + 관종 + 누수 이력</div>
+            ${aging.msg ? `<div class="nm-aging-msg">${esc(aging.msg)}</div>` : ''}
+            ${res.length ? `<div class="nm-list">${res.slice(0, 100).map((a, i) => `<div class="nm-row ${aging.sel === a.id ? 'on' : ''}" data-aging="${esc(a.id)}"><span class="nm-rank">${i + 1}</span>
+                <span class="nm-row-main"><b>${esc(a.lbl)}</b><br><span class="nm-row-sub">${esc(a.blk || '')} · ${a.age}년 · 누수 ${a.leaks}건</span></span>
+                <span class="nm-st" style="color:#D97706">${a.score}점</span></div>`).join('')}${res.length > 100 ? `<div class="sv-task-empty">… 외 ${res.length - 100}건 (SHP 로 모두 내보낼 수 있음)</div>` : ''}</div>` : ''}
+        </div>`;
+    }
     function renderPanel() {
         const box = $('nmSection');
         if (!box) return;
         if (!kind) { box.innerHTML = ''; return; }
-        const K = KINDS[kind];
-        const all = records(kind);
-        const cnt = {};
-        all.forEach(r => { const s = r.st || 'todo'; cnt[s] = (cnt[s] || 0) + 1; });
-        const list = visibleRecords().sort((a, b) => String((b.f || {}).date || b.createdAt || '').localeCompare(String((a.f || {}).date || a.createdAt || '')));
-        const noLoc = all.filter(r => !r.g).length;
-        const tabs = Object.keys(KINDS).map(k => `<button type="button" class="nm-tab ${k === kind ? 'on' : ''}" data-view="${KINDS[k].view}" style="--c:${KINDS[k].color}">
-            <i class="fa-solid ${KINDS[k].icon}"></i> ${KINDS[k].short} <b>${records(k).length}</b></button>`).join('');
-        // 노후관선별은 별도 화면 (레이어 창 탭에서 바로 이동)
-        const tabsAll = tabs + `<button type="button" class="nm-tab" data-view="AGING_PIPE" style="--c:#F59E0B"><i class="fa-solid fa-clock-rotate-left"></i> 노후관</button>`;
-        const chips = [{ k: 'all', n: '전체', c: '#334155' }, ...K.status].map(s => `<button type="button" class="nm-chip ${filterSt === s.k ? 'on' : ''}" data-st="${s.k}" style="--c:${s.c}">
-            ${esc(s.n)} <b>${s.k === 'all' ? all.length : (cnt[s.k] || 0)}</b></button>`).join('');
-        const rows = list.slice(0, 300).map(r => {
-            const s = statusOf(kind, r.st);
-            const f = r.f || {};
-            return `<div class="nm-row ${r.id === selectedId ? 'on' : ''}" data-id="${esc(r.id)}">
-                <span class="nm-dot" style="background:${s.c}"></span>
-                <span class="nm-row-main"><b>${esc(r.no || '-')}</b> <small>${esc(f.date || '')}</small><br>
-                <span class="nm-row-sub">${esc(f.addr || (r.g ? '' : '위치 없음'))}${f.blk ? ' · ' + esc(f.blk) : ''}</span></span>
-                <span class="nm-st" style="color:${s.c}">${esc(s.n)}</span></div>`;
-        }).join('');
+        const scroll = box.querySelector('.nm-tree') ? box.querySelector('.nm-tree').scrollTop : 0;
         box.innerHTML = `
-            <div class="nm-tabs">${tabsAll}</div>
-            <div class="nm-actions">
-                <button type="button" class="sv-mini" data-act="pt"><i class="fa-solid fa-location-dot"></i> 위치 찍기</button>
-                <button type="button" class="sv-mini" data-act="ln"><i class="fa-solid fa-bezier-curve"></i> 선 그리기</button>
-                <button type="button" class="sv-mini" data-act="pick"><i class="fa-solid fa-arrow-pointer"></i> 기존 시설 선택</button>
+            <div class="nm-top">
+                <button type="button" class="nm-top-btn" data-act="summary"><i class="fa-solid fa-table-list"></i><span>총괄조서</span></button>
+                <button type="button" class="nm-top-btn" data-act="ledger"><i class="fa-solid fa-book"></i><span>대장</span></button>
+                <button type="button" class="nm-top-btn" data-act="import"><i class="fa-solid fa-file-import"></i><span>가져오기</span></button>
             </div>
-            <div class="nm-actions nm-actions-2">
-                <button type="button" class="sv-mini nm-strong" data-act="summary"><i class="fa-solid fa-table-list"></i> 총괄조서</button>
-                <button type="button" class="sv-mini nm-strong" data-act="ledger"><i class="fa-solid fa-book"></i> 대장</button>
-                <button type="button" class="sv-mini" data-act="import"><i class="fa-solid fa-file-import"></i> 가져오기</button>
-            </div>
-            <div class="nm-chips">${chips}</div>
+            <div class="nm-active-note">조서·대장 대상: <b style="color:${layerColor(activeLayer || kind)}">${esc(layerName(activeLayer || kind))}</b> <small>(아래 레이어 이름을 눌러 바꿈)</small></div>
             <input type="search" class="nm-search" id="nmSearch" placeholder="관리번호·주소·블록 검색" value="${esc(searchText)}">
-            ${noLoc ? `<div class="nm-warn"><i class="fa-solid fa-triangle-exclamation"></i> 위치가 없는 기록 ${noLoc}건 (목록에서 눌러 위치 지정)</div>` : ''}
-            <div class="nm-list">${rows || `<div class="sv-task-empty">${all.length ? '조건에 맞는 기록이 없습니다' : `아직 ${K.name} 기록이 없습니다. [위치 찍기]·[선 그리기]·[기존 시설 선택]으로 등록하거나 [가져오기]로 기존 엑셀을 불러오세요.`}</div>`}
-                ${list.length > 300 ? `<div class="sv-task-empty">… 외 ${list.length - 300}건 (검색으로 좁혀 보세요)</div>` : ''}</div>
+            <div class="nm-tree">
+                ${Object.keys(KINDS).map(kindRowHtml).join('')}
+                ${agingHtml()}
+            </div>
             <button type="button" class="nm-layers-toggle" id="nmLayersToggle"><i class="fa-solid fa-layer-group"></i> 관망 레이어 ${showLayers ? '숨기기' : '보기'} <i class="fa-solid fa-chevron-${showLayers ? 'up' : 'down'}"></i></button>`;
-        box.querySelectorAll('.nm-tab').forEach(b => b.onclick = () => { if (typeof window.switchMainView === 'function') window.switchMainView(b.dataset.view); });
-        box.querySelectorAll('.nm-chip').forEach(b => b.onclick = () => { filterSt = b.dataset.st; drawMap(); renderPanel(); });
+        const tree = box.querySelector('.nm-tree');
+        if (tree) tree.scrollTop = scroll;
         box.querySelectorAll('[data-act]').forEach(b => b.onclick = () => {
             const a = b.dataset.act;
-            if (a === 'pt' || a === 'ln' || a === 'pick') startPlacing(a);
-            else if (a === 'summary') openReport('summary');
+            if (a === 'summary') openReport('summary');
             else if (a === 'ledger') openReport('ledger');
-            else if (a === 'import') openImport();
+            else if (a === 'import') openImport(activeLayer && activeLayer !== 'aging' ? activeLayer : null);
         });
-        box.querySelectorAll('.nm-row').forEach(el => el.onclick = () => openRecord(el.dataset.id, true));
+        box.querySelectorAll('[data-sel]').forEach(b => b.onclick = () => {
+            setActiveLayer(b.dataset.sel);
+            const rep = $('nmReport');
+            if (rep && rep.style.display !== 'none' && reportState) openReport(reportState.type, b.dataset.sel, 'all');
+        });
+        box.querySelectorAll('[data-vis]').forEach(c => c.onchange = () => { vis[c.dataset.vis].on = c.checked; saveVis(); drawMap(); renderPanel(); });
+        box.querySelectorAll('[data-sub]').forEach(c => c.onchange = () => { const [k, s] = c.dataset.sub.split(':'); vis[k][s] = c.checked; saveVis(); drawMap(); renderPanel(); });
+        box.querySelectorAll('[data-open]').forEach(b => b.onclick = () => { const k = b.dataset.open; vis[k].open = !vis[k].open; saveVis(); renderPanel(); });
+        box.querySelectorAll('[data-shp]').forEach(b => b.onclick = () => exportKindShp(b.dataset.shp));
+        box.querySelectorAll('[data-add]').forEach(b => b.onclick = (e) => { e.stopPropagation(); openAddMenu(b, b.dataset.add); });
+        box.querySelectorAll('.nm-row[data-id]').forEach(el => el.onclick = () => openRecord(el.dataset.id, true));
+        box.querySelectorAll('.nm-row[data-aging]').forEach(el => el.onclick = () => { const a = aging.results.find(x => x.id === el.dataset.aging); if (a) openAgingItem(a, true); });
         const s = $('nmSearch');
         if (s) {
             s.oninput = () => {
@@ -348,6 +417,238 @@
             document.body.classList.toggle('nm-show-layers', showLayers);
             renderPanel();
         };
+        // 노후관선정
+        const on = $('nmAgingOn');
+        if (on) on.onchange = () => { aging.on = on.checked; drawAging(); renderPanel(); };
+        const bs = $('nmAgingBlk');
+        if (bs) bs.onchange = () => { aging.blk = bs.value; };
+        const ag = $('nmAgingAge');
+        if (ag) ag.onchange = () => { aging.minAge = Math.max(0, parseInt(ag.value, 10) || 0); };
+        const run = $('nmAgingRun');
+        if (run) run.onclick = () => { if (!aging.blk) { alert('노후관을 선정할 블록을 먼저 고르세요.'); return; } runAging('block'); };
+        const all = $('nmAgingAll');
+        if (all) all.onclick = () => runAging('all');
+        const clr = $('nmAgingClear');
+        if (clr) clr.onclick = () => { aging.results = []; aging.msg = ''; aging.sel = null; drawAging(); renderPanel(); if (reportState && reportState.k === 'aging' && $('nmReport') && $('nmReport').style.display !== 'none') openReport(reportState.type, 'aging'); };
+        const ashp = $('nmAgingShp');
+        if (ashp) ashp.onclick = exportAgingShp;
+    }
+
+    // [+] 등록 방법 고르기
+    function openAddMenu(btn, k) {
+        closeAddMenu();
+        const K = KINDS[k];
+        const r = btn.getBoundingClientRect();
+        const el = document.createElement('div');
+        el.id = 'nmAddMenu';
+        el.className = 'nav-sub-menu nm-add-menu';
+        el.style.left = Math.min(r.left, window.innerWidth - 200) + 'px';
+        el.style.top = (r.bottom + 4) + 'px';
+        el.innerHTML = `<div class="nm-add-title" style="color:${K.color}">${esc(K.name)} 등록</div>
+            <button type="button" class="nm-item" data-m="pt"><i class="fa-solid fa-location-dot"></i><span><b>위치 찍기</b><small>점으로 등록 (관로에 붙음)</small></span></button>
+            <button type="button" class="nm-item" data-m="ln"><i class="fa-solid fa-bezier-curve"></i><span><b>선 그리기</b><small>구간을 선으로 등록</small></span></button>
+            <button type="button" class="nm-item" data-m="pick"><i class="fa-solid fa-arrow-pointer"></i><span><b>기존 시설 선택</b><small>관로·밸브·수용가와 연결</small></span></button>`;
+        document.body.appendChild(el);
+        el.querySelectorAll('.nm-item').forEach(b => b.onclick = (e) => {
+            e.stopPropagation();
+            closeAddMenu();
+            if (kind !== k && typeof window.switchMainView === 'function') window.switchMainView(K.view);
+            startPlacing(b.dataset.m);
+        });
+        setTimeout(() => document.addEventListener('click', closeAddMenu, { once: true }), 0);
+    }
+    function closeAddMenu() { const m = $('nmAddMenu'); if (m) m.remove(); }
+
+    // ───────────────────────── 노후관선정 (기본: 경과연수 + 관종 + 누수 이력 점수) ─────────────────────────
+    const aging = { on: true, blk: '', minAge: 30, results: [], msg: '', sel: null, grp: null };
+    // 관종 점수 (기본값, 나중에 기준표를 받으면 조정). 원본 라벨이 영문·한글이 섞여 있어 둘 다 봄
+    const MAT_RULES = [
+        [/DCIP|KCIP|닥타일|덕타일|DUCTILE/i, 5, '덕타일주철관'],
+        [/STS|SSP|스테인|스텐/i, 0, '스테인리스관'],
+        [/^GSP|아연도/i, 25, '아연도강관'],
+        [/^CIP$|^CI$|주철관\(CI\)|회주철|^주철관$/i, 25, '주철관'],
+        [/^SP|^ASP|^SPOL|강관|PLP|피복강/i, 15, '강관'],
+        [/PVC|HI-?VP|HI-?3P|비닐/i, 15, 'PVC계'],
+        [/^PE|폴리에틸렌|PE관|^EP$/i, 8, 'PE계']
+    ];
+    function matPts(mat) {
+        const m = String(mat || '').trim();
+        if (!m || m === '--' || m === '미분류' || m === '기타') return 8;
+        for (const [re, p] of MAT_RULES) if (re.test(m)) return p;
+        return 8;
+    }
+    function agePts(age) { return age >= 40 ? 40 : age >= 30 ? 30 : age >= 20 ? 15 : age >= 10 ? 5 : 0; }
+    function runAging(scope) {
+        const m = mm(), le = window.LayerEdit;
+        if (!m || !m.gisData) return;
+        const t0 = performance.now();
+        const year = new Date().getFullYear();
+        let ring = null, bb = null;
+        if (scope === 'block') {
+            const b = le && le.blockByName(aging.blk);
+            if (!b) { alert('블록을 찾지 못했습니다.'); return; }
+            ring = b.coordinates; bb = le.bboxOf(ring);
+        }
+        // 누수 기록(오탐 제외) 격자: 관로 10m 안의 누수 건수
+        const leakGrid = new Map(), C = 1 / 0.0005;
+        records('leak').forEach(r => {
+            if (!r.g || stKey('leak', r) === 'false') return;
+            const c = centerOf(r.g);
+            const key = Math.floor(c[0] * C) + ',' + Math.floor(c[1] * C);
+            (leakGrid.get(key) || leakGrid.set(key, []).get(key)).push(c);
+        });
+        const leaksNear = (cs) => {
+            let n = 0;
+            const seen = new Set();
+            cs.forEach(p => {
+                const gx = Math.floor(p[0] * C), gy = Math.floor(p[1] * C);
+                for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+                    (leakGrid.get((gx + dx) + ',' + (gy + dy)) || []).forEach(q => {
+                        if (seen.has(q)) return;
+                        for (let i = 1; i < cs.length; i++) {
+                            if (m.distToSegmentMeters(q[0], q[1], cs[i - 1][0], cs[i - 1][1], cs[i][0], cs[i][1]) <= 10) { seen.add(q); n++; break; }
+                        }
+                    });
+                }
+            });
+            return n;
+        };
+        const out = [];
+        ['pipesLm', 'pipesLm2'].forEach(key => {
+            let list = m.gisData[key] || [];
+            if (bb) {
+                const ix = key === 'pipesLm' ? m.spatialIndexLm : m.spatialIndexLm2;
+                list = ix ? ix.query(bb[0], bb[1], bb[2], bb[3], []) : list;
+            }
+            list.forEach(p => {
+                if (p._deleted) return;
+                const cs = p.coordinates || p.c;
+                if (!cs || cs.length < 2) return;
+                const lbl = p._editLbl || p.pip_lbl || '';
+                const parts = String(lbl).split('/');
+                const y = parseInt(parts[0], 10);
+                if (!(y > 1900 && y <= year)) return;
+                const age = year - y;
+                if (age < aging.minAge) return;
+                if (ring) {
+                    const mid = cs[Math.floor(cs.length / 2)];
+                    if (!le.pointInRing(mid[0], mid[1], ring)) return;
+                }
+                const lk = leakGrid.size ? leaksNear(cs) : 0;
+                const score = agePts(age) + matPts(parts[1]) + Math.min(30, lk * 10);
+                out.push({ id: p.id, item: p, lbl, age, mat: parts[1] || '', dia: p.dia, len: p.len, leaks: lk, score });
+            });
+        });
+        out.sort((a, b) => b.score - a.score || b.age - a.age);
+        const total = out.length;
+        aging.results = scope === 'all' ? out.slice(0, 200) : out.slice(0, 1000);
+        aging.results.forEach(a => {
+            const cs = a.item.coordinates || a.item.c;
+            const mid = cs[Math.floor(cs.length / 2)];
+            a.blk = (m.findContainingBlock && m.findContainingBlock(mid[0], mid[1])) || '';
+        });
+        aging.on = true;
+        aging.sel = null;
+        aging.msg = scope === 'all'
+            ? `김해 전체에서 ${aging.minAge}년 이상 ${total.toLocaleString()}개 중 점수 상위 ${aging.results.length}개 (${Math.round(performance.now() - t0)}ms)`
+            : `${aging.blk}: ${aging.minAge}년 이상 ${total.toLocaleString()}개${total > aging.results.length ? `, 상위 ${aging.results.length}개` : ''}`;
+        drawAging();
+        if (activeLayer !== 'aging') activeLayer = 'aging';
+        renderPanel();
+        const rep = $('nmReport');
+        if (rep && rep.style.display !== 'none' && reportState && reportState.k === 'aging') openReport(reportState.type, 'aging');
+        if (aging.results.length && map()) {
+            const pts = [];
+            aging.results.forEach(a => (a.item.coordinates || a.item.c).forEach(p => pts.push(p)));
+            map().fitBounds(L.latLngBounds(pts).pad(0.1), { maxZoom: 17, animate: true });
+        }
+    }
+    function drawAging() {
+        const mp = map();
+        if (!mp) return;
+        if (!aging.grp) aging.grp = L.layerGroup();
+        aging.grp.clearLayers();
+        if (!kind || !aging.on || !aging.results.length) { if (mp.hasLayer(aging.grp)) mp.removeLayer(aging.grp); return; }
+        if (!mp.hasLayer(aging.grp)) aging.grp.addTo(mp);
+        if (!renderer) renderer = L.canvas({ padding: 0.3 });
+        aging.results.forEach(a => {
+            const cs = a.item.coordinates || a.item.c;
+            const sel = a.id === aging.sel;
+            L.polyline(cs, { renderer, interactive: false, color: sel ? '#FFEB00' : '#78350F', weight: sel ? 11 : 9, opacity: 0.55 }).addTo(aging.grp);
+            L.polyline(cs, { renderer, interactive: false, color: a.score >= 70 ? '#DC2626' : a.score >= 50 ? '#F59E0B' : '#FBBF24', weight: 5, opacity: 1 }).addTo(aging.grp);
+        });
+    }
+    function agingHit(ll) {
+        const mp = map();
+        if (!mp || !aging.on || !aging.results.length) return null;
+        const cp = mp.latLngToContainerPoint(ll);
+        let best = null, bd = isTouch() ? 12 : 7;
+        aging.results.forEach(a => {
+            const cs = a.item.coordinates || a.item.c;
+            let prev = mp.latLngToContainerPoint(cs[0]);
+            for (let j = 1; j < cs.length; j++) {
+                const q = mp.latLngToContainerPoint(cs[j]);
+                const dx = q.x - prev.x, dy = q.y - prev.y, L2 = dx * dx + dy * dy;
+                const t = L2 ? Math.max(0, Math.min(1, ((cp.x - prev.x) * dx + (cp.y - prev.y) * dy) / L2)) : 0;
+                const d = Math.hypot(prev.x + t * dx - cp.x, prev.y + t * dy - cp.y);
+                if (d < bd) { bd = d; best = a; }
+                prev = q;
+            }
+        });
+        return best;
+    }
+    function openAgingItem(a, pan) {
+        aging.sel = a.id;
+        drawAging();
+        renderPanel();
+        const m = mm();
+        if (!m) return;
+        const cs = a.item.coordinates || a.item.c;
+        if (pan) m.map.fitBounds(L.latLngBounds(cs).pad(0.8), { maxZoom: 19, animate: true });
+        m.setGisSelection({ kind: 'line', item: a.item });
+        if (typeof window.onFacilitySelected === 'function') window.onFacilitySelected({ ...a.item, category: '상수관로', facilityType: 'PIPE' });
+    }
+
+    // ───────────────────────── SHP 내보내기 (관리 레이어·노후관 선정 결과) ─────────────────────────
+    function fieldName(fd) { return String(fd.k).toUpperCase().slice(0, 10); }
+    function exportKindShp(k) {
+        if (!window.ShpExport) { alert('SHP 내보내기 도구를 불러오지 못했습니다.'); return; }
+        const K = KINDS[k];
+        const recs = records(k).filter(r => r.g);
+        if (!recs.length) { alert(`${K.name}: 위치가 있는 기록이 없습니다.`); return; }
+        const fields = [
+            { name: 'MNG_NO', label: '관리번호', type: 'C' },
+            { name: 'STATUS', label: '상태', type: 'C' },
+            ...K.fields.map(fd => ({ name: fieldName(fd), label: fd.l, type: fd.type === 'num' ? 'N' : 'C', dec: fd.type === 'num' ? 2 : 0 })),
+            { name: 'REF_ID', label: '연결 시설 ID', type: 'C' },
+            { name: 'REF_LAYER', label: '연결 시설 레이어', type: 'C' },
+            { name: 'REG_DATE', label: '등록일', type: 'C' },
+            { name: 'REG_BY', label: '등록자', type: 'C' },
+            { name: 'REC_ID', label: '기록 ID', type: 'C' }
+        ];
+        const feat = (r) => {
+            const p = { MNG_NO: r.no, STATUS: statusOf(k, stKey(k, r)).n, REF_ID: r.ref ? r.ref.id : '', REF_LAYER: r.ref ? r.ref.layer : '', REG_DATE: String(r.createdAt || '').slice(0, 10), REG_BY: r.createdBy || '', REC_ID: r.id };
+            K.fields.forEach(fd => { p[fieldName(fd)] = (r.f || {})[fd.k] || ''; });
+            return { g: r.g.t === 'pt' ? [r.g.lat, r.g.lng] : r.g.c, p };
+        };
+        const layers = [];
+        const pts = recs.filter(r => r.g.t === 'pt'), lns = recs.filter(r => r.g.t === 'ln');
+        if (pts.length) layers.push({ name: `${K.name}_점`, type: 'point', fields, features: pts.map(feat) });
+        if (lns.length) layers.push({ name: `${K.name}_선`, type: 'line', fields, features: lns.map(feat) });
+        window.ShpExport.download(`${K.name}_SHP_${today()}`, layers);
+    }
+    function exportAgingShp() {
+        if (!window.ShpExport || !aging.results.length) return;
+        window.ShpExport.download(`노후관선정_${today()}`, [{
+            name: '노후관선정', type: 'line',
+            fields: [
+                { name: 'RANK', label: '순위', type: 'N' }, { name: 'PIPE_ID', label: '관로 ID', type: 'C' }, { name: 'LABEL', label: '관로 라벨', type: 'C' },
+                { name: 'BLOCK', label: '블록', type: 'C' }, { name: 'AGE', label: '경과연수', type: 'N' }, { name: 'MAT', label: '관종', type: 'C' },
+                { name: 'DIA', label: '관경', type: 'N' }, { name: 'LEN', label: '연장(m)', type: 'N', dec: 1 }, { name: 'LEAKS', label: '10m 안 누수 건수', type: 'N' },
+                { name: 'SCORE', label: '점수', type: 'N' }
+            ],
+            features: aging.results.map((a, i) => ({ g: a.item.coordinates || a.item.c, p: { RANK: i + 1, PIPE_ID: a.id, LABEL: a.lbl, BLOCK: a.blk, AGE: a.age, MAT: a.mat, DIA: a.dia, LEN: a.len, LEAKS: a.leaks, SCORE: a.score } }))
+        }]);
     }
 
     // ───────────────────────── 위치 찍기·선 그리기·기존 시설 선택 ─────────────────────────
@@ -553,7 +854,7 @@
                 </div>
             </div>
             <div class="nm-status">${K.status.map(s => `<button type="button" class="nm-st-btn ${s.k === st ? 'on' : ''}" data-st="${s.k}" style="--c:${s.c}">${esc(s.n)}</button>`).join('')}</div>
-            <div class="nm-meta">대상: ${rec.ref ? `${esc(rec.ref.layer || '')} ${esc(rec.ref.code || rec.ref.id)}` : '새로 지정한 위치'} · ${loc}
+            <div class="nm-meta">대상: ${rec.ref ? `<button type="button" class="nm-link" id="nmRefOpen" title="원본 시설물 정보 보기">${esc(rec.ref.layer || '')} ${esc(rec.ref.code || rec.ref.id)} <i class="fa-solid fa-arrow-up-right-from-square"></i></button>` : '새로 지정한 위치'} · ${loc}
                 ${!rec.isNew ? `<br>등록 ${esc((rec.createdAt || '').slice(0, 10))} ${esc(rec.createdBy || '')}${rec.at && rec.at !== rec.createdAt ? ` · 최근 수정 ${esc(String(rec.at).slice(0, 10))} ${esc(rec.by || '')}` : ''}${rec.imp ? ` · 가져옴(${esc(rec.imp.file || '')})` : ''}` : ''}</div>
             <div class="nm-form">${K.fields.map(fd => `<label class="nm-field ${fd.wide || fd.type === 'area' ? 'wide' : ''}"><span>${esc(fd.l)}${fd.req ? ' *' : ''}${fd.auto ? ' <i class="fa-solid fa-wand-magic-sparkles" title="위치에서 자동으로 채움"></i>' : ''}</span>${fieldInput(fd, f[fd.k])}</label>`).join('')}</div>
             <div class="blk-actions">
@@ -569,6 +870,8 @@
         });
         const go = $('nmGo');
         if (go) go.onclick = () => focusRec(rec);
+        const refBtn = $('nmRefOpen');
+        if (refBtn) refBtn.onclick = () => openOriginal(rec.ref);
         $('nmSave').onclick = () => saveRecord(rec, curSt);
         const cancel = $('nmCancel');
         if (cancel) cancel.onclick = () => { draft = null; if (typeof window.closeSidePanel === 'function') window.closeSidePanel(); };
@@ -641,6 +944,21 @@
         if (typeof window.closeSidePanel === 'function') window.closeSidePanel();
         setTimeout(() => alert(`[삭제 완료] ${K.name} ${rec.no}\n${resultMsg(result)}`), 30);
     }
+    // 연결된 원본 시설물 상세 (원본 값·수정 이력 확인)
+    function openOriginal(ref) {
+        if (!ref) return;
+        const FE = window.FacilityEditor, m = mm();
+        const it = (String(ref.id).startsWith('ADD-') && FE && FE.getAdded(ref.id)) || (window.LayerEdit && window.LayerEdit.datasetItem(ref.id));
+        if (!it) { alert('연결된 원본 시설물을 찾지 못했습니다 (삭제되었을 수 있음).'); return; }
+        const cs = it.coordinates || it.c;
+        if (m) {
+            m.setGisSelection(cs ? { kind: 'line', item: it } : { kind: 'point', lat: it.lat, lng: it.lng, item: it });
+            if (cs) m.map.fitBounds(L.latLngBounds(cs).pad(0.8), { maxZoom: 19, animate: true });
+            else m.map.setView([it.lat, it.lng], Math.max(m.map.getZoom(), 18), { animate: true });
+        }
+        const ft = it._added && FE ? FE.facilityTypeOf(it) : /^BIL-/.test(it.id) ? 'CONSUMER' : /^VLV-/.test(it.id) ? 'VALVE' : 'PIPE';
+        if (typeof window.onFacilitySelected === 'function') window.onFacilitySelected({ ...it, facilityType: ft });
+    }
     function focusRec(rec) {
         const m = mm();
         const c = centerOf(rec.g);
@@ -651,7 +969,7 @@
     function openRecord(id, pan) {
         const r = recById(id);
         if (!r) return;
-        if (r.kind !== kind && typeof window.switchMainView === 'function') window.switchMainView(KINDS[r.kind].view);
+        if (!kind && typeof window.switchMainView === 'function') window.switchMainView(KINDS[r.kind].view);
         selectedId = id;
         drawMap();
         renderPanel();
@@ -752,7 +1070,7 @@
         tables.push({
             title: '1. 총괄',
             head: ['구분', '건수', ...sums.map(s => s.l)],
-            rows: [...K.status.map(s => { const a = list.filter(r => (r.st || 'todo') === s.k); return [s.n, a.length, ...sums.map(x => sumOf(a, x.k))]; }),
+            rows: [...K.status.map(s => { const a = list.filter(r => stKey(k, r) === s.k); return [s.n, a.length, ...sums.map(x => sumOf(a, x.k))]; }),
                 ['합계', list.length, ...sums.map(x => sumOf(list, x.k))]],
             totalRow: true
         });
@@ -764,8 +1082,8 @@
             head: ['블록', '건수', ...K.status.map(s => s.n), ...sums.map(s => s.l)],
             rows: [...Object.keys(byBlk).sort((a, b) => byBlk[b].length - byBlk[a].length || a.localeCompare(b)).map(b => {
                 const a = byBlk[b];
-                return [b, a.length, ...K.status.map(s => a.filter(r => (r.st || 'todo') === s.k).length), ...sums.map(x => sumOf(a, x.k))];
-            }), ['합계', list.length, ...K.status.map(s => list.filter(r => (r.st || 'todo') === s.k).length), ...sums.map(x => sumOf(list, x.k))]],
+                return [b, a.length, ...K.status.map(s => a.filter(r => stKey(k, r) === s.k).length), ...sums.map(x => sumOf(a, x.k))];
+            }), ['합계', list.length, ...K.status.map(s => list.filter(r => stKey(k, r) === s.k).length), ...sums.map(x => sumOf(list, x.k))]],
             totalRow: true
         });
         // 3. 월별
@@ -796,92 +1114,295 @@
         });
         return { list, head, rows };
     }
+    // 노후관선정 결과 조서·대장 (선정 결과는 화면에만 있음)
+    function buildAgingSummary() {
+        const list = aging.results;
+        const lenSum = (a) => a.reduce((s, x) => s + (parseFloat(x.len) || 0), 0);
+        const group = (keyFn, order) => {
+            const g = {};
+            list.forEach(a => { const k = keyFn(a); (g[k] = g[k] || []).push(a); });
+            const keys = order ? order.filter(k => g[k]) : Object.keys(g).sort((x, y) => g[y].length - g[x].length);
+            return keys.map(k => [k, g[k].length, lenSum(g[k]), Math.round(g[k].reduce((s, x) => s + x.score, 0) / g[k].length)]);
+        };
+        const ageBand = (a) => a.age >= 40 ? '40년 이상' : a.age >= 30 ? '30~39년' : a.age >= 20 ? '20~29년' : '20년 미만';
+        const scoreBand = (a) => a.score >= 70 ? '70점 이상' : a.score >= 50 ? '50~69점' : '50점 미만';
+        const head = (t) => [t, '관로 수', '연장(m)', '평균 점수'];
+        return {
+            list,
+            tables: [
+                { title: '1. 총괄', head: ['구분', '관로 수', '연장(m)', '평균 점수'], rows: [['선정 관로', list.length, lenSum(list), list.length ? Math.round(list.reduce((s, x) => s + x.score, 0) / list.length) : 0]], totalRow: true },
+                { title: '2. 블록별', head: head('블록'), rows: group(a => a.blk || '(블록 없음)'), blockCol: 0 },
+                { title: '3. 경과연수별', head: head('경과연수'), rows: group(ageBand, ['40년 이상', '30~39년', '20~29년', '20년 미만']), small: true },
+                { title: '4. 관종별', head: head('관종'), rows: group(a => a.mat || '(미입력)'), small: true },
+                { title: '5. 점수대별', head: head('점수'), rows: group(scoreBand, ['70점 이상', '50~69점', '50점 미만']), small: true }
+            ]
+        };
+    }
+    function buildAgingLedger() {
+        const head = ['순위', '관로 ID', '관로 라벨', '블록', '경과연수', '관종', '관경', '연장(m)', '10m 안 누수', '점수'];
+        const rows = aging.results.map((a, i) => [i + 1, a.id, a.lbl, a.blk || '', a.age, a.mat, a.dia || '', a.len || '', a.leaks, a.score]);
+        return { list: aging.results, head, rows };
+    }
+
     function tableHtml(head, rows, opts) {
         const fmt = (v) => (typeof v === 'number' ? numFmt(v, 2) : esc(v));
         return `<table class="nm-tbl ${opts && opts.small ? 'small' : ''}"><thead><tr>${head.map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead>
-            <tbody>${rows.map((r, i) => `<tr class="${opts && opts.totalRow && i === rows.length - 1 ? 'total' : ''}" ${opts && opts.ids ? `data-id="${esc(opts.ids[i])}"` : ''}>${r.map(c => `<td>${fmt(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+            <tbody>${rows.map((r, i) => {
+                const total = opts && opts.totalRow && i === rows.length - 1;
+                const id = opts && opts.ids ? opts.ids[i] : '';
+                const blk = !total && opts && opts.blockCol !== undefined && r[opts.blockCol] && !String(r[opts.blockCol]).startsWith('(') ? r[opts.blockCol] : '';
+                return `<tr class="${total ? 'total' : ''} ${id && id === reportSel ? 'on' : ''}" ${id ? `data-id="${esc(id)}"` : ''} ${blk ? `data-blk="${esc(blk)}"` : ''}>${r.map(c => `<td>${fmt(c)}</td>`).join('')}</tr>`;
+            }).join('')}</tbody></table>`;
     }
+
+    // ───────────────────────── 조서·대장 창: 관망도 지도 위 큰 창 (지도는 그대로 움직일 수 있음) ─────────────────────────
     let reportState = null; // { type, k, y }
+    let reportSel = null;
+    const LS_REP_GEO = 'net_manage_report_geo_v1'; // 창 위치·크기 {l,t,w,h} (지도 영역 기준 px)
+    function layerName(k) { return k === 'aging' ? '노후관선정' : KINDS[k].name; }
+    function layerColor(k) { return k === 'aging' ? '#F59E0B' : KINDS[k].color; }
+    function reportHost() {
+        const mapEl = $('map');
+        return (mapEl && mapEl.parentElement) || document.body;
+    }
     function openReport(type, k, y) {
-        k = k || kind || 'leak';
-        const ys = yearsOf(k);
-        y = y || (reportState && reportState.k === k && reportState.y) || 'all';
+        k = k || activeLayer || kind || 'leak';
+        const isAging = k === 'aging';
+        const ys = isAging ? [] : yearsOf(k);
+        y = isAging ? 'all' : (y || (reportState && reportState.k === k && reportState.y) || 'all');
+        if (!reportState || reportState.k !== k || reportState.type !== type) reportSel = null;
         reportState = { type, k, y };
-        const K = KINDS[k];
         let el = $('nmReport');
         if (!el) {
             el = document.createElement('div');
             el.id = 'nmReport';
-            el.className = 'nm-report';
-            document.body.appendChild(el);
+            el.className = 'nm-report-dock';
+            reportHost().appendChild(el);
+            if (window.L) { L.DomEvent.disableClickPropagation(el); L.DomEvent.disableScrollPropagation(el); }
+            try { const g = JSON.parse(localStorage.getItem(LS_REP_GEO) || 'null'); if (g && g.w > 200) applyGeo(el, g); } catch (e) {}
         }
-        const yearSel = `<select class="svm-input nm-year" id="nmYear"><option value="all">전체 기간</option>${ys.map(v => `<option value="${v}" ${v === y ? 'selected' : ''}>${v}년</option>`).join('')}</select>`;
+        el.classList.remove('min');
+        const title = `${layerName(k)} ${type === 'summary' ? '총괄조서' : '대장'}${y !== 'all' ? ` (${y}년)` : ''}`;
         let body = '';
-        const title = `${K.name} ${type === 'summary' ? '총괄조서' : '대장'}${y !== 'all' ? ` (${y}년)` : ''}`;
         if (type === 'summary') {
-            const s = buildSummary(k, y);
-            body = s.list.length ? s.tables.map(t => `<h4>${esc(t.title)}</h4>${tableHtml(t.head, t.rows, t)}`).join('') : '<div class="nm-empty">기록이 없습니다.</div>';
+            const s = isAging ? buildAgingSummary() : buildSummary(k, y);
+            body = s.list.length ? s.tables.map(t => `<h4>${esc(t.title)}</h4>${tableHtml(t.head, t.rows, { ...t, blockCol: t.blockCol !== undefined ? t.blockCol : (/블록별/.test(t.title) ? 0 : undefined) })}`).join('')
+                : `<div class="nm-empty">${isAging ? '노후관선정 결과가 없습니다. 레이어 창에서 블록을 골라 [▶] 또는 [전체 자동 선정]을 먼저 실행하세요.' : '기록이 없습니다.'}</div>`;
         } else {
-            const l = buildLedger(k, y);
-            body = l.list.length ? `<div class="nm-ledger-wrap">${tableHtml(l.head, l.rows, { ids: l.list.map(r => r.id) })}</div>` : '<div class="nm-empty">기록이 없습니다.</div>';
+            const l = isAging ? buildAgingLedger() : buildLedger(k, y);
+            body = l.list.length ? `<div class="nm-ledger-wrap">${tableHtml(l.head, l.rows, { ids: l.list.map(r => r.id) })}</div>`
+                : `<div class="nm-empty">${isAging ? '노후관선정 결과가 없습니다.' : '기록이 없습니다.'}</div>`;
         }
-        el.innerHTML = `<div class="nm-report-card">
+        const layerOpts = [...Object.keys(KINDS), 'aging'].map(x => `<option value="${x}" ${x === k ? 'selected' : ''}>${layerName(x)}</option>`).join('');
+        el.innerHTML = `
+            ${['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw'].map(d => `<div class="nm-rs nm-rs-${d}" data-rs="${d}"></div>`).join('')}
             <div class="nm-report-head">
-                <b><i class="fa-solid ${type === 'summary' ? 'fa-table-list' : 'fa-book'}" style="color:${K.color}"></i> ${esc(title)}</b>
+                <b><i class="fa-solid ${type === 'summary' ? 'fa-table-list' : 'fa-book'}" style="color:${layerColor(k)}"></i> ${esc(title)}</b>
                 <div class="nm-report-tools">
-                    <select class="svm-input nm-kindsel" id="nmRepKind">${Object.keys(KINDS).map(x => `<option value="${x}" ${x === k ? 'selected' : ''}>${KINDS[x].name}</option>`).join('')}</select>
-                    ${yearSel}
-                    <button type="button" class="svm-btn" id="nmRepSwap">${type === 'summary' ? '<i class="fa-solid fa-book"></i> 대장' : '<i class="fa-solid fa-table-list"></i> 총괄조서'}</button>
-                    <button type="button" class="svm-btn" id="nmRepPrint"><i class="fa-solid fa-print"></i> 인쇄·PDF</button>
-                    <button type="button" class="svm-btn primary" id="nmRepXlsx"><i class="fa-solid fa-file-excel"></i> 엑셀</button>
+                    <div class="nm-seg"><button type="button" class="${type === 'summary' ? 'on' : ''}" data-type="summary">총괄조서</button><button type="button" class="${type === 'ledger' ? 'on' : ''}" data-type="ledger">대장</button></div>
+                    <select class="svm-input nm-kindsel" id="nmRepKind">${layerOpts}</select>
+                    ${isAging ? '' : `<select class="svm-input nm-year" id="nmYear"><option value="all">전체 기간</option>${ys.map(v => `<option value="${v}" ${v === y ? 'selected' : ''}>${v}년</option>`).join('')}</select>`}
+                    <button type="button" class="svm-btn" id="nmRepPrint" title="인쇄 (PDF 로 저장 가능)"><i class="fa-solid fa-print"></i><span> 인쇄</span></button>
+                    <button type="button" class="svm-btn primary" id="nmRepXlsx" title="엑셀로 저장"><i class="fa-solid fa-file-excel"></i><span> 엑셀</span></button>
+                    <button type="button" class="svm-x" id="nmRepMin" title="접기/펼치기"><i class="fa-solid fa-window-minimize"></i></button>
                     <button type="button" class="svm-x" id="nmRepClose" title="닫기"><i class="fa-solid fa-xmark"></i></button>
                 </div>
             </div>
             <div class="nm-report-body" id="nmReportBody">
                 <div class="nm-report-title">${esc(title)}</div>
-                <div class="nm-report-sub">작성일 ${today()} · 김해시 상수도 관망관리 · 기본 양식(양식 확정 전)</div>
+                <div class="nm-report-sub">작성일 ${today()} · 김해시 상수도 관망관리 · 기본 양식(양식 확정 전)${type === 'ledger' ? ' · 줄을 누르면 지도에서 위치를 보여 줍니다 (두 번 누르면 상세)' : ' · 블록 줄을 누르면 그 블록을 보여 줍니다'}</div>
                 ${body}
-            </div></div>`;
+            </div>`;
         el.style.display = 'flex';
-        $('nmRepClose').onclick = () => { el.style.display = 'none'; };
-        el.onclick = (e) => { if (e.target === el) el.style.display = 'none'; };
-        $('nmYear').onchange = (e) => openReport(type, k, e.target.value);
-        $('nmRepKind').onchange = (e) => openReport(type, e.target.value, 'all');
-        $('nmRepSwap').onclick = () => openReport(type === 'summary' ? 'ledger' : 'summary', k, y);
+        $('nmRepClose').onclick = closeReport;
+        $('nmRepMin').onclick = () => el.classList.toggle('min');
+        el.querySelectorAll('[data-type]').forEach(b => b.onclick = () => openReport(b.dataset.type, k, y));
+        const ysel = $('nmYear');
+        if (ysel) ysel.onchange = (e) => openReport(type, k, e.target.value);
+        $('nmRepKind').onchange = (e) => { setActiveLayer(e.target.value); openReport(type, e.target.value, 'all'); };
         $('nmRepPrint').onclick = () => printReport(title);
         $('nmRepXlsx').onclick = () => exportXlsx(type, k, y, title);
-        el.querySelectorAll('tr[data-id]').forEach(tr => tr.onclick = () => { el.style.display = 'none'; openRecord(tr.dataset.id, true); });
+        el.querySelectorAll('tr[data-id]').forEach(tr => {
+            tr.onclick = () => {
+                reportSel = tr.dataset.id;
+                el.querySelectorAll('tr.on').forEach(x => x.classList.remove('on'));
+                tr.classList.add('on');
+                locateItem(k, tr.dataset.id);
+            };
+            tr.ondblclick = () => {
+                if (isAging) { const a = aging.results.find(x => x.id === tr.dataset.id); if (a) openAgingItem(a, false); }
+                else openRecord(tr.dataset.id, false);
+            };
+        });
+        el.querySelectorAll('tr[data-blk]').forEach(tr => tr.onclick = () => {
+            el.querySelectorAll('tr.on').forEach(x => x.classList.remove('on'));
+            tr.classList.add('on');
+            locateBlock(tr.dataset.blk);
+        });
+        initWindow(el);
+        if (el.dataset.geo === '1') applyGeo(el, readGeo(el)); // 화면 크기가 바뀌었으면 안쪽으로 당김
+    }
+    function closeReport() {
+        const el = $('nmReport');
+        if (el) el.style.display = 'none';
+    }
+    // ───── 창 끌어서 옮기기·크기 조절 (마우스·손가락) ─────
+    function readGeo(el) { return { l: el.offsetLeft, t: el.offsetTop, w: el.offsetWidth, h: el.classList.contains('min') ? (parseFloat(el.dataset.h) || 300) : el.offsetHeight }; }
+    function applyGeo(el, g) {
+        const host = el.parentElement;
+        const W = host ? host.clientWidth : window.innerWidth, H = host ? host.clientHeight : window.innerHeight;
+        const w = Math.max(280, Math.min(g.w, W - 8)), h = Math.max(140, Math.min(g.h, H - 8));
+        const l = Math.max(-w + 120, Math.min(g.l, W - 120));   // 머리 일부(120px)는 항상 보이게
+        const t = Math.max(0, Math.min(g.t, H - 44));
+        Object.assign(el.style, { left: l + 'px', top: t + 'px', width: w + 'px', height: h + 'px', right: 'auto', bottom: 'auto' });
+        el.dataset.h = String(h);
+        el.dataset.geo = '1';
+    }
+    function saveGeo(el) { try { localStorage.setItem(LS_REP_GEO, JSON.stringify(readGeo(el))); } catch (e) {} }
+    function initWindow(el) {
+        const head = el.querySelector('.nm-report-head');
+        // 머리(제목줄) 끌기 → 이동. 단추·선택칸을 누를 때는 끌지 않음
+        if (head) head.onpointerdown = (e) => {
+            if (e.button && e.button !== 0) return;
+            if (e.target.closest('button, select, input, a, .nm-seg')) return;
+            e.preventDefault();
+            const g0 = readGeo(el), x0 = e.clientX, y0 = e.clientY;
+            applyGeo(el, g0);
+            el.classList.add('dragging');
+            try { head.setPointerCapture(e.pointerId); } catch (er) {}
+            head.onpointermove = (ev) => applyGeo(el, { ...g0, l: g0.l + ev.clientX - x0, t: g0.t + ev.clientY - y0 });
+            head.onpointerup = head.onpointercancel = () => { head.onpointermove = null; el.classList.remove('dragging'); saveGeo(el); };
+        };
+        // 가장자리·모서리 끌기 → 크기 조절
+        el.querySelectorAll('[data-rs]').forEach(hd => {
+            hd.onpointerdown = (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                if (el.classList.contains('min')) el.classList.remove('min');
+                const d = hd.dataset.rs, g0 = readGeo(el), x0 = e.clientX, y0 = e.clientY;
+                applyGeo(el, g0);
+                el.classList.add('dragging');
+                try { hd.setPointerCapture(e.pointerId); } catch (er) {}
+                hd.onpointermove = (ev) => {
+                    const dx = ev.clientX - x0, dy = ev.clientY - y0;
+                    const g = { ...g0 };
+                    if (d.includes('e')) g.w = g0.w + dx;
+                    if (d.includes('s')) g.h = g0.h + dy;
+                    if (d.includes('w')) { g.w = Math.max(280, g0.w - dx); g.l = g0.l + (g0.w - g.w); }
+                    if (d.includes('n')) { g.h = Math.max(140, g0.h - dy); g.t = g0.t + (g0.h - g.h); }
+                    applyGeo(el, g);
+                };
+                hd.onpointerup = hd.onpointercancel = () => { hd.onpointermove = null; el.classList.remove('dragging'); saveGeo(el); };
+            };
+        });
+        // 머리를 두 번 누르면 처음 자리(지도 아래쪽)로
+        if (head) head.ondblclick = (e) => {
+            if (e.target.closest('button, select, input')) return;
+            ['left', 'top', 'width', 'height', 'right', 'bottom'].forEach(k => { el.style[k] = ''; });
+            delete el.dataset.geo;
+            try { localStorage.removeItem(LS_REP_GEO); } catch (er) {}
+        };
+    }
+    // 창에 가려지지 않게: 지도에서 창이 차지하지 않은 가장 넓은 쪽에 대상이 오도록 맞춤
+    function fitVisible(bounds, maxZoom) {
+        const m = map();
+        if (!m) return;
+        const el = $('nmReport');
+        let pTL = [40, 60], pBR = [40, 20];
+        if (el && el.style.display !== 'none') {
+            const mr = m.getContainer().getBoundingClientRect(), r = el.getBoundingClientRect();
+            const free = { top: r.top - mr.top, bottom: mr.bottom - r.bottom, left: r.left - mr.left, right: mr.right - r.right };
+            const best = Object.keys(free).sort((a, b) => free[b] - free[a])[0];
+            const W = mr.width, H = mr.height;
+            if (best === 'top') pBR = [40, Math.max(20, H - free.top + 16)];
+            else if (best === 'bottom') pTL = [40, Math.max(60, H - free.bottom + 16)];
+            else if (best === 'left') pBR = [Math.max(40, W - free.left + 16), 20];
+            else pTL = [Math.max(40, W - free.right + 16), 60];
+        }
+        m.fitBounds(bounds, { paddingTopLeft: pTL, paddingBottomRight: pBR, maxZoom: maxZoom || 18, animate: true });
+    }
+    function locateItem(k, id) {
+        let g = null;
+        if (k === 'aging') {
+            const a = aging.results.find(x => x.id === id);
+            if (!a) return;
+            aging.sel = id; drawAging(); renderPanel();
+            g = { t: 'ln', c: a.item.coordinates || a.item.c };
+        } else {
+            const r = recById(id);
+            if (!r || !r.g) { alert('위치가 없는 기록입니다. 상세창에서 [위치 지정]을 하세요.'); return; }
+            if (!vis[k].on) { vis[k].on = true; saveVis(); }
+            selectedId = id; drawMap(); renderPanel();
+            g = r.g;
+        }
+        if (g.t === 'pt') fitVisible(L.latLngBounds([[g.lat - 0.0004, g.lng - 0.0005], [g.lat + 0.0004, g.lng + 0.0005]]), 18);
+        else fitVisible(L.latLngBounds(g.c).pad(0.5), 19);
+        setTimeout(() => flash(g), 450);
+    }
+    function locateBlock(name) {
+        const le = window.LayerEdit;
+        const b = le && le.blockByName(name);
+        if (!b) return;
+        fitVisible(L.latLngBounds(b.coordinates).pad(0.05), 17);
+        setTimeout(() => flash({ t: 'pg', c: b.coordinates }), 450);
+    }
+    // 반짝임: 노란 고리·선이 3번 깜빡이고 사라짐 (SVG 로 그려 CSS 애니메이션)
+    let flashGrp = null, flashTimer = null, svgR = null;
+    function flash(g) {
+        const mp = map();
+        if (!mp || !g) return;
+        if (!flashGrp) flashGrp = L.layerGroup().addTo(mp);
+        if (!mp.hasLayer(flashGrp)) flashGrp.addTo(mp);
+        if (!svgR) svgR = L.svg({ padding: 0.5 });
+        flashGrp.clearLayers();
+        clearTimeout(flashTimer);
+        if (g.t === 'pt') {
+            L.marker([g.lat, g.lng], { interactive: false, keyboard: false, zIndexOffset: 2000,
+                icon: L.divIcon({ className: 'nm-flash-wrap', html: '<span class="nm-flash-ring"></span><span class="nm-flash-ring r2"></span>', iconSize: [60, 60], iconAnchor: [30, 30] }) }).addTo(flashGrp);
+        } else {
+            const opt = { renderer: svgR, interactive: false, className: 'nm-flash-line', color: '#FFEB00', weight: 14, opacity: 0.95, fill: g.t === 'pg', fillColor: '#FFEB00', fillOpacity: 0.15 };
+            (g.t === 'pg' ? L.polygon(g.c, opt) : L.polyline(g.c, opt)).addTo(flashGrp);
+        }
+        flashTimer = setTimeout(() => flashGrp.clearLayers(), 3300);
     }
     function printReport(title) {
         const body = $('nmReportBody');
         if (!body) return;
-        const w = window.open('', '_blank');
-        if (!w) { alert('팝업이 막혀 있습니다. 이 사이트의 팝업을 허용해 주세요.'); return; }
-        w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(title)}</title><style>
-            body{font-family:'Malgun Gothic',sans-serif;margin:16mm 12mm;color:#000}
+        // 새 창을 열지 않고 숨긴 틀(iframe)에서 인쇄 (인쇄 창에서 'PDF로 저장' 가능)
+        let fr = $('nmPrintFrame');
+        if (fr) fr.remove();
+        fr = document.createElement('iframe');
+        fr.id = 'nmPrintFrame';
+        fr.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden;';
+        document.body.appendChild(fr);
+        const d = fr.contentDocument;
+        d.open();
+        d.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(title)}</title><style>
+            body{font-family:'Malgun Gothic',sans-serif;margin:0;color:#000}
             .nm-report-title{font-size:20px;font-weight:800;text-align:center;margin-bottom:4px}
             .nm-report-sub{font-size:11px;text-align:center;color:#444;margin-bottom:14px}
             h4{font-size:13px;margin:14px 0 6px}
             table{border-collapse:collapse;width:100%;font-size:11px;page-break-inside:auto}
+            tr{page-break-inside:avoid}
             th,td{border:1px solid #333;padding:3px 5px;text-align:center}
             th{background:#E5E7EB}
             tr.total td{font-weight:700;background:#F3F4F6}
-            @page{size:A4 landscape;margin:10mm}
-        </style></head><body>${body.innerHTML}</body></html>`);
-        w.document.close();
-        w.focus();
-        setTimeout(() => w.print(), 300);
+            @page{size:A4 landscape;margin:12mm}
+        </style></head><body>${body.innerHTML.replace(/ · 줄을 누르면[^<]*| · 블록 줄을 누르면[^<]*/g, '')}</body></html>`);
+        d.close();
+        setTimeout(() => { try { fr.contentWindow.focus(); fr.contentWindow.print(); } catch (e) { alert('인쇄를 시작하지 못했습니다.'); } }, 250);
     }
     function exportXlsx(type, k, y, title) {
         if (typeof XLSX === 'undefined') { alert('엑셀 도구를 불러오지 못했습니다. 새로고침 후 다시 시도해 주세요.'); return; }
         const wb = XLSX.utils.book_new();
+        const isAging = k === 'aging';
         if (type === 'summary') {
-            const s = buildSummary(k, y);
+            const s = isAging ? buildAgingSummary() : buildSummary(k, y);
             const aoa = [[title], [`작성일 ${today()}`], []];
             s.tables.forEach(t => { aoa.push([t.title]); aoa.push(t.head); t.rows.forEach(r => aoa.push(r)); aoa.push([]); });
             XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), '총괄조서');
         }
-        const l = buildLedger(k, y);
+        const l = isAging ? buildAgingLedger() : buildLedger(k, y);
         const ws = XLSX.utils.aoa_to_sheet([l.head, ...l.rows]);
         ws['!cols'] = l.head.map(h => ({ wch: Math.max(8, String(h).length * 2 + 2) }));
         XLSX.utils.book_append_sheet(wb, ws, '대장');
@@ -975,13 +1496,15 @@
     }
     function closeModal() { const m = $('nmModal'); if (m) m.remove(); }
 
-    function openImport() {
-        const k = kind || 'leak';
+    function openImport(kk) {
+        const k = kk || kind || 'leak';
         const K = KINDS[k];
-        const w = openModal(`${K.name} · 기존 엑셀 가져오기`, `
+        const w = openModal('기존 엑셀 가져오기', `
+            <div class="svm-row"><span class="svm-lbl">넣을 곳</span><select class="svm-input" id="nmImpKind">${Object.keys(KINDS).map(x => `<option value="${x}" ${x === k ? 'selected' : ''}>${KINDS[x].name}</option>`).join('')}</select></div>
             <div class="svm-note">예전에 엑셀로 작성한 ${K.name} 기록을 불러옵니다. 첫 줄이 제목줄(열 이름)인 표를 고르세요. (.xlsx·.xls·.csv)</div>
             <input type="file" id="nmImpFile" accept=".xlsx,.xls,.csv" class="svm-input">
             <div id="nmImpStep"></div>`, [{ label: '닫기' }]);
+        w.querySelector('#nmImpKind').onchange = (e) => openImport(e.target.value);
         w.querySelector('#nmImpFile').onchange = async (e) => {
             const file = e.target.files && e.target.files[0];
             if (!file) return;
@@ -1011,7 +1534,7 @@
             <div class="svm-note">${esc(fileName)} · 자료 ${rows.length}줄. 양식 항목마다 엑셀의 어느 열인지 고르세요(이름이 비슷한 열은 미리 골라 두었습니다).</div>
             <div class="nm-imp-grid">${K.fields.map(fd => `<span>${esc(fd.l)}</span>${colSel('nmImpC_' + fd.k, guessCol(headers, fd))}`).join('')}
                 <span>상태</span>${colSel('nmImpC__st', stI)}</div>
-            <div class="svm-note">상태 열에 '${esc(K.status[K.status.length - 1].n)}'·'완료' 가 들어 있으면 ${esc(K.status[K.status.length - 1].n)}, 없으면 ${esc(K.status[0].n)}(으)로 넣습니다.</div>
+            <div class="svm-note">상태 열의 글자가 ${K.status.map(x => `'${esc(x.n)}'`).join('·')} 중 하나이면 그대로, '완료'가 들어 있으면 ${esc((K.status.find(x => x.k === 'done') || K.status[0]).n)}, 그 밖에는 ${esc(K.status[0].n)}(으)로 넣습니다.</div>
             <div class="svm-row"><span class="svm-lbl">위치 찾기</span><select class="svm-input" id="nmImpLoc">
                 <option value="latlng" ${defLoc === 'latlng' ? 'selected' : ''}>위도·경도 열</option>
                 <option value="tm" ${defLoc === 'tm' ? 'selected' : ''}>X·Y 좌표 열 (TM 동부원점 EPSG:5187)</option>
@@ -1043,7 +1566,7 @@
         btn.disabled = true;
         const res = $('nmImpResult');
         const now = new Date().toISOString();
-        const doneSt = K.status[K.status.length - 1];
+        const doneSt = K.status.find(x => x.k === 'done') || K.status[K.status.length - 1];
         const updates = {};
         let found = 0, noLoc = 0;
         const base = Date.now();
@@ -1061,7 +1584,8 @@
             });
             const stc = col('_st');
             const stv = stc >= 0 ? cellText(row[stc]) : '';
-            const st = stv && (stv.includes(doneSt.n) || stv.includes('완료')) ? doneSt.k : K.status[0].k;
+            const exact = K.status.find(x => stv && stv.includes(x.n));
+            const st = exact ? exact.k : (stv && stv.includes('완료') ? doneSt.k : (k === 'leak' && /오탐|아님|없음/.test(stv) ? 'false' : K.status[0].k));
             let g = null, ref = null;
             try {
                 if ((loc === 'latlng') && xi >= 0 && yi >= 0) {
@@ -1122,7 +1646,13 @@
         drawMap();
         renderPanel();
         const rep = $('nmReport');
-        if (rep && rep.style.display === 'flex' && reportState) openReport(reportState.type, reportState.k, reportState.y);
+        if (rep && rep.style.display !== 'none' && reportState) {
+            const wasMin = rep.classList.contains('min');
+            const sc = rep.querySelector('.nm-report-body') ? rep.querySelector('.nm-report-body').scrollTop : 0;
+            openReport(reportState.type, reportState.k, reportState.y);
+            if (wasMin) rep.classList.add('min');
+            const b2 = rep.querySelector('.nm-report-body'); if (b2) b2.scrollTop = sc;
+        }
     }
 
     // ───────────────────────── 초기화 ─────────────────────────
@@ -1154,6 +1684,10 @@
         openRecord,
         openReport,
         records,
+        exportKindShp,
+        runAging,
+        setActiveLayer,
+        flash,
         tmToWgs,
         _state: () => ({ kind, data, draft, placing, base: BASE }),
         _resetDb: () => { listening = false; listen(); }
