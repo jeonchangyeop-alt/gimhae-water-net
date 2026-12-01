@@ -292,6 +292,8 @@
         const noLoc = all.filter(r => !r.g).length;
         const tabs = Object.keys(KINDS).map(k => `<button type="button" class="nm-tab ${k === kind ? 'on' : ''}" data-view="${KINDS[k].view}" style="--c:${KINDS[k].color}">
             <i class="fa-solid ${KINDS[k].icon}"></i> ${KINDS[k].short} <b>${records(k).length}</b></button>`).join('');
+        // 노후관선별은 별도 화면 (레이어 창 탭에서 바로 이동)
+        const tabsAll = tabs + `<button type="button" class="nm-tab" data-view="AGING_PIPE" style="--c:#F59E0B"><i class="fa-solid fa-clock-rotate-left"></i> 노후관</button>`;
         const chips = [{ k: 'all', n: '전체', c: '#334155' }, ...K.status].map(s => `<button type="button" class="nm-chip ${filterSt === s.k ? 'on' : ''}" data-st="${s.k}" style="--c:${s.c}">
             ${esc(s.n)} <b>${s.k === 'all' ? all.length : (cnt[s.k] || 0)}</b></button>`).join('');
         const rows = list.slice(0, 300).map(r => {
@@ -304,7 +306,7 @@
                 <span class="nm-st" style="color:${s.c}">${esc(s.n)}</span></div>`;
         }).join('');
         box.innerHTML = `
-            <div class="nm-tabs">${tabs}</div>
+            <div class="nm-tabs">${tabsAll}</div>
             <div class="nm-actions">
                 <button type="button" class="sv-mini" data-act="pt"><i class="fa-solid fa-location-dot"></i> 위치 찍기</button>
                 <button type="button" class="sv-mini" data-act="ln"><i class="fa-solid fa-bezier-curve"></i> 선 그리기</button>

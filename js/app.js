@@ -119,6 +119,9 @@ function switchMainView(viewType, subTab = 'dash-overview') {
     if (window.SurveyTargets && typeof window.SurveyTargets.setMode === 'function') {
         window.SurveyTargets.setMode(viewType === 'SURVEY');
     }
+    if (MANAGE_VIEWS.includes(viewType)) {
+        try { localStorage.setItem('net_manage_last_view', viewType); } catch (e) {}
+    }
     if (window.NetManage && typeof window.NetManage.setView === 'function') {
         window.NetManage.setView(viewType);
     }
@@ -284,39 +287,15 @@ function switchMainView(viewType, subTab = 'dash-overview') {
 const MANAGE_VIEWS = ['LEAK_MGMT', 'UNUSED_PIPE', 'NET_FIX'];
 
 function initNetMgmtMenu() {
+    // 5. 관망관리: 하위 목록 없이 바로 마지막으로 보던 관리 화면(처음엔 누수관리)으로 이동
     const btn = document.getElementById('btnMenuNetMgmt');
-    const menu = document.getElementById('netMgmtMenu');
-    if (!btn || !menu) return;
-    const close = () => {
-        menu.style.display = 'none';
-        btn.classList.remove('open');
-        btn.setAttribute('aria-expanded', 'false');
-    };
-    const open = () => {
-        const r = btn.getBoundingClientRect();
-        menu.style.display = 'block';
-        const w = menu.offsetWidth || 240;
-        menu.style.left = Math.max(6, Math.min(r.left, window.innerWidth - w - 6)) + 'px';
-        menu.style.top = (r.bottom + 6) + 'px';
-        btn.classList.add('open');
-        btn.setAttribute('aria-expanded', 'true');
-    };
-    btn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        if (menu.style.display === 'none') open(); else close();
+    if (!btn) return;
+    btn.addEventListener('click', () => {
+        let v = 'LEAK_MGMT';
+        try { v = localStorage.getItem('net_manage_last_view') || v; } catch (e) {}
+        if (!MANAGE_VIEWS.includes(v)) v = 'LEAK_MGMT';
+        switchMainView(v);
     });
-    menu.querySelectorAll('.nm-item').forEach(it => {
-        it.addEventListener('click', (e) => {
-            e.stopPropagation();
-            close();
-            switchMainView(it.dataset.view);
-        });
-    });
-    document.addEventListener('click', (e) => { if (!menu.contains(e.target)) close(); });
-    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
-    window.addEventListener('resize', close);
-    const scroller = btn.closest('.header-left-group');
-    if (scroller) scroller.addEventListener('scroll', close, { passive: true });
 }
 
 /**

@@ -37,12 +37,6 @@
 </div>
 
 <div id="app-layout">
-    <div id="netMgmtMenu" class="nav-sub-menu" role="menu" style="display:none;">
-        <button type="button" class="nm-item" data-view="LEAK_MGMT" role="menuitem"><i class="fa-solid fa-droplet" style="color:#DC2626;"></i><span><b>누수관리</b><small>누수 지점·탐사·복구 이력</small></span></button>
-        <button type="button" class="nm-item" data-view="UNUSED_PIPE" role="menuitem"><i class="fa-solid fa-link-slash" style="color:#EF4444;"></i><span><b>불용관관리</b><small>미사용·폐쇄 관로 정비 대장</small></span></button>
-        <button type="button" class="nm-item" data-view="NET_FIX" role="menuitem"><i class="fa-solid fa-pen-ruler" style="color:#7C3AED;"></i><span><b>관망도보완</b><small>관망도 오류 수정·보완 내역</small></span></button>
-        <button type="button" class="nm-item" data-view="AGING_PIPE" role="menuitem"><i class="fa-solid fa-clock-rotate-left" style="color:#F59E0B;"></i><span><b>노후관선별</b><small>노후관 선별 및 개체 우선순위</small></span></button>
-    </div>
     <!-- 1. 최상단 네비게이션 헤더 (GNB) -->
     <header class="top-navbar">
         <div class="header-left-group">
@@ -82,11 +76,10 @@
                 <span class="nav-num">4. </span><span>현장조사</span>
             </button>
 
-            <!-- 대메뉴 5: 관망관리 (누르면 하위 목록: 누수관리·불용관관리·관망도보완·노후관선별, 목록은 #netMgmtMenu) -->
-            <button class="nav-single-btn nav-has-sub" id="btnMenuNetMgmt" title="관망관리: 누수관리·불용관관리·관망도보완·노후관선별" aria-haspopup="true" aria-expanded="false">
+            <!-- 대메뉴 5: 관망관리 (누르면 바로 관리 화면. 누수·불용관·보완·노후관은 레이어 창 탭에서 바꿈) -->
+            <button class="nav-single-btn" id="btnMenuNetMgmt" title="관망관리: 누수관리·불용관관리·관망도보완·노후관선별">
                 <i class="fa-solid fa-toolbox"></i>
                 <span class="nav-num">5. </span><span>관망관리</span>
-                <i class="fa-solid fa-chevron-down drop-arrow"></i>
             </button>
 
             <!-- 대메뉴 6: 블록현황도 -->
@@ -3356,9 +3349,9 @@
 <script src="js/fieldAdd.js?v=20261201E"></script>
 <script src="js/layerEdit.js?v=20261201E"></script>
 <script src="js/blockInfo.js?v=20261201H"></script>
-<script src="js/netManage.js?v=20261201H"></script>
+<script src="js/netManage.js?v=20261201I"></script>
 <script src="js/surveyTargets.js?v=20261201G"></script>
-<script src="js/app.js?v=20261201H"></script>
+<script src="js/app.js?v=20261201I"></script>
 
 <script>
     // 카카오톡 인앱 브라우저 감지 시 안내 및 크롬 전환
