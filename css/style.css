@@ -12758,3 +12758,72 @@ body.dark-mode .blk-actions .fe-btn-wide { background: #1E293B; color: #E2E8F0; 
 .ms-list .ms-name { color: #1E293B; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ms-list .ms-name small { color: #94A3B8; }
 .ms-list .ms-id { grid-column: 2; color: #94A3B8; font-size: 11px; }
+
+/* ───────── 상단 메뉴: 5. 관망관리 하위 목록 · 관리자 모드 아이콘 (2026-12-01) ───────── */
+.nav-has-sub .drop-arrow { font-size: 10px; margin-left: 2px; transition: transform 0.2s; }
+.nav-has-sub.open { background: #2563EB; border-color: #3B82F6; color: #FFF; }
+.nav-has-sub.open .drop-arrow { transform: rotate(180deg); }
+.nav-sub-menu {
+    position: fixed;
+    z-index: 3000;
+    min-width: 230px;
+    background: #FFFFFF;
+    border: 1px solid #E2E8F0;
+    border-radius: 12px;
+    box-shadow: 0 12px 32px rgba(15, 23, 42, 0.22);
+    padding: 6px;
+    animation: fadeInDown 0.15s ease-out;
+}
+.nav-sub-menu .nm-item {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    border: none;
+    background: transparent;
+    padding: 10px 12px;
+    border-radius: 8px;
+    cursor: pointer;
+    text-align: left;
+    color: #0F172A;
+}
+.nav-sub-menu .nm-item:hover { background: #EFF6FF; }
+.nav-sub-menu .nm-item i { width: 20px; text-align: center; font-size: 16px; }
+.nav-sub-menu .nm-item b { display: block; font-size: 13.5px; }
+.nav-sub-menu .nm-item small { display: block; font-size: 11px; color: #64748B; margin-top: 1px; }
+.nm-placeholder {
+    margin: 40px auto;
+    max-width: 460px;
+    text-align: center;
+    color: #475569;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+}
+.nm-placeholder > i { font-size: 40px; color: #94A3B8; }
+.nm-placeholder b { font-size: 16px; color: #1E293B; }
+.nm-placeholder p { font-size: 13px; margin: 0 0 6px; }
+.btn-admin-mode {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 11px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    background: transparent;
+    color: #FCD34D;
+    border: 1px solid rgba(252, 211, 77, 0.55);
+    white-space: nowrap;
+    flex-shrink: 0;
+    transition: all 0.2s ease;
+}
+.btn-admin-mode i { font-size: 13px; }
+.btn-admin-mode:hover { background: rgba(252, 211, 77, 0.14); color: #FDE68A; }
+.btn-admin-mode.active { background: #F59E0B; border-color: #F59E0B; color: #1F2937; }
+@media (max-width: 768px) {
+    .btn-admin-mode { padding: 6px 9px; }
+    .btn-admin-mode .btn-admin-text { display: none; }
+}

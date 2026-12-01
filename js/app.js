@@ -125,7 +125,9 @@ function switchMainView(viewType, subTab = 'dash-overview') {
         'DASHBOARD': document.getElementById('dashboardViewContainer'),
         'MAP': document.getElementById('mapViewContainer'),
         'SURVEY': document.getElementById('mapViewContainer'), // 현장조사 = 같은 지도 화면 + 조사 작업 모드
+        'LEAK_MGMT': document.getElementById('leakMgmtViewContainer'),
         'UNUSED_PIPE': document.getElementById('unusedPipeViewContainer'),
+        'NET_FIX': document.getElementById('netFixViewContainer'),
         'AGING_PIPE': document.getElementById('agingPipeViewContainer'),
         'BLOCK_MAP': document.getElementById('blockMapViewContainer'),
         'SCHEDULE': document.getElementById('scheduleViewContainer'),
@@ -138,8 +140,11 @@ function switchMainView(viewType, subTab = 'dash-overview') {
         'DASHBOARD': document.getElementById('btnMenuRevenue'),
         'MAP': document.getElementById('btnMenuWork'),
         'SURVEY': document.getElementById('btnMenuSurvey'),
-        'UNUSED_PIPE': document.getElementById('btnMenuUnused'),
-        'AGING_PIPE': document.getElementById('btnMenuAging'),
+        // 5. 관망관리 하위 화면은 모두 '5. 관망관리' 버튼을 켬
+        'LEAK_MGMT': document.getElementById('btnMenuNetMgmt'),
+        'UNUSED_PIPE': document.getElementById('btnMenuNetMgmt'),
+        'NET_FIX': document.getElementById('btnMenuNetMgmt'),
+        'AGING_PIPE': document.getElementById('btnMenuNetMgmt'),
         'BLOCK_MAP': document.getElementById('btnMenuBlockMap'),
         'SCHEDULE': document.getElementById('btnMenuSchedule'),
         'ADMIN_MODE': document.getElementById('btnMenuAdmin'),
@@ -230,15 +235,21 @@ function switchMainView(viewType, subTab = 'dash-overview') {
                 }
             }
         }, 150);
+    } else if (viewType === 'LEAK_MGMT' || viewType === 'NET_FIX') {
+        if (badge) {
+            badge.textContent = viewType === 'LEAK_MGMT' ? '5. 관망관리 · 누수관리' : '5. 관망관리 · 관망도보완';
+            badge.style.background = 'rgba(124, 58, 237, 0.16)';
+            badge.style.color = '#7C3AED';
+        }
     } else if (viewType === 'UNUSED_PIPE') {
         if (badge) {
-            badge.textContent = '4. 불용관관리 모드';
+            badge.textContent = '5. 관망관리 · 불용관관리';
             badge.style.background = 'rgba(239, 68, 68, 0.18)';
             badge.style.color = '#DC2626';
         }
     } else if (viewType === 'AGING_PIPE') {
         if (badge) {
-            badge.textContent = '5. 노후관선별 모드';
+            badge.textContent = '5. 관망관리 · 노후관선별';
             badge.style.background = 'rgba(245, 158, 11, 0.18)';
             badge.style.color = '#D97706';
         }
@@ -256,17 +267,57 @@ function switchMainView(viewType, subTab = 'dash-overview') {
         }
     } else if (viewType === 'ADMIN_MODE') {
         if (badge) {
-            badge.textContent = '8. 관리자모드';
+            badge.textContent = '관리자 모드';
             badge.style.background = 'rgba(16, 185, 129, 0.18)';
             badge.style.color = '#059669';
         }
     } else if (viewType === 'STANDARDS') {
         if (badge) {
-            badge.textContent = '9. 기준 및 근거 (AI)';
+            badge.textContent = '8. 기준 및 근거 (AI)';
             badge.style.background = 'rgba(2, 132, 199, 0.18)';
             badge.style.color = '#0284C7';
         }
     }
+}
+
+/**
+ * 5. 관망관리 하위 목록: 버튼을 누르면 열고, 다시 누르거나 바깥을 누르면 닫음
+ * - 메뉴 줄이 휴대폰에서 가로로 스크롤되므로 목록은 화면 기준(fixed) 위치로 버튼 아래에 붙임
+ */
+function initNetMgmtMenu() {
+    const btn = document.getElementById('btnMenuNetMgmt');
+    const menu = document.getElementById('netMgmtMenu');
+    if (!btn || !menu) return;
+    const close = () => {
+        menu.style.display = 'none';
+        btn.classList.remove('open');
+        btn.setAttribute('aria-expanded', 'false');
+    };
+    const open = () => {
+        const r = btn.getBoundingClientRect();
+        menu.style.display = 'block';
+        const w = menu.offsetWidth || 240;
+        menu.style.left = Math.max(6, Math.min(r.left, window.innerWidth - w - 6)) + 'px';
+        menu.style.top = (r.bottom + 6) + 'px';
+        btn.classList.add('open');
+        btn.setAttribute('aria-expanded', 'true');
+    };
+    btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (menu.style.display === 'none') open(); else close();
+    });
+    menu.querySelectorAll('.nm-item').forEach(it => {
+        it.addEventListener('click', (e) => {
+            e.stopPropagation();
+            close();
+            switchMainView(it.dataset.view);
+        });
+    });
+    document.addEventListener('click', (e) => { if (!menu.contains(e.target)) close(); });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
+    window.addEventListener('resize', close);
+    const scroller = btn.closest('.header-left-group');
+    if (scroller) scroller.addEventListener('scroll', close, { passive: true });
 }
 
 /**
@@ -5713,21 +5764,8 @@ function initUIEvents() {
         });
     }
 
-    // [대메뉴 4: 불용관관리] 직접 클릭 시 4.불용관관리 화면으로 전환
-    const btnMenuUnused = document.getElementById('btnMenuUnused');
-    if (btnMenuUnused) {
-        btnMenuUnused.addEventListener('click', () => {
-            switchMainView('UNUSED_PIPE');
-        });
-    }
-
-    // [대메뉴 5: 노후관선별] 직접 클릭 시 5.노후관선별 화면으로 전환
-    const btnMenuAging = document.getElementById('btnMenuAging');
-    if (btnMenuAging) {
-        btnMenuAging.addEventListener('click', () => {
-            switchMainView('AGING_PIPE');
-        });
-    }
+    // [대메뉴 5: 관망관리] 누르면 하위 목록(누수관리·불용관관리·관망도보완·노후관선별)을 버튼 아래에 펼침
+    initNetMgmtMenu();
 
     // [대메뉴 6: 블록현황도] 직접 클릭 시 6.블록현황도 화면으로 전환
     const btnMenuBlockMap = document.getElementById('btnMenuBlockMap');
@@ -5745,7 +5783,7 @@ function initUIEvents() {
         });
     }
 
-    // [대메뉴 8: 관리자모드] 직접 클릭 시 8.관리자모드 화면으로 전환
+    // [관리자 모드] 오른쪽 위 방패 아이콘을 누르면 관리자 화면으로 전환
     const btnMenuAdmin = document.getElementById('btnMenuAdmin');
     if (btnMenuAdmin) {
         btnMenuAdmin.addEventListener('click', () => {
@@ -5753,7 +5791,7 @@ function initUIEvents() {
         });
     }
 
-    // [대메뉴 9: 기준 및 근거] 직접 클릭 시 9.기준 및 근거 화면으로 전환
+    // [대메뉴 8: 기준 및 근거] 직접 클릭 시 기준 및 근거 화면으로 전환
     const btnMenuStandards = document.getElementById('btnMenuStandards');
     if (btnMenuStandards) {
         btnMenuStandards.addEventListener('click', () => {

@@ -23,7 +23,7 @@
     <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0"></script>
     <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.0.1"></script>
     <!-- 커스텀 스타일 -->
-    <link rel="stylesheet" href="css/style.css?v=20261201E">
+    <link rel="stylesheet" href="css/style.css?v=20261201F">
 </head>
 <body>
 
@@ -37,6 +37,12 @@
 </div>
 
 <div id="app-layout">
+    <div id="netMgmtMenu" class="nav-sub-menu" role="menu" style="display:none;">
+        <button type="button" class="nm-item" data-view="LEAK_MGMT" role="menuitem"><i class="fa-solid fa-droplet" style="color:#DC2626;"></i><span><b>누수관리</b><small>누수 지점·탐사·복구 이력</small></span></button>
+        <button type="button" class="nm-item" data-view="UNUSED_PIPE" role="menuitem"><i class="fa-solid fa-link-slash" style="color:#EF4444;"></i><span><b>불용관관리</b><small>미사용·폐쇄 관로 정비 대장</small></span></button>
+        <button type="button" class="nm-item" data-view="NET_FIX" role="menuitem"><i class="fa-solid fa-pen-ruler" style="color:#7C3AED;"></i><span><b>관망도보완</b><small>관망도 오류 수정·보완 내역</small></span></button>
+        <button type="button" class="nm-item" data-view="AGING_PIPE" role="menuitem"><i class="fa-solid fa-clock-rotate-left" style="color:#F59E0B;"></i><span><b>노후관선별</b><small>노후관 선별 및 개체 우선순위</small></span></button>
+    </div>
     <!-- 1. 최상단 네비게이션 헤더 (GNB) -->
     <header class="top-navbar">
         <div class="header-left-group">
@@ -76,16 +82,11 @@
                 <span class="nav-num">4. </span><span>현장조사</span>
             </button>
 
-            <!-- 대메뉴 4: 불용관관리 -->
-            <button class="nav-single-btn" id="btnMenuUnused" title="김해시 불용관 관리">
-                <i class="fa-solid fa-link-slash"></i>
-                <span class="nav-num">4. </span><span>불용관관리</span>
-            </button>
-
-            <!-- 대메뉴 5: 노후관선별 -->
-            <button class="nav-single-btn" id="btnMenuAging" title="노후관 선별 및 개체 우선순위 평가">
-                <i class="fa-solid fa-clock-rotate-left"></i>
-                <span class="nav-num">5. </span><span>노후관선별</span>
+            <!-- 대메뉴 5: 관망관리 (누르면 하위 목록: 누수관리·불용관관리·관망도보완·노후관선별, 목록은 #netMgmtMenu) -->
+            <button class="nav-single-btn nav-has-sub" id="btnMenuNetMgmt" title="관망관리: 누수관리·불용관관리·관망도보완·노후관선별" aria-haspopup="true" aria-expanded="false">
+                <i class="fa-solid fa-toolbox"></i>
+                <span class="nav-num">5. </span><span>관망관리</span>
+                <i class="fa-solid fa-chevron-down drop-arrow"></i>
             </button>
 
             <!-- 대메뉴 6: 블록현황도 -->
@@ -100,21 +101,20 @@
                 <span class="nav-num">7. </span><span>일정표</span>
             </button>
 
-            <!-- 대메뉴 8: 관리자모드 -->
-            <button class="nav-single-btn" id="btnMenuAdmin" title="통합 시스템 관리자 모드">
-                <i class="fa-solid fa-user-shield"></i>
-                <span class="nav-num">8. </span><span>관리자모드</span>
-            </button>
-
-            <!-- 대메뉴 9: 기준 및 근거 (노트북LM AI) -->
+            <!-- 대메뉴 8: 기준 및 근거 (노트북LM AI) -->
             <button class="nav-single-btn" id="btnMenuStandards" title="기준 및 근거 AI 어시스턴트 (노트북LM 방식)">
                 <i class="fa-solid fa-book-bookmark"></i>
-                <span class="nav-num">9. </span><span>기준 및 근거</span>
+                <span class="nav-num">8. </span><span>기준 및 근거</span>
             </button>
         </div>
 
         <!-- 헤더 우측 유틸리티 (테마 설정) -->
         <div class="header-controls">
+            <!-- 관리자 모드 (메뉴 항목이 아닌 오른쪽 위 방패 아이콘) -->
+            <button id="btnMenuAdmin" class="btn-admin-mode" title="관리자 모드 (기초자료 배포·데이터 관리)">
+                <i class="fa-solid fa-user-shield"></i>
+                <span class="btn-admin-text">관리자</span>
+            </button>
             <!-- 화면 테마 토글 버튼 (밤/낮모드) -->
             <button id="btnThemeToggle" class="btn-theme-toggle" title="화면 테마 전환 (밤/낮모드)">
                 <i class="fa-solid fa-moon" style="color:#60A5FA;"></i>
@@ -2282,14 +2282,54 @@
     </div>
 
     <!-- ============================================================= -->
-    <!-- 뷰 4: [4. 불용관관리] 메인 뷰 섹션                               -->
+    <!-- 뷰 5-1: [5. 관망관리 · 누수관리] (내용 준비 중)                  -->
+    <!-- ============================================================= -->
+    <div id="leakMgmtViewContainer" class="main-viewport-container" style="display:none;">
+        <div class="module-view-wrapper">
+            <div class="dashboard-header-bar">
+                <div class="dash-title-group">
+                    <h2 class="dash-main-title"><i class="fa-solid fa-droplet" style="color:#DC2626;"></i> 5. 관망관리 · 누수관리</h2>
+                    <span class="dash-sub-desc">누수 지점 등록·탐사 결과·복구 이력 관리</span>
+                </div>
+            </div>
+            <div class="nm-placeholder">
+                <i class="fa-solid fa-person-digging"></i>
+                <b>화면을 준비하고 있습니다</b>
+                <p>지금은 관망도(GIS)의 [+] → 누수지점 으로 현장에서 누수 지점을 등록할 수 있습니다.</p>
+                <button type="button" class="btn-dash-action" onclick="switchMainView('MAP')"><i class="fa-solid fa-map"></i> 3. 관망도로 이동</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ============================================================= -->
+    <!-- 뷰 5-3: [5. 관망관리 · 관망도보완] (내용 준비 중)                -->
+    <!-- ============================================================= -->
+    <div id="netFixViewContainer" class="main-viewport-container" style="display:none;">
+        <div class="module-view-wrapper">
+            <div class="dashboard-header-bar">
+                <div class="dash-title-group">
+                    <h2 class="dash-main-title"><i class="fa-solid fa-pen-ruler" style="color:#7C3AED;"></i> 5. 관망관리 · 관망도보완</h2>
+                    <span class="dash-sub-desc">관망도 오류 수정·보완 내역 관리</span>
+                </div>
+            </div>
+            <div class="nm-placeholder">
+                <i class="fa-solid fa-person-digging"></i>
+                <b>화면을 준비하고 있습니다</b>
+                <p>지금은 관망도(GIS)의 [+] → 레이어 수정 으로 관로·밸브·블록경계를 고칠 수 있습니다.</p>
+                <button type="button" class="btn-dash-action" onclick="switchMainView('MAP')"><i class="fa-solid fa-map"></i> 3. 관망도로 이동</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ============================================================= -->
+    <!-- 뷰 5-2: [5. 관망관리 · 불용관관리] 메인 뷰 섹션                  -->
     <!-- ============================================================= -->
     <div id="unusedPipeViewContainer" class="main-viewport-container" style="display:none;">
         <div class="module-view-wrapper">
             <div class="dashboard-header-bar">
                 <div class="dash-title-group">
                     <h2 class="dash-main-title">
-                        <i class="fa-solid fa-link-slash" style="color:#EF4444;"></i> 4. 김해시 불용관 관리 시스템
+                        <i class="fa-solid fa-link-slash" style="color:#EF4444;"></i> 5. 관망관리 · 불용관 관리
                     </h2>
                     <span class="dash-sub-desc">미사용·폐쇄 관로 현황 추적, 퇴수/오염 위험 차단 및 폐선 철거·매몰 정비 대장 관리</span>
                 </div>
@@ -2394,7 +2434,7 @@
             <div class="dashboard-header-bar">
                 <div class="dash-title-group">
                     <h2 class="dash-main-title">
-                        <i class="fa-solid fa-clock-rotate-left" style="color:#F59E0B;"></i> 5. 김해시 노후관 선별 및 개체 평가
+                        <i class="fa-solid fa-clock-rotate-left" style="color:#F59E0B;"></i> 5. 관망관리 · 노후관 선별 및 개체 평가
                     </h2>
                     <span class="dash-sub-desc">매설연수(내구연한), 누수 빈발 이력, 관종/관경을 종합한 개체 우선순위 평가 및 사업 계획</span>
                 </div>
@@ -2709,7 +2749,7 @@
             <div class="dashboard-header-bar">
                 <div class="dash-title-group">
                     <h2 class="dash-main-title">
-                        <i class="fa-solid fa-user-shield" style="color:#10B981;"></i> 8. 김해시 관망관리 통합 관리자 모드
+                        <i class="fa-solid fa-user-shield" style="color:#10B981;"></i> 김해시 관망관리 통합 관리자 모드
                     </h2>
                     <span class="dash-sub-desc">시스템 권한, 기초 데이터 동기화, 백업 및 관망 진단 파라미터 환경 설정</span>
                 </div>
@@ -2864,7 +2904,7 @@
                     <div class="nhb-left">
                         <div class="nhb-title">
                             <i class="fa-solid fa-book-bookmark" style="color:#2563EB;"></i>
-                            <h2>9. 기준 및 근거 AI 어시스턴트</h2>
+                            <h2>8. 기준 및 근거 AI 어시스턴트</h2>
                             <span class="nhb-pill"><i class="fa-solid fa-bolt"></i> 노트북LM 방식</span>
                         </div>
                         <span class="nhb-sub">등록된 관망 기준 문서에 명시된 원문 구절만을 근거로 신뢰도 100% 답변을 제공합니다.</span>
@@ -3345,7 +3385,7 @@
 <script src="js/layerEdit.js?v=20261201E"></script>
 <script src="js/blockInfo.js?v=20261201D"></script>
 <script src="js/surveyTargets.js?v=20261201D"></script>
-<script src="js/app.js?v=20261201E"></script>
+<script src="js/app.js?v=20261201F"></script>
 
 <script>
     // 카카오톡 인앱 브라우저 감지 시 안내 및 크롬 전환
