@@ -749,6 +749,23 @@ class GisSpatialGrid {
         }
     }
 
+    /**
+     * 색인에서 항목 빼기 (레이어 수정: 이동 전 위치·삭제). 넣을 때 기록한 범위(_minLat…)의 칸만 찾음
+     */
+    remove(item) {
+        if (!item || item._minLat === undefined) return;
+        const x1 = Math.floor(item._minLng / this.cellSize), x2 = Math.floor(item._maxLng / this.cellSize);
+        const y1 = Math.floor(item._minLat / this.cellSize), y2 = Math.floor(item._maxLat / this.cellSize);
+        for (let x = x1; x <= x2; x++) {
+            for (let y = y1; y <= y2; y++) {
+                const b = this.cells.get(x * 100000 + y);
+                if (!b) continue;
+                const i = b.indexOf(item);
+                if (i >= 0) b.splice(i, 1);
+            }
+        }
+    }
+
     insertPoint(item, lat, lng) {
         item._minLat = lat; item._maxLat = lat;
         item._minLng = lng; item._maxLng = lng;
@@ -3600,58 +3617,9 @@ class WaterMapManager {
         const allBounds = L.latLngBounds([]);
 
         // 1. 블록경계 (103개 Polygon) - 인접 블록 간 상이한 대비 색상 자동 분할 및 20~30% 연한 투명도 렌더링
-        this.assignBlockColors(gisData.blocks);
-
-        const blockWeight = (this.symbolSizes && this.symbolSizes.facilities && this.symbolSizes.facilities.blocks) || 2.2;
-        const blockOpacity = (this.symbolSizes && this.symbolSizes.facilities && this.symbolSizes.facilities.blockOpacity) || 0.24;
-
-        if (gisData.blocks && gisData.blocks.length > 0) {
-            gisData.blocks.forEach(b => {
-                if (b.coordinates && b.coordinates.length > 2) {
-                    const colorStyle = b.colorStyle || { fill: '#8B5CF6', border: '#7C3AED' };
-                    const poly = L.polygon(b.coordinates, {
-                        renderer: renderer,
-                        smoothFactor: 1.5,
-                        color: colorStyle.border,
-                        weight: blockWeight,
-                        opacity: 0.90,
-                        fillColor: colorStyle.fill,
-                        fillOpacity: blockOpacity,
-                        dashArray: '5, 4',
-                        originalColorStyle: colorStyle,
-                        blockName: b.name // 블록 선택·강조 시 이 이름으로 찾음
-                    });
-                    // 블록명은 블록 중앙 라벨로 표시하므로, 마우스 커서를 따라다니는 툴팁은 쓰지 않음
-                    poly.on('mouseover', (e) => {
-                        if (this.activeBlock !== b.name) {
-                            e.target.setStyle({
-                                weight: blockWeight + 1.2,
-                                fillOpacity: Math.min(0.42, blockOpacity + 0.12)
-                            });
-                        }
-                    });
-                    poly.on('mouseout', (e) => {
-                        if (this.activeBlock !== b.name) {
-                            e.target.setStyle({
-                                weight: blockWeight,
-                                fillOpacity: blockOpacity
-                            });
-                        }
-                    });
-                    poly.on('click', (e) => {
-                        if (window.__gisToolBusy && window.__gisToolBusy()) return; // 현장 추가 그리는 중에는 선택 안 함
-                        // 확대(16 이상)해서 시설물을 누른 경우에는 블록을 선택·이동하지 않고 시설물 선택(지도 클릭)에 맡김
-                        if (e && e.latlng && this._hasFacilityAt(e.latlng)) return;
-                        this.highlightBlock(b.name);
-                    });
-                    this.layers.blocks.addLayer(poly);
-                    allBounds.extend(poly.getBounds());
-                }
-            });
-
-            // 블록명 라벨 렌더링 (표출 여부는 축척 연동 updateLabelsOnZoom()에서 제어)
-            this.renderBlockLabels();
-        }
+        // 레이어 수정(js/layerEdit.js)에서 저장한 블록 경계 변경·추가·삭제를 먼저 반영
+        if (window.LayerEdit && window.LayerEdit.applyBlockEdits) window.LayerEdit.applyBlockEdits(gisData);
+        this.renderBlockPolygons(allBounds);
 
         // 2. 정수장 / 배수지 (44개 Point)
         const resSize = (this.symbolSizes && this.symbolSizes.facilities && this.symbolSizes.facilities.reservoirs) || 24;
@@ -5546,6 +5514,90 @@ class WaterMapManager {
         }
     }
 
+    /**
+     * 블록경계 폴리곤 그리기 (처음 불러올 때 + 레이어 수정으로 경계가 바뀔 때, js/layerEdit.js)
+     */
+    renderBlockPolygons(allBounds) {
+        const gisData = this.gisData;
+        const renderer = this._ensureCanvasRenderer();
+        if (this.layers.blocks) this.layers.blocks.clearLayers();
+        this.assignBlockColors(gisData.blocks);
+
+        const blockWeight = (this.symbolSizes && this.symbolSizes.facilities && this.symbolSizes.facilities.blocks) || 2.2;
+        const blockOpacity = (this.symbolSizes && this.symbolSizes.facilities && this.symbolSizes.facilities.blockOpacity) || 0.24;
+
+        if (gisData.blocks && gisData.blocks.length > 0) {
+            gisData.blocks.forEach(b => {
+                if (b.coordinates && b.coordinates.length > 2) {
+                    const colorStyle = b.colorStyle || { fill: '#8B5CF6', border: '#7C3AED' };
+                    const poly = L.polygon(b.coordinates, {
+                        renderer: renderer,
+                        smoothFactor: 1.5,
+                        color: colorStyle.border,
+                        weight: blockWeight,
+                        opacity: 0.90,
+                        fillColor: colorStyle.fill,
+                        fillOpacity: blockOpacity,
+                        dashArray: '5, 4',
+                        originalColorStyle: colorStyle,
+                        blockName: b.name, // 블록 선택·강조 시 이 이름으로 찾음
+                        blockId: b.id
+                    });
+                    // 블록명은 블록 중앙 라벨로 표시하므로, 마우스 커서를 따라다니는 툴팁은 쓰지 않음
+                    poly.on('mouseover', (e) => {
+                        if (this.activeBlock !== b.name) {
+                            e.target.setStyle({
+                                weight: blockWeight + 1.2,
+                                fillOpacity: Math.min(0.42, blockOpacity + 0.12)
+                            });
+                        }
+                    });
+                    poly.on('mouseout', (e) => {
+                        if (this.activeBlock !== b.name) {
+                            e.target.setStyle({
+                                weight: blockWeight,
+                                fillOpacity: blockOpacity
+                            });
+                        }
+                    });
+                    poly.on('click', (e) => {
+                        if (window.__gisToolBusy && window.__gisToolBusy()) return; // 현장 추가 그리는 중에는 선택 안 함
+                        // 확대(16 이상)해서 시설물을 누른 경우에는 블록을 선택·이동하지 않고 시설물 선택(지도 클릭)에 맡김
+                        if (e && e.latlng && this._hasFacilityAt(e.latlng)) return;
+                        this.highlightBlock(b.name);
+                    });
+                    this.layers.blocks.addLayer(poly);
+                    if (allBounds) allBounds.extend(poly.getBounds());
+                }
+            });
+
+            // 블록명 라벨 렌더링 (표출 여부는 축척 연동 updateLabelsOnZoom()에서 제어)
+            this.renderBlockLabels();
+        }
+    }
+
+    /**
+     * 블록 경계가 바뀐 뒤(레이어 수정) 폴리곤·라벨·포함 판별 캐시를 다시 만듦
+     */
+    refreshBlocks() {
+        if (!this.gisData || !this.gisData.blocks) return;
+        this.gisData.blocks.forEach(b => { delete b._bbox; delete b._area; delete b.centroid; delete b._poleLL; });
+        this.renderBlockPolygons(null);
+        if (this.layerVisibility && this.layerVisibility.blocks === false && this.layers.blocks && this.map.hasLayer(this.layers.blocks)) {
+            this.map.removeLayer(this.layers.blocks);
+        }
+        if (typeof this.updateLabelsOnZoom === 'function') this.updateLabelsOnZoom();
+        if (typeof this.updateBlockLabelPositions === 'function') this.updateBlockLabelPositions();
+        const cnt = document.getElementById('cntLayer_blocks');
+        if (cnt) cnt.textContent = this.gisData.blocks.length.toLocaleString();
+        if (this.activeBlock) {
+            const nm = this.activeBlock;
+            this.layers.blocks.eachLayer(l => {
+                if (l.options.blockName === nm) l.setStyle({ weight: 4, opacity: 1, dashArray: null });
+            });
+        }
+    }
+
     highlightBlock(blockName) {
         if (!blockName) return;
         const blockSelect = document.getElementById('blockSelect');
@@ -5566,7 +5618,8 @@ class WaterMapManager {
             const blockOpacity = (this.symbolSizes && this.symbolSizes.facilities && this.symbolSizes.facilities.blockOpacity) || 0.24;
             this.layers.blocks.eachLayer(l => {
                 const tooltipContent = String((l.options && l.options.blockName) || (l.getTooltip && l.getTooltip() && l.getTooltip().getContent()) || '');
-                const isMatch = tooltipContent.includes(blockName);
+                // 블록명이 있으면 정확히 같은 이름만 (구산1 을 고르면 구산10 까지 고르지 않게)
+                const isMatch = l.options && l.options.blockName ? l.options.blockName === blockName : tooltipContent.includes(blockName);
                 if (isMatch) {
                     l.setStyle({
                         weight: blockWeight + 1.8,
@@ -5579,7 +5632,7 @@ class WaterMapManager {
                         this.map.fitBounds(l.getBounds().pad(0.12), { animate: true });
                     }
                     if (typeof this.onFacilitySelect === 'function') {
-                        this.onFacilitySelect({ id: blockName, name: blockName, facilityType: 'BLOCK', category: '블록경계' });
+                        this.onFacilitySelect({ id: blockName, name: blockName, blockId: l.options.blockId, facilityType: 'BLOCK', category: '블록경계' });
                     }
                 } else {
                     const originalColor = l.options.originalColorStyle;

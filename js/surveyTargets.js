@@ -493,8 +493,11 @@
     };
     // 가장 가까운 블록 경계선까지 거리(m). 경계밸브 고르기용, 시설마다 한 번만 계산해 둠
     let blockSegs = null;
+    let blockSegsVer = 0;
+    // 레이어 수정으로 블록 경계가 바뀌면 거리 캐시를 버림
+    document.addEventListener('gis-blocks-changed', () => { blockSegs = null; blockSegsVer++; });
     function blockEdgeDist(it) {
-        if (it._bdist !== undefined) return it._bdist;
+        if (it._bdist !== undefined && it._bdistV === blockSegsVer) return it._bdist;
         const g = (mm() && mm().gisData) || {};
         if (!blockSegs) {
             blockSegs = [];
@@ -531,6 +534,7 @@
             }
         }
         it._bdist = best === Infinity ? 9999 : Math.round(best * 10) / 10;
+        it._bdistV = blockSegsVer;
         return it._bdist;
     }
 
@@ -950,7 +954,7 @@
     else init();
 
     // 지도 도구 사용 중(현장 추가 그리기·조사항목 선택)에는 시설·블록 클릭 선택을 막음
-    window.__gisToolBusy = () => selecting || !!(window.FieldAdd && window.FieldAdd.isDrawing());
+    window.__gisToolBusy = () => selecting || !!(window.FieldAdd && window.FieldAdd.isDrawing()) || !!(window.LayerEdit && window.LayerEdit.isBusy());
 
     // 지도에서 조사항목 원을 눌렀을 때 (레이어를 꺼 두어도 원은 보이므로 따로 찾음)
     function hitTest(ll) {

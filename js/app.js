@@ -4750,6 +4750,11 @@ async function onFacilitySelected(facility) {
     }
     if (window.FacilityEditor) window.FacilityEditor.restoreBottomLabels();
 
+    // 블록경계: 블록명·수용가·대수용가·사용량·공급량·유수율·표고 (js/blockInfo.js)
+    if (facility.facilityType === 'BLOCK' && window.BlockInfo) {
+        if (await window.BlockInfo.show(facility)) return;
+    }
+
     // 정수장·배수지: H.W.L·L.W.L·시설용량 등 제원만 표시 (구경·관종 같은 관로 항목은 의미 없음)
     if (facility.facilityType === 'RESERVOIR' || /^RES-/.test(String(facility.id || ''))) {
         if (surveySection) surveySection.style.display = 'none';

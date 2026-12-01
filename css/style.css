@@ -12655,3 +12655,94 @@ body.theme-navy .sv-task-name { color: #F8FAFC; }
 .gis-fac-sym svg { display: block; }
 .glc-sub-symbol .glc-sym-svg { display: block; }
 .glc-indicator.glc-indicator-svg { background: transparent !important; display: inline-flex; align-items: center; justify-content: center; }
+
+/* ───────── 레이어 수정 (js/layerEdit.js) · 블록 상세 (js/blockInfo.js) 2026-12-01 ───────── */
+.field-add-menu .fam-sec {
+    font-size: 11px;
+    font-weight: 700;
+    color: #94A3B8;
+    padding: 6px 8px 2px;
+    border-top: 1px solid #F1F5F9;
+    margin-top: 4px;
+}
+.field-add-menu .fam-title + .fam-sec { border-top: none; margin-top: 0; }
+.layer-edit-bar .fab-msg b { color: #C4B5FD; }
+.layer-edit-bar .fa-tool.danger { background: rgba(220, 38, 38, 0.85); border-color: #FCA5A5; color: #FFFFFF; }
+.layer-edit-bar .fab-msg span.le-flash { color: #FDE68A; font-weight: 700; }
+.fa-vertex.le-sel { background: #EC4899; border-color: #FFFFFF; transform: scale(1.25); }
+.le-point-handle {
+    display: block;
+    width: 26px;
+    height: 26px;
+    margin: 4px;
+    border-radius: 50%;
+    border: 3px solid #EC4899;
+    background: rgba(236, 72, 153, 0.25);
+    box-shadow: 0 0 0 2px #FFFFFF, 0 2px 6px rgba(0, 0, 0, 0.45);
+    box-sizing: border-box;
+    cursor: grab;
+}
+.le-move-handle {
+    display: flex;
+    width: 30px;
+    height: 30px;
+    margin: 2px;
+    border-radius: 50%;
+    background: #EC4899;
+    border: 2px solid #FFFFFF;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+    box-sizing: border-box;
+    cursor: move;
+    position: relative;
+}
+.le-move-handle::before {
+    content: '\2725';
+    color: #FFFFFF;
+    font-size: 18px;
+    line-height: 26px;
+    width: 100%;
+    text-align: center;
+}
+.le-mid-handle {
+    display: block;
+    width: 12px;
+    height: 12px;
+    margin: 3px;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.85);
+    border: 2px solid #EC4899;
+    box-sizing: border-box;
+    opacity: 0.85;
+    cursor: copy;
+}
+.le-mid-handle::after { content: '+'; display: block; font-size: 10px; line-height: 7px; text-align: center; color: #EC4899; font-weight: 800; }
+.leaflet-container.layer-editing { cursor: pointer; }
+.leaflet-container.layer-editing.field-add-drawing { cursor: crosshair; }
+
+.blk-tag-new { font-size: 11px; font-weight: 700; color: #BE185D; background: #FCE7F3; border-radius: 6px; padding: 1px 6px; }
+.blk-yield { color: #0369A1; }
+.blk-goto { border: none; background: transparent; color: #EC4899; cursor: pointer; padding: 0 2px; font-size: 13px; }
+.blk-large { margin: 10px 0 4px; border: 1px solid #E2E8F0; border-radius: 8px; padding: 6px 10px; background: #F8FAFC; }
+.blk-large summary { cursor: pointer; font-size: 13px; font-weight: 700; color: #334155; }
+.blk-large ul { list-style: none; margin: 6px 0 0; padding: 0; max-height: 240px; overflow-y: auto; }
+.blk-large li { display: flex; flex-direction: column; padding: 5px 4px; border-top: 1px solid #EEF2F7; cursor: pointer; font-size: 12px; }
+.blk-large li:hover { background: #EFF6FF; }
+.blk-large li span { color: #64748B; font-size: 11px; }
+.blk-actions { display: flex; gap: 6px; margin-top: 12px; flex-wrap: wrap; }
+.blk-actions .fe-btn-wide {
+    flex: 1 1 30%;
+    min-width: 90px;
+    border: 1px solid #CBD5E1;
+    background: #FFFFFF;
+    color: #1E293B;
+    border-radius: 8px;
+    padding: 9px 6px;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+}
+.blk-actions .fe-btn-wide:hover { background: #F1F5F9; }
+.blk-actions .fe-btn-wide.danger { color: #B91C1C; border-color: #FCA5A5; }
+body.dark-mode .blk-large { background: #1E293B; border-color: #334155; }
+body.dark-mode .blk-large summary { color: #E2E8F0; }
+body.dark-mode .blk-actions .fe-btn-wide { background: #1E293B; color: #E2E8F0; border-color: #475569; }

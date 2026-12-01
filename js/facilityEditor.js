@@ -1011,6 +1011,13 @@
         // 현장 추가
         addedFeatures: () => addedActive,
         getAdded: (id) => addedObjs.get(id) || null,
+        // 레이어 수정(js/layerEdit.js): 위치 이동·삭제를 저장한 뒤 기기 쪽 목록에 바로 반영
+        patchAddedLocal: (id, patch) => {
+            if (!addedRaw[id]) return;
+            Object.assign(addedRaw[id], JSON.parse(JSON.stringify(patch)));
+            saveLocalAdded();
+            rebuildAdded();
+        },
         layerOf,
         pipeInfo,
         loadAttrsReady: () => !!attrs,

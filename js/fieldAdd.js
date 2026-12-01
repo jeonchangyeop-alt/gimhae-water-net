@@ -63,7 +63,7 @@
         const seen = new Set();
         for (let i = 0; i < cands.length; i++) {
             const p = cands[i];
-            if (seen.has(p)) continue;
+            if (seen.has(p) || (opts && opts.exclude === p)) continue; // 레이어 수정: 고치는 관로 자신에는 붙지 않음
             seen.add(p);
             const cs = p.coordinates || p.c;
             if (!cs || cs.length < 2) continue;
@@ -333,6 +333,7 @@
         const mp = map();
         if (!mp || !TYPES[t]) return;
         if (st) stop();
+        if (window.LayerEdit && window.LayerEdit.isBusy()) window.LayerEdit.stop();
         if (window.SurveyTargets && window.SurveyTargets.isSelecting()) window.SurveyTargets.stopSelect();
         // 이미 열린 신규 등록 입력창이 있으면 정리
         if (window.FacilityEditor && window.FacilityEditor.cancelDraft) window.FacilityEditor.cancelDraft();
@@ -594,6 +595,13 @@
         fab.addEventListener('click', (e) => {
             e.stopPropagation();
             if (fabJustDragged) return;
+            // 레이어 수정(선택 편집·블록 그리기) 중이면 + 버튼은 끝내기
+            if (window.LayerEdit && window.LayerEdit.isBusy()) {
+                const les = window.LayerEdit._state().ed;
+                if (les && (les.dirty || (les.mode === 'draw' && les.geom && les.geom.length)) && !confirm('수정 중인 내용을 버리고 끝낼까요?')) return;
+                window.LayerEdit.stop();
+                return;
+            }
             if (st && st.phase === 'draw') {
                 if (st.pts.length && !confirm('그리던 내용을 취소할까요?')) return;
                 stop();

@@ -23,7 +23,7 @@
     <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0"></script>
     <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.0.1"></script>
     <!-- 커스텀 스타일 -->
-    <link rel="stylesheet" href="css/style.css?v=20261201A">
+    <link rel="stylesheet" href="css/style.css?v=20261201D">
 </head>
 <body>
 
@@ -1135,16 +1135,34 @@
 
 
             <!-- 현장 추가: 관로·밸브·누수지점·수용가를 지도에 새로 그려 넣기 (js/fieldAdd.js) -->
-            <button type="button" id="btnFieldAdd" class="btn-field-add-fab" title="현장에서 시설물 추가 (관로·밸브·누수지점·수용가)">
+            <button type="button" id="btnFieldAdd" class="btn-field-add-fab" title="레이어 수정: 시설물·블록경계 추가, 선택해서 이동·삭제">
                 <i class="fa-solid fa-plus"></i>
             </button>
             <div id="fieldAddMenu" class="field-add-menu" style="display:none;">
-                <div class="fam-title">현장 추가 <small>추가할 항목을 고르세요</small></div>
+                <div class="fam-title">레이어 수정</div>
+                <div class="fam-sec">추가</div>
                 <button type="button" class="fam-item" data-t="lm"><span class="fam-ic" style="background:#0040FF;"><i class="fa-solid fa-grip-lines"></i></span>상수관로</button>
                 <button type="button" class="fam-item" data-t="sp"><span class="fam-ic" style="background:#06B6D4;"><i class="fa-solid fa-minus"></i></span>급수관로</button>
                 <button type="button" class="fam-item" data-t="valve"><span class="fam-ic" style="background:#F59E0B;"><i class="fa-solid fa-arrows-split-up-and-left"></i></span>밸브</button>
                 <button type="button" class="fam-item" data-t="leak"><span class="fam-ic" style="background:#DC2626;"><i class="fa-solid fa-droplet"></i></span>누수지점</button>
                 <button type="button" class="fam-item" data-t="consumer"><span class="fam-ic" style="background:#10B981;"><i class="fa-solid fa-house-user"></i></span>수용가</button>
+                <button type="button" class="fam-item fam-le" data-le="block"><span class="fam-ic" style="background:#7C3AED;"><i class="fa-solid fa-draw-polygon"></i></span>블록경계</button>
+                <div class="fam-sec">수정</div>
+                <button type="button" class="fam-item fam-le" data-le="pick"><span class="fam-ic" style="background:#334155;"><i class="fa-solid fa-arrow-pointer"></i></span>선택해서 이동·삭제</button>
+            </div>
+            <!-- 레이어 수정 도구 막대 (js/layerEdit.js) -->
+            <div id="layerEditBar" class="field-add-bar layer-edit-bar" style="display:none;">
+                <div class="fab-msg"><b id="leTitle">레이어 수정</b><span id="leHint">수정할 시설물이나 블록을 누르세요</span></div>
+                <div class="fab-tools">
+                    <button type="button" id="leSnap" class="fa-tool active" title="꼭지점·선에 자동으로 붙이기"><i class="fa-solid fa-magnet"></i><span>스냅</span></button>
+                    <button type="button" id="leOverlap" class="fa-tool" title="블록끼리 겹침 허용/금지"><i class="fa-solid fa-layer-group"></i><span>중첩 금지</span></button>
+                    <button type="button" id="leVertex" class="fa-tool" title="꼭지점 편집 켜기/끄기"><i class="fa-solid fa-bezier-curve"></i><span>꼭지점</span></button>
+                    <button type="button" id="leDelVertex" class="fa-tool" title="선택한 꼭지점 지우기"><i class="fa-solid fa-circle-minus"></i><span>점 삭제</span></button>
+                    <button type="button" id="leUndo" class="fa-tool" title="마지막 점 지우기"><i class="fa-solid fa-rotate-left"></i><span>되돌리기</span></button>
+                    <button type="button" id="leDelete" class="fa-tool danger" title="선택한 것을 지도에서 삭제"><i class="fa-solid fa-trash"></i><span>삭제</span></button>
+                    <button type="button" id="leCancel" class="fa-tool" title="취소"><i class="fa-solid fa-xmark"></i><span>닫기</span></button>
+                    <button type="button" id="leSave" class="fa-tool primary" title="저장"><i class="fa-solid fa-check"></i><span>저장</span></button>
+                </div>
             </div>
             <div id="fieldAddBar" class="field-add-bar" style="display:none;">
                 <div class="fab-msg"><b id="fieldAddTitle">밸브 추가</b><span id="fieldAddHint">지도에서 위치를 누르세요</span></div>
@@ -3311,7 +3329,7 @@
 <script src="js/offlineStore.js?v=20261112f"></script>
 <!-- 김해시 실제 관망 GIS 공간데이터셋 (WGS84 변환) -->
 <script src="data/gimhae_gis_dataset.js?v=20261201C"></script>
-<script src="js/map.js?v=20261201C"></script>
+<script src="js/map.js?v=20261201D"></script>
 <!-- 수용가 부과량 데이터 (file:// 환경 CORS 차단 방지 및 고속 로드) -->
 <script defer src="data/consumer_charge_data.js"></script>
 <!-- 1. 유량 및 유수율 관리(수정작업) 100% 검증 기준 데이터셋 -->
@@ -3321,11 +3339,13 @@
 <script src="js/targetManager.js?v=20261121C"></script>
 <!-- 9. 기준 및 근거 AI 어시스턴트 (노트북LM Grounded Engine) -->
 <script src="js/standardsLm.js?v=20261113Q"></script>
-<script src="js/facilityEditor.js?v=20261201B"></script>
+<script src="js/facilityEditor.js?v=20261201D"></script>
 <script src="js/floatDrag.js?v=20261130B"></script>
-<script src="js/fieldAdd.js?v=20261130A"></script>
-<script src="js/surveyTargets.js?v=20261201A"></script>
-<script src="js/app.js?v=20261201C"></script>
+<script src="js/fieldAdd.js?v=20261201D"></script>
+<script src="js/layerEdit.js?v=20261201D"></script>
+<script src="js/blockInfo.js?v=20261201D"></script>
+<script src="js/surveyTargets.js?v=20261201D"></script>
+<script src="js/app.js?v=20261201D"></script>
 
 <script>
     // 카카오톡 인앱 브라우저 감지 시 안내 및 크롬 전환
