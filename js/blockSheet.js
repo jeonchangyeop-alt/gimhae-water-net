@@ -29,7 +29,7 @@
     const esc = (v) => String(v === undefined || v === null ? '' : v).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
     const num = (v, d) => (v === null || v === undefined || isNaN(v) ? '-' : Number(v).toLocaleString(undefined, { maximumFractionDigits: d === undefined ? 1 : d }));
 
-    let opt = { base: 'base', cand: false, pw: 1, pd: 1, ls: 1 };   // pw 관 두께 배율, pd 관 진하기 배율, ls 라벨 크기 배율
+    let opt = { base: 'base', cand: false, pw: 1, pd: 1, ls: 1, tt: 0.15 };   // pw 관 두께 배율, pd 관 진하기 배율, ls 라벨 크기 배율, tt 배경지도 투명도(0~0.95)
     try { opt = Object.assign(opt, JSON.parse(localStorage.getItem(LS_OPT) || '{}')); } catch (e) {}
     let edits = {};
     try { edits = JSON.parse(localStorage.getItem(LS_EDIT) || '{}') || {}; } catch (e) {}
@@ -193,7 +193,7 @@
         return L.tileLayer(TILES[opt.base] || TILES.base, { maxZoom: 22, maxNativeZoom: 19, crossOrigin: false });
     }
     // 관로 기본 모양 (두께·진하기는 opt.pw·opt.pd 배율)
-    const PIPE_ST = { sp: ['#7DD3FC', 0.8, 0.45], lm: ['#3B5BA9', 1.2, 0.38], big: ['#DB2777', 2.2, 0.6] };
+    const PIPE_ST = { sp: ['#1EA7FF', 0.8, 0.5], lm: ['#0047FF', 1.2, 0.5], big: ['#E0157A', 2.2, 0.7] };
     function pipeStyle(kind, k) {
         const d = PIPE_ST[kind];
         return { color: d[0], weight: d[1] * k * (opt.pw || 1), opacity: Math.min(1, d[2] * (opt.pd || 1)) };
@@ -210,6 +210,10 @@
     }
     function restylePipes() {
         maps.forEach(m => (m._bsPipes || []).forEach(([pl, kind, k]) => pl.setStyle(pipeStyle(kind, k))));
+    }
+    function applyTileOpacity() {
+        const t = Math.max(0, Math.min(0.95, opt.tt === undefined ? 0.15 : +opt.tt));
+        document.documentElement.style.setProperty('--bs-tile-op', (1 - t).toFixed(2));
     }
     function applyLabelScale() {
         document.documentElement.style.setProperty('--bs-lbl', String(opt.ls || 1));
@@ -231,7 +235,7 @@
             const p = map.latLngToContainerPoint(mk.getLatLng());
             const symEl = box.querySelector('.bs-sym');
             const lbl = box.querySelector('.bs-fac-lbl');
-            return { box, lbl, sym: !!symEl, x: p.x, y: p.y, dx: 0, dy: 0, sw: symEl ? symEl.offsetWidth : 0, sh: symEl ? symEl.offsetHeight : 0, pri: mk._bsPri || 5 };
+            return { box, lbl, sym: !!symEl, x: p.x, y: p.y, dx: 0, dy: 0, sw: symEl ? symEl.offsetWidth : 0, sh: symEl ? symEl.offsetHeight : 0, lw: lbl ? lbl.offsetWidth : 0, lh: lbl ? lbl.offsetHeight : 0, pri: mk._bsPri || 5 };  // 크기는 처음에 한꺼번에 읽음(되풀이 레이아웃 계산 방지)
         }).filter(Boolean);
         const syms = items.filter(o => o.sym);
         // 1. 심볼 비키기 (몇 번 되풀이)
@@ -250,10 +254,10 @@
         syms.forEach(o => { o.box.style.transform = `translate(calc(-50% + ${o.dx.toFixed(1)}px), calc(-50% + ${o.dy.toFixed(1)}px))`; });
         // 2. 라벨 자리 고르기: 다른 심볼·이미 놓은 라벨과 겹치지 않는 곳
         const rects = syms.map(o => ({ x: o.x + o.dx - o.sw / 2, y: o.y + o.dy - o.sh / 2, w: o.sw, h: o.sh }));
-        items.filter(o => !o.sym && o.lbl).forEach(o => { rects.push({ x: o.x - o.lbl.offsetWidth / 2, y: o.y - o.lbl.offsetHeight / 2, w: o.lbl.offsetWidth, h: o.lbl.offsetHeight }); });
+        items.filter(o => !o.sym && o.lbl).forEach(o => { rects.push({ x: o.x - o.lw / 2, y: o.y - o.lh / 2, w: o.lw, h: o.lh }); });
         const hit = (r) => { let s = 0; for (const q of rects) { const ox = Math.min(r.x + r.w, q.x + q.w) - Math.max(r.x, q.x), oy = Math.min(r.y + r.h, q.y + q.h) - Math.max(r.y, q.y); if (ox > 0 && oy > 0) s += ox * oy; } return s; };
         syms.filter(o => o.lbl).sort((a, c) => a.pri - c.pri).forEach(o => {
-            const w = o.lbl.offsetWidth, h = o.lbl.offsetHeight, g = 3;
+            const w = o.lw, h = o.lh, g = 3;
             const cx = o.x + o.dx, cy = o.y + o.dy, hw = o.sw / 2, hh = o.sh / 2;
             const cand = o.box.classList.contains('bv')
                 ? [[cx + hw - 2, cy - hh - h + 4], [cx - hw - w + 2, cy - hh - h + 4], [cx + hw - 2, cy + hh - 4], [cx - hw - w + 2, cy + hh - 4], [cx + hw + g, cy - h / 2], [cx - hw - g - w, cy - h / 2]]
@@ -395,9 +399,9 @@
             <div class="bs-legend">
                 <div><i class="bs-sym">${typeof gisFacilitySymbolHtml === 'function' ? gisFacilitySymbolHtml('SA113', 16) : ''}</i>정 수 장</div>
                 <div><i class="bs-sym">${typeof gisFacilitySymbolHtml === 'function' ? gisFacilitySymbolHtml('SA114', 16) : ''}</i>배 수 지</div>
-                <div><i class="bs-line" style="background:#DB2777;height:3px"></i>대구경관로 (500mm 초과)</div>
-                <div><i class="bs-line" style="background:#3B5BA9"></i>배 수 관 로</div>
-                <div><i class="bs-line" style="background:#7DD3FC"></i>급 수 관 로</div>
+                <div><i class="bs-line" style="background:#E0157A;height:3px"></i>대구경관로 (500mm 초과)</div>
+                <div><i class="bs-line" style="background:#0047FF"></i>배 수 관 로</div>
+                <div><i class="bs-line" style="background:#1EA7FF"></i>급 수 관 로</div>
                 <div><i class="bs-sym">${typeof gisFacilitySymbolHtml === 'function' ? gisFacilitySymbolHtml('SA117', 15) : ''}</i>유 량 계</div>
                 <div><i class="bs-sym">${typeof gisFacilitySymbolHtml === 'function' ? gisFacilitySymbolHtml('SA206', 15) : ''}</i>가 압 장</div>
                 <div><i class="bs-sym">${PRV_SVG}</i>감 압 밸 브</div>
@@ -717,17 +721,22 @@
         if (base) { base.value = opt.base; base.onchange = () => { opt.base = base.value; saveOpt(); render(); }; }
         const cand = $('bsCand');
         if (cand) { cand.checked = !!opt.cand; cand.onchange = () => { opt.cand = cand.checked; saveOpt(); render(); }; }
-        const rng = (id, key, after) => {
+        // d: 기본값(두 번 누르면 되돌아감)
+        const rng = (id, key, after, d) => {
             const el = $(id);
             if (!el) return;
-            el.value = opt[key] || 1;
+            const def = d === undefined ? 1 : d;
+            if (opt[key] === undefined || opt[key] === null || isNaN(opt[key])) opt[key] = def;
+            el.value = opt[key];
             const out = $(id + 'V');
-            const show = () => { if (out) out.textContent = `${Math.round((opt[key] || 1) * 100)}%`; };
+            const show = () => { if (out) out.textContent = `${Math.round(opt[key] * 100)}%`; };
             show();
             el.oninput = () => { opt[key] = +el.value; show(); after(); };
             el.onchange = saveOpt;
-            el.ondblclick = () => { el.value = 1; opt[key] = 1; show(); after(); saveOpt(); };
+            el.ondblclick = () => { el.value = def; opt[key] = def; show(); after(); saveOpt(); };
         };
+        rng('bsTt', 'tt', applyTileOpacity, 0.15);
+        applyTileOpacity();
         rng('bsPw', 'pw', restylePipes);
         rng('bsPd', 'pd', restylePipes);
         rng('bsLs', 'ls', applyLabelScale);
