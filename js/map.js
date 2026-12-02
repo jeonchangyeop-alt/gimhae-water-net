@@ -1982,6 +1982,9 @@ function initGisCanvasLayerClass() {
                             spriteRot = Math.round((-bearingRad * 180 / Math.PI) / 5) * 5;
                             spriteRot = ((spriteRot % 360) + 360) % 360;
                         }
+                        // 밸브 라벨 (줌 17 이상): 소화전 표고 → [x, y, 글자, 색, 간격] 5칸씩
+                        const hydElev = (zoom >= 17 && mm.hydrantElevLabel && mm.hydrantElev) ? mm.hydrantElev : null;
+                        const vLabels = hydElev ? [] : null;
                         for (let i = 0; i < len; i++) {
                             const v = vList[i];
                             const cde = v.cde || 'OTHER';
@@ -1992,6 +1995,10 @@ function initGisCanvasLayerClass() {
                             const px = (v._nx !== undefined) ? (v._nx * scale - originX) : (toLocal([v.lat, v.lng]).x);
                             const py = (v._ny !== undefined) ? (v._ny * scale - originY) : (toLocal([v.lat, v.lng]).y);
                             if (px < minPxX || px > maxPxX || py < minPxY || py > maxPxY) continue;
+                            if (vLabels && cde === 'SA119') {
+                                const el = hydElev[v.id];
+                                if (el !== undefined) vLabels.push(px, py, 'EL.' + (Number.isInteger(el) ? el : el.toFixed(1)), '#B91C1C', 1.25);
+                            }
 
                             const baseR = sizes[subKey] !== undefined ? sizes[subKey] : 5.0;
                             const r = baseR * zoomScale;
@@ -2000,6 +2007,35 @@ function initGisCanvasLayerClass() {
                             const sprite = this._getValveSprite((v.cde || 'SA200') + (isCl ? '#CL' : ''), r, dpr, spriteRot);
                             const half = sprite._halfCss;
                             ctx.drawImage(sprite, px - half, py - half, sprite._cssSize, sprite._cssSize);
+                        }
+                        // 밸브 라벨: 심볼 오른쪽 위 (지도 회전 중에도 글자는 똑바로)
+                        if (vLabels && vLabels.length) {
+                            const fs = zoom >= 19 ? 12 : 11;
+                            const unit = 5.0 * zoomScale;
+                            ctx.save();
+                            ctx.font = `700 ${fs}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
+                            ctx.textAlign = 'left';
+                            ctx.textBaseline = 'middle';
+                            ctx.lineJoin = 'round';
+                            ctx.lineWidth = 3;
+                            ctx.strokeStyle = 'rgba(255, 255, 255, 0.95)';
+                            for (let k = 0; k < vLabels.length; k += 5) {
+                                const t = vLabels[k + 2];
+                                const off = unit * vLabels[k + 4] + 3;
+                                ctx.fillStyle = vLabels[k + 3];
+                                if (bearingRad) {
+                                    ctx.save();
+                                    ctx.translate(vLabels[k], vLabels[k + 1]);
+                                    ctx.rotate(-bearingRad);
+                                    ctx.strokeText(t, off, -unit * 0.75);
+                                    ctx.fillText(t, off, -unit * 0.75);
+                                    ctx.restore();
+                                } else {
+                                    ctx.strokeText(t, vLabels[k] + off, vLabels[k + 1] - unit * 0.75);
+                                    ctx.fillText(t, vLabels[k] + off, vLabels[k + 1] - unit * 0.75);
+                                }
+                            }
+                            ctx.restore();
                         }
                     }
                 }
@@ -2824,6 +2860,10 @@ class WaterMapManager {
 
         this.initGisLayerControl();
         this.initDraggableControls();
+        // 소화전 표고 라벨 (레이어 창 SA119 아래 체크)
+        const chkHyd = document.getElementById('chkHydrantElev');
+        if (chkHyd) chkHyd.addEventListener('change', () => this.setHydrantElevLabel(chkHyd.checked));
+        try { if (localStorage.getItem('hydrant_elev_label_v1') === 'true') this.setHydrantElevLabel(true); } catch (e) {}
 
         // 1. 지도 좌클릭: 컨텍스트 메뉴 닫기 및 시설물 원클릭 선택 / 로드뷰 모드 연동
         this.map.on('click', (e) => {
@@ -3248,6 +3288,46 @@ class WaterMapManager {
     /**
      * 지도 클릭 위치에 선택할 시설물이 있는지 (줌 16 이상에서만 블록보다 시설물 우선)
      */
+    /**
+     * 소화전 표고 라벨 켜기/끄기 (자료: data/hydrant_elev.json, build_hydrant_elev.py 로 만듦)
+     */
+    async ensureHydrantElev() {
+        if (this.hydrantElev) return this.hydrantElev;
+        if (!this._hydElevPromise) {
+            this._hydElevPromise = fetch('data/hydrant_elev.json?v=20261202H').then(r => r.json()).then(j => {
+                this.hydrantElev = j.e || {};
+                this.hydrantElevInfo = { src: j.src, at: j.at, n: j.n };
+                return this.hydrantElev;
+            }).catch(e => {
+                console.warn('[소화전 표고] 자료를 불러오지 못했습니다', e);
+                this._hydElevPromise = null;
+                return {};
+            });
+        }
+        return this._hydElevPromise;
+    }
+
+    /**
+     * 감압밸브 전단·후단 수압 (상세창용, 자료: data/prv_press.json = 밸브류.dbf INP_SAF·OUP_SAF·VAL_SAF, build_prv_press.py)
+     */
+    async ensurePrvPress() {
+        if (this.prvPress) return this.prvPress;
+        if (!this._prvPromise) {
+            this._prvPromise = fetch('data/prv_press.json?v=20261202I').then(r => r.json()).then(j => { this.prvPress = j.e || {}; return this.prvPress; })
+                .catch(e => { console.warn('[감압밸브 수압] 자료를 불러오지 못했습니다', e); this._prvPromise = null; return {}; });
+        }
+        return this._prvPromise;
+    }
+    async setHydrantElevLabel(on) {
+        this.hydrantElevLabel = !!on;
+        try { localStorage.setItem('hydrant_elev_label_v1', String(this.hydrantElevLabel)); } catch (e) {}
+        const chk = document.getElementById('chkHydrantElev');
+        if (chk) chk.checked = this.hydrantElevLabel;
+        if (this.hydrantElevLabel) await this.ensureHydrantElev();
+        if (this.hydrantElevLabel && this.layerVisibility && !this.layerVisibility.valves) this.toggleGisLayer('valves', true);
+        if (this.gisCanvasLayer) this.gisCanvasLayer.redraw();
+    }
+
     _hasFacilityAt(ll) {
         return !!this.pickFacilityAt(ll);
     }
@@ -6211,6 +6291,8 @@ class WaterMapManager {
         if (cleanQ.length >= 2) {
             try {
                 const nationwidePromise = Promise.allSettled([
+                    this.queryKakaoAddressSearch(q),
+                    this.queryKakaoPlaceSearch(q),
                     this.queryNationwideAddressApi(q),
                     this.queryVWorldSearchApi(q)
                 ]);
@@ -6224,7 +6306,10 @@ class WaterMapManager {
                                 const isGimhae = (item.lat >= 35.1 && item.lat <= 35.45 && item.lng >= 128.65 && item.lng <= 129.1);
                                 const isSpecificAddress = (item.category === '도로명주소' || item.category === '지번주소' || item.hasSpecificAddr);
                                 let poiPri = isGimhae ? 1100 : 800;
-                                if (isSpecificAddress) {
+                                if (item.kakaoExact) {
+                                    // 카카오 주소 검색: 건물번호까지 맞는 도로명·지번 주소 → 가장 위
+                                    poiPri = isGimhae ? 2800 : 1950; // 김해 밖 같은 이름 도로는 아래로
+                                } else if (isSpecificAddress) {
                                     poiPri = isGimhae ? (isAddressQuery ? 2550 : 1800) : (isAddressQuery ? 1900 : 1200);
                                 } else if (item.category === '장소/건물') {
                                     poiPri = isGimhae ? (isAddressQuery ? 1700 : 1500) : 1050;
@@ -6252,6 +6337,83 @@ class WaterMapManager {
         // 최종 정렬: 점수 내림차순 정렬 후 최상위 20개 반환
         candidates.sort((a, b) => (b._score || 0) - (a._score || 0));
         return candidates.slice(0, 20);
+    }
+
+    /**
+     * 카카오 주소 검색 (도로명 + 건물번호 / 지번까지 정확, SDK services.Geocoder)
+     * - '호계로314' 처럼 붙여 써도 '호계로 314' 로 띄워 찾고, 김해시 주소를 먼저 찾음
+     */
+    _kakaoReady() {
+        return !!(window.kakao && kakao.maps && kakao.maps.services && this.kakaoGeocoder);
+    }
+    _normAddrQuery(q) {
+        return String(q || '').trim()
+            .replace(/(번길|대로|로|길)\s*(\d)/g, '$1 $2')   // 도로명 뒤 건물번호 띄우기
+            .replace(/(동|리|가)\s*(\d)/g, '$1 $2')          // 지번 주소 (부원동111-11)
+            .replace(/\s+/g, ' ');
+    }
+    queryKakaoAddressSearch(query) {
+        if (!this._kakaoReady()) return Promise.resolve([]);
+        const q = this._normAddrQuery(query);
+        if (!/\d/.test(q)) return Promise.resolve([]); // 번호가 없으면 도로 이름만이라 장소 검색에 맡김
+        const tries = /김해/.test(q) ? [q] : ['김해시 ' + q, q];
+        const run = (text) => new Promise(resolve => {
+            try {
+                this.kakaoGeocoder.addressSearch(text, (result, status) => {
+                    if (status !== kakao.maps.services.Status.OK || !Array.isArray(result)) { resolve([]); return; }
+                    resolve(result.map(r => {
+                        const road = r.road_address ? r.road_address.address_name : '';
+                        const parcel = r.address ? r.address.address_name : '';
+                        const bld = r.road_address && r.road_address.building_name ? r.road_address.building_name : '';
+                        return {
+                            title: (road || parcel) + (bld ? ` (${bld})` : ''),
+                            name: road || parcel,
+                            category: road ? '도로명주소' : '지번주소',
+                            road: road || parcel,
+                            parcel: parcel || road,
+                            lat: parseFloat(r.y),
+                            lng: parseFloat(r.x),
+                            hasSpecificAddr: true,
+                            kakaoExact: true,
+                            source: '카카오 주소검색'
+                        };
+                    }).filter(it => !isNaN(it.lat) && !isNaN(it.lng)));
+                }, { size: 10 });
+            } catch (e) { resolve([]); }
+        });
+        return (async () => {
+            for (const t of tries) {
+                const r = await run(t);
+                if (r.length) return r;
+            }
+            return [];
+        })();
+    }
+    /**
+     * 카카오 장소(상호·건물) 검색 - 김해시청 중심 30km 안을 먼저 보여 줌
+     */
+    queryKakaoPlaceSearch(query) {
+        if (!this._kakaoReady() || !kakao.maps.services.Places) return Promise.resolve([]);
+        const q = String(query || '').trim();
+        if (q.length < 2) return Promise.resolve([]);
+        if (!this._kakaoPlaces) this._kakaoPlaces = new kakao.maps.services.Places();
+        return new Promise(resolve => {
+            try {
+                this._kakaoPlaces.keywordSearch(q, (data, status) => {
+                    if (status !== kakao.maps.services.Status.OK || !Array.isArray(data)) { resolve([]); return; }
+                    resolve(data.slice(0, 8).map(d => ({
+                        title: d.place_name,
+                        name: d.place_name,
+                        category: '장소/건물',
+                        road: d.road_address_name || d.address_name,
+                        parcel: d.address_name || d.road_address_name,
+                        lat: parseFloat(d.y),
+                        lng: parseFloat(d.x),
+                        source: '카카오 장소검색'
+                    })).filter(it => !isNaN(it.lat) && !isNaN(it.lng)));
+                }, { location: new kakao.maps.LatLng(35.2285, 128.8893), radius: 20000, sort: kakao.maps.services.SortBy.ACCURACY });
+            } catch (e) { resolve([]); }
+        });
     }
 
     /**

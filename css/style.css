@@ -13082,3 +13082,4 @@ body.theme-navy .mm-table td.mm-total-block { background: rgba(37, 99, 235, 0.3)
 .mm-table tr.mm-outside-row td { background: #FFFBF5; }
 .mm-table td.col-block small { font-size: 10.5px; font-weight: 500; color: #64748B; }
 .mm-table td.mm-neg { color: #DC2626 !important; }
+.glc-hyd-label { margin: 2px 0 4px 26px; font-size: 11.5px; }

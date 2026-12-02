@@ -586,6 +586,27 @@
             if (sv) container.insertAdjacentHTML('afterbegin', sv);
             window.SurveyTargets.bindPanel(f);
         }
+        // 소화전(SA119): 지형 표고 (data/hydrant_elev.json, 수치표고모델 90m)
+        if (f.cde === 'SA119' && window.mapManager && window.mapManager.ensureHydrantElev) {
+            window.mapManager.ensureHydrantElev().then(tbl => {
+                const el = tbl && tbl[f.id];
+                const box = document.querySelector('#facilityDetailContent .fe-grid');
+                if (el === undefined || !box || box.querySelector('.fe-hyd-elev') || selected !== f) return;
+                box.insertAdjacentHTML('beforeend', `<div class="fe-item fe-hyd-elev"><span class="fe-label">표고</span><span class="fe-val">EL. ${Number.isInteger(el) ? el : el.toFixed(1)} m <small class="fe-sub">지형 표고 · 수치표고모델 90m</small></span></div>`);
+            });
+        }
+        // 감압밸브(SA204): 원본 전단·후단·설정 수압 (data/prv_press.json)
+        if (f.cde === 'SA204' && window.mapManager && window.mapManager.ensurePrvPress) {
+            window.mapManager.ensurePrvPress().then(tbl => {
+                const pr = tbl && tbl[f.id];
+                const box = document.querySelector('#facilityDetailContent .fe-grid');
+                if (!box || box.querySelector('.fe-prv-press') || selected !== f) return;
+                const v = (x) => (x === null || x === undefined ? '-' : x);
+                box.insertAdjacentHTML('beforeend', pr
+                    ? `<div class="fe-item fe-prv-press"><span class="fe-label">전단 수압</span><span class="fe-val">${v(pr[0])}</span></div><div class="fe-item fe-prv-press"><span class="fe-label">후단 수압</span><span class="fe-val">${v(pr[1])}</span></div>${pr[2] ? `<div class="fe-item fe-prv-press"><span class="fe-label">설정 수압</span><span class="fe-val">${pr[2]}</span></div>` : ''}`
+                    : `<div class="fe-item fe-prv-press fe-span2"><span class="fe-label">전단·후단 수압</span><span class="fe-val fe-sub">원본 자료에 값 없음</span></div>`);
+            });
+        }
         // 관리 등록 (누수·불용관·관망도보완) - js/netManage.js
         if (window.NetManage && !f._draft) {
             const nm = window.NetManage.panelHtml(f);

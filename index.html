@@ -23,7 +23,7 @@
     <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0"></script>
     <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.0.1"></script>
     <!-- 커스텀 스타일 -->
-    <link rel="stylesheet" href="css/style.css?v=20261202E">
+    <link rel="stylesheet" href="css/style.css?v=20261202H">
 </head>
 <body>
 
@@ -1747,7 +1747,11 @@
                                     </label>
                                     <span class="glc-sub-badge">1,706</span>
                                 </div>
-                                
+                                <!-- 소화전 라벨: 표고 (data/hydrant_elev.json, 줌 17 이상) -->
+                                <label class="glc-sub-label glc-hyd-label" title="소화전 옆에 지형 표고(EL.m)를 표시합니다 (줌 17 이상)">
+                                    <input type="checkbox" class="glc-hyd-chk" id="chkHydrantElev">
+                                    <span class="glc-sub-title" style="font-weight:600; color:#475569;">라벨 표시: 표고 (EL.m)</span>
+                                </label>
                             </div>
 
                             <!-- SA203 공기변 -->
@@ -1799,7 +1803,6 @@
                                     </label>
                                     <span class="glc-sub-badge">146</span>
                                 </div>
-                                
                             </div>
 
                             <!-- SA201 역지밸브 -->
@@ -3365,7 +3368,7 @@
 <script src="js/offlineStore.js?v=20261112f"></script>
 <!-- 김해시 실제 관망 GIS 공간데이터셋 (WGS84 변환) -->
 <script src="data/gimhae_gis_dataset.js?v=20261201C"></script>
-<script src="js/map.js?v=20261201G"></script>
+<script src="js/map.js?v=20261202J"></script>
 <!-- 수용가 부과량 데이터 (file:// 환경 CORS 차단 방지 및 고속 로드) -->
 <script defer src="data/consumer_charge_data.js"></script>
 <!-- 1. 유량 및 유수율 관리(수정작업) 100% 검증 기준 데이터셋 -->
@@ -3375,7 +3378,7 @@
 <script src="js/targetManager.js?v=20261121C"></script>
 <!-- 9. 기준 및 근거 AI 어시스턴트 (노트북LM Grounded Engine) -->
 <script src="js/standardsLm.js?v=20261113Q"></script>
-<script src="js/facilityEditor.js?v=20261201H"></script>
+<script src="js/facilityEditor.js?v=20261202I"></script>
 <script src="js/floatDrag.js?v=20261130B"></script>
 <script src="js/fieldAdd.js?v=20261201E"></script>
 <script src="js/layerEdit.js?v=20261201E"></script>
