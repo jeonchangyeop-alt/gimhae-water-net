@@ -13099,3 +13099,28 @@ body.theme-navy .mm-table td.mm-total-block { background: rgba(37, 99, 235, 0.3)
 .blk-notes ul { margin: 6px 0 0; padding-left: 18px; line-height: 1.55; }
 body.theme-navy .blk-sec::after { background: #334155; }
 .blk-badge.warn { background: #FEF3C7; color: #B45309; }
+
+/* 공급량 보정 내역 (js/supplyAudit.js) */
+.yield-matrix-table td.sa-cell { cursor: pointer; position: relative; }
+.yield-matrix-table td.sa-fixed::after, .yield-matrix-table td.sa-verified::after { content: ''; position: absolute; top: 0; right: 0; border-style: solid; border-width: 0 7px 7px 0; border-color: transparent #F59E0B transparent transparent; }
+.yield-matrix-table td.sa-verified::after { border-color: transparent #94A3B8 transparent transparent; }
+.sa-card { width: min(860px, 96vw); max-height: 92vh; }
+.sa-summary { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.sa-summary div { background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 8px; padding: 6px 8px; display: flex; flex-direction: column; gap: 2px; }
+.sa-summary span { font-size: 11px; color: #64748B; font-weight: 700; }
+.sa-summary b { font-size: 14px; color: #0F172A; }
+.sa-src { font-size: 12px; padding: 6px 9px; border-radius: 8px; background: #EFF6FF; color: #1E40AF; }
+.sa-src.verified { background: #F1F5F9; color: #475569; }
+.sa-src.none { background: #FEF2F2; color: #B91C1C; }
+.sa-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.sa-chip { font-size: 11.5px; font-weight: 700; background: #FEF3C7; color: #92400E; border-radius: 999px; padding: 2px 9px; }
+.sa-chip.ok { background: #DCFCE7; color: #166534; }
+.sa-chip.warn { background: #FEE2E2; color: #B91C1C; }
+.sa-table-wrap { max-height: 46vh; overflow: auto; border: 1px solid #E2E8F0; border-radius: 8px; }
+.sa-table { font-size: 12px; }
+.sa-table td { padding: 4px 7px; }
+.sa-table tr.sa-ex td { background: #FFFBEB; color: #92400E; }
+.sa-table .sa-kids { font-size: 11px; color: #64748B; text-align: left; }
+.sa-ok { color: #15803D; font-weight: 700; }
+.sa-no { color: #B91C1C; font-weight: 800; }
+.sa-table small { color: #92400E; }

@@ -3890,6 +3890,9 @@ function renderYieldMatrixTable() {
         });
     });
 
+    // 공급량 보정 표시 (제외한 날이 있는 칸에 주황 삼각형, 누르면 내역) - js/supplyAudit.js
+    if (window.SupplyAudit) setTimeout(() => window.SupplyAudit.decorateMatrix(), 0);
+
     // 요약 뱃지 갱신
     const badge = document.getElementById('yieldTableSummaryBadge');
     if (badge) {

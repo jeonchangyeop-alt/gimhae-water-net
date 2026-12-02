@@ -23,7 +23,7 @@
     <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0"></script>
     <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.0.1"></script>
     <!-- 커스텀 스타일 -->
-    <link rel="stylesheet" href="css/style.css?v=20261202N">
+    <link rel="stylesheet" href="css/style.css?v=20261202O">
 </head>
 <body>
 
@@ -813,6 +813,9 @@
                                         <div class="yhb-btn-group">
                                             <button type="button" id="btnAnalyzeYield" class="btn-yield-action primary">
                                                 <i class="fa-solid fa-magnifying-glass-chart"></i> 분석하기
+                                            </button>
+                                            <button type="button" id="btnSupplyAudit" class="btn-yield-action" onclick="window.SupplyAudit && window.SupplyAudit.openModal()" title="공급량을 어떤 날로 계산했는지(뺀 날·사유) 보기">
+                                                <i class="fa-solid fa-magnifying-glass-chart"></i> 보정 내역
                                             </button>
                                             <button type="button" id="btnExportYieldExcelNew" class="btn-yield-action success">
                                                 <i class="fa-solid fa-file-excel"></i> 엑셀 내보내기
@@ -3387,7 +3390,8 @@
 <script src="js/netManage.js?v=20261202D"></script>
 <script src="js/surveyTargets.js?v=20261202D"></script>
 <script src="js/modernManage.js?v=20261202G"></script>
-<script src="js/app.js?v=20261202D"></script>
+<script src="js/supplyAudit.js?v=20261202O"></script>
+<script src="js/app.js?v=20261202O"></script>
 
 <script>
     // 카카오톡 인앱 브라우저 감지 시 안내 및 크롬 전환
