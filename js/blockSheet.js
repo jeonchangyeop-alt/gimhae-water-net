@@ -1,0 +1,615 @@
+/**
+ * 김해관망관리 - 6. 블록현황도 (js/blockSheet.js)
+ *
+ * 블록 하나를 A3 가로(420×297mm) 현황도로 만들어 화면에 보여 주고 인쇄·PDF 로 냄
+ *  - 지도: 배경지도(흐리게) + 블록 밖 반전 폴리곤(회색) + 블록 경계(검정 점선) + 안쪽 소블록 경계(빨강 점선)
+ *          관로는 연하게(배수관 남색·대구경 분홍·급수관 하늘색), 시설물(정수장·배수지·가압장·유량계·감압밸브) 심볼과 라벨
+ *  - 오른쪽: 제목, KEY-MAP(김해 전체 블록 중 위치), 블록현황 표, 시설 현황, 범례 (표의 값은 눌러서 고칠 수 있고 블록별로 기억)
+ *  - 아래 띠: 경계밸브 격점별 상세도(작은 지도) + 주소 + 관리번호·구경·조사상태
+ *      · 지금은 4.현장조사의 '경계밸브조사'로 지정한 밸브를 씀. 나중에 경계밸브 SHP 를 넣으면 같은 자리에 들어감(setBoundaryValves)
+ *      · [경계밸브 후보] 를 켜면 블록 경계 5m 안의 제수변도 '후보'로 넣음
+ *      · 첫 장에 6곳, 더 있으면 A3 장을 늘려 18곳씩
+ *  - 인쇄: 현황도 장만 A3 가로로 인쇄 (브라우저 인쇄 창에서 PDF 저장 가능)
+ */
+(function () {
+    'use strict';
+
+    const PAGE_W = 1587, PAGE_H = 1123;          // A3 가로 96dpi
+    const SIDE_W = 330;                           // 오른쪽 정보란
+    const STRIP_H = 268;                          // 아래 경계밸브 띠
+    const CARDS_FIRST = 6, CARDS_PER_PAGE = 18;
+    const LS_EDIT = 'bs_edit_v1', LS_OPT = 'bs_opt_v1';
+    const TILES = {
+        base: 'https://xdworld.vworld.kr/2d/Base/service/{z}/{x}/{y}.png',
+        sat: 'https://xdworld.vworld.kr/2d/Satellite/service/{z}/{x}/{y}.jpeg'
+    };
+
+    const $ = (id) => document.getElementById(id);
+    const mm = () => window.mapManager;
+    const esc = (v) => String(v === undefined || v === null ? '' : v).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+    const num = (v, d) => (v === null || v === undefined || isNaN(v) ? '-' : Number(v).toLocaleString(undefined, { maximumFractionDigits: d === undefined ? 1 : d }));
+
+    let opt = { base: 'base', cand: false };
+    try { opt = Object.assign(opt, JSON.parse(localStorage.getItem(LS_OPT) || '{}')); } catch (e) {}
+    let edits = {};
+    try { edits = JSON.parse(localStorage.getItem(LS_EDIT) || '{}') || {}; } catch (e) {}
+    let current = null;       // 지금 블록 객체
+    let maps = [];            // 만든 Leaflet 지도 (다시 그릴 때 정리)
+    let extValves = null;     // 나중에 SHP 로 넣을 경계밸브 [{lat,lng,id,name,dia,note}]
+    const addrCache = new Map();
+    let sink = null;          // 지금 만드는 지도들을 넣을 목록 (미리보기 maps / 인쇄 printMaps)
+    let waits = null;         // 인쇄 전에 기다릴 일 (타일·주소)
+    function track(map, tl) {
+        (sink || maps).push(map);
+        if (waits && tl) waits.push(new Promise(r => { let done = false; const f = () => { if (!done) { done = true; r(); } }; tl.once('load', f); setTimeout(f, 10000); }));
+    }
+
+    // ───────────────────────── 계산 도우미 ─────────────────────────
+    const LE = () => window.LayerEdit;
+    function blocksAll() { return ((mm() && mm().gisData && mm().gisData.blocks) || []).filter(b => b.coordinates && b.coordinates.length >= 3); }
+    function inRing(lat, lng, cs) { return LE().pointInRing(lat, lng, cs); }
+    // 점에서 블록 경계선까지 거리(m)와 경계를 따라간 위치(정렬용)
+    function edgeInfo(lat, lng, cs) {
+        const kx = 111320 * Math.cos(lat * Math.PI / 180), ky = 110574;
+        let best = Infinity, pos = 0, acc = 0;
+        for (let i = 0; i < cs.length; i++) {
+            const a = cs[i], b = cs[(i + 1) % cs.length];
+            const ax = (a[1] - lng) * kx, ay = (a[0] - lat) * ky, bx = (b[1] - lng) * kx, by = (b[0] - lat) * ky;
+            const vx = bx - ax, vy = by - ay, L2 = vx * vx + vy * vy, segL = Math.sqrt(L2);
+            const t = L2 ? Math.max(0, Math.min(1, -(ax * vx + ay * vy) / L2)) : 0;
+            const d = Math.hypot(ax + t * vx, ay + t * vy);
+            if (d < best) { best = d; pos = acc + t * segL; }
+            acc += segL;
+        }
+        return { dist: best, pos };
+    }
+    function lenInside(list, cs) {
+        let s = 0;
+        list.forEach(p => {
+            const pc = p.coordinates || p.c;
+            if (!pc || p._deleted) return;
+            for (let i = 1; i < pc.length; i++) {
+                const a = pc[i - 1], c = pc[i];
+                const mlat = (a[0] + c[0]) / 2, mlng = (a[1] + c[1]) / 2;
+                if (!inRing(mlat, mlng, cs)) continue;
+                s += Math.hypot((c[1] - a[1]) * 111320 * Math.cos(mlat * Math.PI / 180), (c[0] - a[0]) * 110574);
+            }
+        });
+        return s;
+    }
+
+    function gatherStats(b) {
+        const m = mm(), le = LE();
+        const cs = b.coordinates, bb = le.bboxOf(cs);
+        const pad = 0.002;
+        const q = (ix) => (ix ? ix.query(bb[0] - pad, bb[1] + pad, bb[2] - pad, bb[3] + pad, []) : []);
+        const lm = q(m.spatialIndexLm), lm2 = q(m.spatialIndexLm2), sp = q(m.spatialIndexSp);
+        const st = window.BlockInfo ? window.BlockInfo.insideStats(b) : { consumers: [], pipeLen: 0 };
+        const yn = window.BlockInfo ? window.BlockInfo.yieldNameFor(b, st) : null;
+        const y = yn ? window.BlockInfo.yieldInfo(yn.name) : null;
+        const tg = yn && window.BlockInfo.targetInfo ? window.BlockInfo.targetInfo(yn.name) : null;
+        const g = m.gisData;
+        const near = (lat, lng) => inRing(lat, lng, cs) || edgeInfo(lat, lng, cs).dist < 120;
+        const fac = {
+            reservoirs: (g.reservoirs || []).filter(r => r.lat && near(r.lat, r.lng)),
+            boosters: (g.boosters || []).filter(r => r.lat && near(r.lat, r.lng)),
+            meters: (g.flowMeters || []).filter(r => r.lat && near(r.lat, r.lng)),
+            prv: q(m.spatialIndexValves).filter(v => v.cde === 'SA204' && !v._deleted && near(v.lat, v.lng))
+        };
+        const subs = blocksAll().filter(o => o.id !== b.id && o.coordinates.length >= 3 && le.ringAreaM2(o.coordinates) < le.ringAreaM2(cs) * 0.9 && (() => {
+            const c = le.bboxOf(o.coordinates); return inRing((c[0] + c[1]) / 2, (c[2] + c[3]) / 2, cs);
+        })());
+        return {
+            lm, lm2, sp, st, yn, y, tg, fac, subs,
+            lenLm: lenInside(lm, cs) + lenInside(lm2, cs), lenSp: lenInside(sp, cs),
+            area: le.ringAreaM2(cs), region: typeof getBlockRegion === 'function' ? getBlockRegion(yn ? yn.name : b.name) : ''
+        };
+    }
+
+    // 경계밸브: SHP 로 넣은 것 → 현장조사 '경계밸브조사' 지정 → (선택) 경계 5m 안 제수변 후보
+    function boundaryValves(b) {
+        const cs = b.coordinates, out = [], seen = new Set();
+        const add = (v, src) => {
+            const key = v.id || `${v.lat.toFixed(6)},${v.lng.toFixed(6)}`;
+            if (seen.has(key)) return;
+            const e = edgeInfo(v.lat, v.lng, cs);
+            if (e.dist > (src === 'cand' ? 5 : 30)) return;
+            seen.add(key);
+            out.push({ ...v, src, pos: e.pos, edge: e.dist });
+        };
+        (extValves || []).forEach(v => add(v, 'shp'));
+        const sv = window.SurveyTargets && window.SurveyTargets._state ? window.SurveyTargets._state().targets : null;
+        if (sv) sv.forEach((r, id) => {
+            if (r.kind !== 'boundary' || !(r.lat && r.lng)) return;
+            const it = (window.LayerEdit && window.LayerEdit.datasetItem(id)) || {};
+            add({ id, lat: +r.lat, lng: +r.lng, dia: it.dia, cde: it.cde, name: it.cat || '경계밸브', st: r.st, task: r.task }, 'survey');
+        });
+        if (opt.cand) {
+            const m = mm(), bb = LE().bboxOf(cs), pad = 0.0005;
+            (m.spatialIndexValves ? m.spatialIndexValves.query(bb[0] - pad, bb[1] + pad, bb[2] - pad, bb[3] + pad, []) : [])
+                .filter(v => (v.cde === 'SA200' || v.cde === 'SA910') && !v._deleted)
+                .forEach(v => add({ id: v.id, lat: v.lat, lng: v.lng, dia: v.dia, cde: v.cde, name: v.cat || '제수변' }, 'cand'));
+        }
+        out.sort((a, c) => a.pos - c.pos); // 경계를 따라 차례대로 번호
+        out.forEach((v, i) => { v.no = i + 1; });
+        return out;
+    }
+
+    // ───────────────────────── 지도 그리기 ─────────────────────────
+    function tileLayer() {
+        if (opt.base === 'none') return null;
+        return L.tileLayer(TILES[opt.base] || TILES.base, { maxZoom: 22, maxNativeZoom: 19, crossOrigin: false });
+    }
+    function drawPipes(map, S, renderer, light) {
+        const k = light ? 1 : 1.6;
+        const line = (cs, color, w, op) => L.polyline(cs, { renderer, interactive: false, color, weight: w, opacity: op, lineCap: 'round' }).addTo(map);
+        S.sp.forEach(p => { if (!p._deleted) line(p.coordinates || p.c, '#7DD3FC', 0.8 * k, 0.45); });
+        [...S.lm2, ...S.lm].forEach(p => {
+            if (p._deleted) return;
+            const big = (p.dia || 0) > 500;
+            line(p.coordinates || p.c, big ? '#DB2777' : '#3B5BA9', (big ? 2.2 : 1.2) * k, big ? 0.6 : 0.38);
+        });
+    }
+    function inverseMask(map, cs, renderer) {
+        const world = [[-85, -180], [-85, 180], [85, 180], [85, -180]];
+        L.polygon([world, cs], { renderer, interactive: false, stroke: false, fillColor: '#4B5563', fillOpacity: 0.55 }).addTo(map);
+        L.polygon(cs, { renderer, interactive: false, fill: false, color: '#FFFFFF', weight: 6, opacity: 0.9 }).addTo(map);
+        L.polygon(cs, { renderer, interactive: false, fill: false, color: '#111827', weight: 3, dashArray: '12 7' }).addTo(map);
+    }
+    function facIcon(html, label, cls) {
+        return L.divIcon({ className: 'bs-fac-wrap', html: `<div class="bs-fac ${cls || ''}">${html}${label ? `<span class="bs-fac-lbl">${esc(label)}</span>` : ''}</div>`, iconSize: [0, 0], iconAnchor: [0, 0] });
+    }
+    const PRV_SVG = '<svg viewBox="0 0 24 24" width="100%" height="100%"><path d="M12 4 L20 12 L12 20 L4 12 Z" fill="#fff" stroke="#E11D2A" stroke-width="2"/><path d="M1 12 H23 M10 9 V15 M14 9 V15" stroke="#E11D2A" stroke-width="1.8"/></svg>';
+    const VALVE_SVG = '<svg viewBox="0 0 24 24" width="100%" height="100%"><circle cx="12" cy="12" r="11" fill="#fff" stroke="#E11D2A" stroke-width="2"/><path d="M6 7 L12 12 L6 17 Z M18 7 L12 12 L18 17 Z" fill="#E11D2A"/></svg>';
+    function addFacilities(map, S) {
+        const sym = (t, s) => (typeof gisFacilitySymbolHtml === 'function' ? gisFacilitySymbolHtml(t, s) : '');
+        S.fac.reservoirs.forEach(r => {
+            const nm = (r.info && r.info.srv) || r.name;
+            L.marker([r.lat, r.lng], { icon: facIcon(`<i class="bs-sym" style="width:20px;height:20px">${sym(r.cde === 'SA113' ? 'SA113' : 'SA114', 20)}</i>`, nm, 'res'), interactive: false }).addTo(map);
+        });
+        S.fac.boosters.forEach(r => L.marker([r.lat, r.lng], { icon: facIcon(`<i class="bs-sym" style="width:16px;height:16px">${sym('SA206', 16)}</i>`, r.name, 'bst'), interactive: false }).addTo(map));
+        S.fac.meters.forEach(r => L.marker([r.lat, r.lng], { icon: facIcon(`<i class="bs-sym" style="width:15px;height:15px">${sym('SA117', 15)}</i>`, r.name, 'mtr'), interactive: false }).addTo(map));
+        S.fac.prv.forEach(v => L.marker([v.lat, v.lng], { icon: facIcon(`<i class="bs-sym" style="width:18px;height:18px">${PRV_SVG}</i>`, `감압밸브${v.dia ? ' Ø' + v.dia : ''}`, 'prv'), interactive: false }).addTo(map));
+    }
+    function valveBadge(no, cand) {
+        return L.divIcon({ className: 'bs-fac-wrap', html: `<div class="bs-vno ${cand ? 'cand' : ''}">${no}</div>`, iconSize: [0, 0], iconAnchor: [0, 0] });
+    }
+
+    function buildMainMap(el, b, S, valves) {
+        const map = L.map(el, { zoomControl: false, attributionControl: false, zoomSnap: 0, zoomDelta: 0.25, scrollWheelZoom: false, doubleClickZoom: false, boxZoom: false, keyboard: false, fadeAnimation: false, zoomAnimation: false, preferCanvas: true });
+        const t = tileLayer();
+        if (t) t.addTo(map);
+        const renderer = L.canvas({ padding: 0.2 });
+        drawPipes(map, S, renderer, true);
+        inverseMask(map, b.coordinates, renderer);
+        S.subs.forEach(o => {
+            L.polygon(o.coordinates, { renderer, interactive: false, fill: false, color: '#DC2626', weight: 2, dashArray: '6 5', opacity: 0.9 }).addTo(map);
+            const c = LE().bboxOf(o.coordinates);
+            L.marker([(c[0] + c[1]) / 2, (c[2] + c[3]) / 2], { icon: facIcon('', o.name, 'sub'), interactive: false }).addTo(map);
+        });
+        addFacilities(map, S);
+        valves.forEach(v => L.marker([v.lat, v.lng], { icon: valveBadge(v.no, v.src === 'cand'), interactive: false, zIndexOffset: 500 }).addTo(map));
+        // 블록 이름 (가운데 크게)
+        const bb = LE().bboxOf(b.coordinates);
+        let lbl = [(bb[0] + bb[1]) / 2, (bb[2] + bb[3]) / 2];
+        if (typeof gisPolylabel === 'function') {
+            try { const p = gisPolylabel(b.coordinates.map(c => [c[1], c[0]]), 0.00005); if (p) lbl = [p[1], p[0]]; } catch (e) {}
+        }
+        L.marker(lbl, { icon: facIcon('', b.name, 'blk'), interactive: false }).addTo(map);
+        const fit = () => {
+            map.invalidateSize();
+            map.fitBounds(L.latLngBounds(b.coordinates), { paddingTopLeft: [50, 50], paddingBottomRight: [50, STRIP_H + 40], animate: false });
+        };
+        fit();
+        map._bsFit = fit;
+        track(map, t);
+        return map;
+    }
+
+    function buildMiniMap(el, b, v) {
+        const map = L.map(el, { zoomControl: false, attributionControl: false, zoomSnap: 0, dragging: false, scrollWheelZoom: false, doubleClickZoom: false, boxZoom: false, keyboard: false, touchZoom: false, fadeAnimation: false, zoomAnimation: false });
+        const t = tileLayer();
+        if (t) t.addTo(map);
+        const renderer = L.canvas({ padding: 0.1 });
+        const m = mm(), d = 0.0006;
+        const q = (ix) => (ix ? ix.query(v.lat - d, v.lat + d, v.lng - d, v.lng + d, []) : []);
+        drawPipes(map, { lm: q(m.spatialIndexLm), lm2: q(m.spatialIndexLm2), sp: q(m.spatialIndexSp) }, renderer, false);
+        L.polygon(b.coordinates, { renderer, interactive: false, fill: false, color: '#FFFFFF', weight: 5, opacity: 0.9 }).addTo(map);
+        L.polygon(b.coordinates, { renderer, interactive: false, fill: false, color: '#111827', weight: 2.2, dashArray: '8 5' }).addTo(map);
+        // 주변 밸브 (작게), 해당 밸브는 크게
+        q(m.spatialIndexValves).forEach(o => {
+            if (o._deleted || (o.lat === v.lat && o.lng === v.lng)) return;
+            L.circleMarker([o.lat, o.lng], { renderer, interactive: false, radius: 2.6, color: '#334155', weight: 1, fillColor: '#FFFFFF', fillOpacity: 1 }).addTo(map);
+        });
+        L.marker([v.lat, v.lng], { icon: L.divIcon({ className: 'bs-fac-wrap', html: `<div class="bs-mini-v"><i>${VALVE_SVG}</i></div>`, iconSize: [0, 0], iconAnchor: [0, 0] }), interactive: false }).addTo(map);
+        map.setView([v.lat, v.lng], 18.6, { animate: false });
+        track(map, t);
+        return map;
+    }
+
+    // ───────────────────────── KEY-MAP (김해 전체 블록 중 위치) ─────────────────────────
+    function keyMapSvg(b) {
+        const all = blocksAll();
+        let s = Infinity, n = -Infinity, w = Infinity, e = -Infinity;
+        all.forEach(o => o.coordinates.forEach(c => { if (c[0] < s) s = c[0]; if (c[0] > n) n = c[0]; if (c[1] < w) w = c[1]; if (c[1] > e) e = c[1]; }));
+        const W = 290, H = 200, k = Math.cos(((s + n) / 2) * Math.PI / 180);
+        const sx = (e - w) * k, sy = n - s, sc = Math.min((W - 12) / sx, (H - 12) / sy);
+        const ox = (W - sx * sc) / 2, oy = (H - sy * sc) / 2;
+        const path = (cs) => 'M' + cs.map(c => `${(ox + (c[1] - w) * k * sc).toFixed(1)},${(oy + (n - c[0]) * sc).toFixed(1)}`).join('L') + 'Z';
+        return `<svg viewBox="0 0 ${W} ${H}" width="100%" height="100%">${all.map(o => `<path d="${path(o.coordinates)}" fill="${o.id === b.id ? '#1E293B' : '#FFFFFF'}" stroke="#111827" stroke-width="${o.id === b.id ? 1.2 : 0.6}"/>`).join('')}</svg>`;
+    }
+
+    // ───────────────────────── 오른쪽 정보란 ─────────────────────────
+    function editVal(b, key, auto) {
+        const e = (edits[b.id] || {})[key];
+        return `<td class="bs-v" contenteditable="true" data-k="${key}" title="눌러서 고칠 수 있음 (블록별로 기억)">${esc(e !== undefined ? e : auto)}</td>`;
+    }
+    function sideHtml(b, S, valves) {
+        const y = S.y, tg = S.tg;
+        const ev = (k, v) => editVal(b, k, v);
+        const fl = S.fac;
+        const nm = (arr, f) => arr.slice(0, 4).map(f).join(', ') + (arr.length > 4 ? ` 외 ${arr.length - 4}` : '');
+        return `
+            <div class="bs-title">${esc(b.name)} 현황도</div>
+            <div class="bs-key"><span class="bs-key-tag">KEY-MAP</span>${keyMapSvg(b)}</div>
+            <div class="bs-sec">블록현황</div>
+            <table class="bs-tbl">
+                <tr><th>블 록 명</th>${ev('name', b.name)}</tr>
+                <tr><th>공 급 권 역</th>${ev('region', S.region || '-')}</tr>
+                <tr><th>급 수 계 통</th>${ev('supply', fl.reservoirs.length ? ((fl.reservoirs[0].info && fl.reservoirs[0].info.srv) || fl.reservoirs[0].name) : '-')}</tr>
+                <tr><th>유 수 율</th>${ev('yield', y && y.yld !== null ? `${num(y.yld)}% (${y.yieldMonth})` : '-')}</tr>
+                <tr><th>목표유수율</th>${ev('target', tg && tg.target !== null ? `${num(tg.target)}%` : '-')}</tr>
+                <tr><th>급 수 전 수</th>${ev('cons', `${num(S.st.consumers.length, 0)}전`)}</tr>
+                <tr><th>배 수 관 로</th>${ev('lm', `${num(S.lenLm / 1000, 1)}km`)}</tr>
+                <tr><th>급 수 관 로</th>${ev('sp', `${num(S.lenSp / 1000, 1)}km`)}</tr>
+                <tr><th>면 적</th>${ev('area', `${num(S.area / 1e6, 2)}km²`)}</tr>
+            </table>
+            <div class="bs-sec">시설 현황</div>
+            <table class="bs-tbl">
+                <tr><th>배수지·정수장</th>${ev('f_res', fl.reservoirs.length ? `${fl.reservoirs.length}곳 (${nm(fl.reservoirs, r => (r.info && r.info.srv) || r.name)})` : '-')}</tr>
+                <tr><th>가 압 장</th>${ev('f_bst', fl.boosters.length ? `${fl.boosters.length}곳` : '-')}</tr>
+                <tr><th>유 량 계</th>${ev('f_mtr', fl.meters.length ? `${fl.meters.length}곳` : '-')}</tr>
+                <tr><th>감 압 밸 브</th>${ev('f_prv', fl.prv.length ? `${fl.prv.length}곳` : '-')}</tr>
+                <tr><th>경 계 밸 브</th>${ev('f_bv', valves.length ? `${valves.length}곳` : '-')}</tr>
+            </table>
+            <div class="bs-sec">범 례</div>
+            <div class="bs-legend">
+                <div><i class="bs-sym">${typeof gisFacilitySymbolHtml === 'function' ? gisFacilitySymbolHtml('SA113', 16) : ''}</i>정 수 장</div>
+                <div><i class="bs-sym">${typeof gisFacilitySymbolHtml === 'function' ? gisFacilitySymbolHtml('SA114', 16) : ''}</i>배 수 지</div>
+                <div><i class="bs-line" style="background:#DB2777;height:3px"></i>대구경관로 (500mm 초과)</div>
+                <div><i class="bs-line" style="background:#1E3A8A"></i>배 수 관 로</div>
+                <div><i class="bs-line" style="background:#38BDF8"></i>급 수 관 로</div>
+                <div><i class="bs-sym">${typeof gisFacilitySymbolHtml === 'function' ? gisFacilitySymbolHtml('SA117', 15) : ''}</i>유 량 계</div>
+                <div><i class="bs-sym">${typeof gisFacilitySymbolHtml === 'function' ? gisFacilitySymbolHtml('SA206', 15) : ''}</i>가 압 장</div>
+                <div><i class="bs-sym">${PRV_SVG}</i>감 압 밸 브</div>
+                <div><i class="bs-sym"><span class="bs-vno sm">1</span></i>경 계 밸 브 (번호)</div>
+                <div><i class="bs-line dash" style="border-color:#111827"></i>블 록 경 계</div>
+                <div><i class="bs-line dash" style="border-color:#DC2626"></i>소 블 록 경 계</div>
+            </div>
+            <div class="bs-foot">김해시 상수도 관망관리 · ${new Date().toISOString().slice(0, 10)}</div>`;
+    }
+
+    // ───────────────────────── 경계밸브 상세도 카드 ─────────────────────────
+    function cardHtml(v) {
+        const stName = v.st && window.SurveyTargets ? window.SurveyTargets.statusName(v.st) : '';
+        return `<div class="bs-card" data-vid="${esc(v.id || '')}">
+            <div class="bs-card-head"><span class="bs-vno">${v.no}</span><b>격점 ${v.no}</b>${v.src === 'cand' ? '<span class="bs-cand">후보</span>' : v.src === 'shp' ? '<span class="bs-shp">조사</span>' : ''}</div>
+            <div class="bs-card-map"></div>
+            <div class="bs-card-info">
+                <div class="bs-addr">주소 찾는 중…</div>
+                <div class="bs-meta">${esc(v.name || '경계밸브')}${v.dia ? ` · Ø${esc(v.dia)}` : ''}${v.id ? ` · ${esc(v.id)}` : ''}${stName ? ` · ${esc(stName)}` : ''}</div>
+            </div></div>`;
+    }
+    async function fillAddr(cardEl, v) {
+        const key = `${v.lat.toFixed(6)},${v.lng.toFixed(6)}`;
+        let a = addrCache.get(key);
+        if (!a && mm() && mm().resolveAddressAt) {
+            try { a = await Promise.race([mm().resolveAddressAt(v.lat, v.lng), new Promise(r => setTimeout(() => r(null), 6000))]); } catch (e) { a = null; }
+            if (a) addrCache.set(key, a);
+        }
+        const el = cardEl.querySelector('.bs-addr');
+        if (!el) return;
+        const short = (t) => String(t || '').replace(/^경상남도\s*/, '').replace(/^김해시\s*/, '');
+        el.textContent = a ? short(a.road || a.parcel || (a.nearRoad ? '인근 ' + a.nearRoad : '주소 없음')) : '주소를 찾지 못함';
+        if (a && a.road && a.parcel) el.title = a.parcel;
+    }
+
+    // ───────────────────────── 장(페이지) 만들기 ─────────────────────────
+    function clearMaps() { maps.forEach(m => { try { m.remove(); } catch (e) {} }); maps = []; }
+
+    // 블록 하나의 장들을 container 에 붙임. 반환: {pages, valves, S, main}
+    function buildSheet(container, b, keepView) {
+        const S = gatherStats(b);
+        const valves = boundaryValves(b);
+        const first = valves.slice(0, CARDS_FIRST);
+        const rest = valves.slice(CARDS_FIRST);
+        const pages = [];
+        pages.push(`<div class="bs-page" data-blk="${esc(b.id)}">
+            <div class="bs-mapframe">
+                <div class="bs-map"></div>
+                <div class="bs-north"><svg viewBox="0 0 60 70" width="54" height="64"><text x="30" y="12" text-anchor="middle" font-size="12" font-weight="800" fill="#111">N</text><circle cx="30" cy="42" r="20" fill="#fff" stroke="#111" stroke-width="1.5"/><path d="M30 18 L36 42 L30 38 L24 42 Z" fill="#111"/><path d="M30 66 L24 42 L30 46 L36 42 Z" fill="#fff" stroke="#111"/></svg></div>
+                <div class="bs-maptools no-print">
+                    <button type="button" data-z="1" title="확대">＋</button><button type="button" data-z="-1" title="축소">－</button><button type="button" data-z="0" title="블록에 맞춤"><i class="fa-solid fa-expand"></i></button>
+                </div>
+                <div class="bs-strip">
+                    <div class="bs-strip-head">경계밸브 격점별 상세도 <small>${valves.length ? `${valves.length}곳${rest.length ? ` · 7번부터는 다음 장` : ''}` : ''}</small></div>
+                    <div class="bs-cards">${first.length ? first.map(cardHtml).join('') : `<div class="bs-empty">경계밸브 자료가 없습니다.<br><small>4.현장조사에서 '경계밸브조사'로 지정한 밸브가 여기에 나옵니다. 경계밸브 SHP 를 넣으면 그 자료로 채웁니다. 위쪽 [경계밸브 후보]를 켜면 경계 5m 안 제수변을 후보로 보여 줍니다.</small></div>`}</div>
+                </div>
+            </div>
+            <div class="bs-side">${sideHtml(b, S, valves)}</div>
+        </div>`);
+        for (let i = 0; i < rest.length; i += CARDS_PER_PAGE) {
+            const chunk = rest.slice(i, i + CARDS_PER_PAGE);
+            pages.push(`<div class="bs-page bs-page-cards" data-blk="${esc(b.id)}">
+                <div class="bs-cards-title">${esc(b.name)} 경계밸브 격점별 상세도 (${chunk[0].no}~${chunk[chunk.length - 1].no})</div>
+                <div class="bs-cards bs-cards-grid">${chunk.map(cardHtml).join('')}</div>
+            </div>`);
+        }
+        const tmp = document.createElement('div');
+        tmp.innerHTML = pages.join('');
+        const els = [...tmp.children];
+        els.forEach(el => container.appendChild(el));
+        const main = buildMainMap(els[0].querySelector('.bs-map'), b, S, valves);
+        if (keepView) main.setView(keepView.center, keepView.zoom, { animate: false });
+        let ci = 0;
+        els.forEach(pg => pg.querySelectorAll('.bs-card').forEach(el => {
+            const v = valves[ci++];
+            if (!v) return;
+            buildMiniMap(el.querySelector('.bs-card-map'), b, v);
+            const pr = fillAddr(el, v);
+            if (waits) waits.push(pr);
+        }));
+        return { pages: els, valves, S, main };
+    }
+
+    function render() {
+        const stage = $('bsStage');
+        if (!stage || !current) return;
+        clearMaps();
+        const t0 = performance.now();
+        const b = current;
+        stage.innerHTML = '';
+        sink = maps; waits = null;
+        const r = buildSheet(stage, b);
+        // 오른쪽 표 고친 값 기억
+        stage.querySelectorAll('.bs-v[contenteditable]').forEach(td => {
+            td.addEventListener('blur', () => {
+                const k = td.dataset.k;
+                (edits[b.id] = edits[b.id] || {})[k] = td.textContent.trim();
+                try { localStorage.setItem(LS_EDIT, JSON.stringify(edits)); } catch (e) {}
+            });
+        });
+        stage.querySelectorAll('.bs-maptools button').forEach(btn => btn.onclick = () => {
+            const m = maps[0];
+            if (!m) return;
+            const z = +btn.dataset.z;
+            if (z === 0) m._bsFit(); else m.setZoom(m.getZoom() + z * 0.25, { animate: false });
+        });
+        fitStage();
+        const msg = $('bsMsg');
+        if (msg) msg.textContent = `${r.pages.length}장 · 경계밸브 ${r.valves.length}곳 · 배수관 ${r.S.lm.length + r.S.lm2.length}·급수관 ${r.S.sp.length}개 · ${Math.round(performance.now() - t0)}ms`;
+    }
+
+    // 화면 미리보기: 장을 화면 폭에 맞춰 줄여서 보여 줌 (인쇄할 때는 원래 크기)
+    function fitStage() {
+        const stage = $('bsStage');
+        if (!stage) return;
+        const avail = stage.clientWidth - 24;
+        const sc = Math.min(1, avail / PAGE_W);
+        stage.style.setProperty('--bs-scale', sc.toFixed(4));
+        stage.querySelectorAll('.bs-page').forEach(p => {
+            p.style.transform = `scale(${sc})`;
+            p.style.marginBottom = `${-(PAGE_H * (1 - sc)) + 16}px`;
+            p.style.marginRight = `${-(PAGE_W * (1 - sc))}px`;
+        });
+    }
+
+    // ───────────────────────── 인쇄 (선택 출력, 여러 블록은 한 번에 = PDF 한 파일) ─────────────────────────
+    let printMaps = [];
+    const regionOf = (b) => (typeof getBlockRegion === 'function' ? getBlockRegion(b.name) : '기타');
+    function sortedBlocks() { return blocksAll().slice().sort((a, c) => a.name.localeCompare(c.name, 'ko')); }
+
+    function openPrintDialog() {
+        let dlg = $('bsPrintDlg');
+        if (dlg) dlg.remove();
+        const all = sortedBlocks();
+        const regions = {};
+        all.forEach(b => { const r = regionOf(b); (regions[r] = regions[r] || []).push(b); });
+        const rNames = Object.keys(regions).sort((a, c) => a.localeCompare(c, 'ko'));
+        let selSet = new Set();
+        try { selSet = new Set(JSON.parse(localStorage.getItem('bs_print_sel_v1') || '[]')); } catch (e) {}
+        dlg = document.createElement('div');
+        dlg.id = 'bsPrintDlg';
+        dlg.className = 'bs-pd-back no-print';
+        dlg.innerHTML = `<div class="bs-pd">
+            <div class="bs-pd-head"><b><i class="fa-solid fa-print"></i> 현황도 인쇄·PDF</b><button type="button" class="bs-pd-x" title="닫기">✕</button></div>
+            <div class="bs-pd-body">
+                <label class="bs-pd-opt"><input type="radio" name="bsPdMode" value="cur" ${current ? 'checked' : 'disabled'}> 지금 블록 <b>${current ? esc(current.name) : '(없음)'}</b></label>
+                <label class="bs-pd-opt"><input type="radio" name="bsPdMode" value="region" ${current ? '' : 'checked'}> 권역별
+                    <select id="bsPdRegion">${rNames.map(r => `<option value="${esc(r)}" ${current && regionOf(current) === r ? 'selected' : ''}>${esc(r)} (${regions[r].length}개 블록)</option>`).join('')}</select></label>
+                <label class="bs-pd-opt"><input type="radio" name="bsPdMode" value="sel"> 블록 골라서 <span class="bs-pd-cnt" id="bsPdCnt"></span></label>
+                <div class="bs-pd-pick" id="bsPdPick">
+                    <div class="bs-pd-pick-tools"><input type="search" id="bsPdFind" placeholder="블록 이름 찾기"><button type="button" data-a="all">보이는 것 모두</button><button type="button" data-a="none">모두 해제</button></div>
+                    <div class="bs-pd-list">${rNames.map(r => `<div class="bs-pd-grp"><label class="bs-pd-grp-h"><input type="checkbox" data-r="${esc(r)}"> ${esc(r)}</label>${regions[r].map(b => `<label class="bs-pd-it" data-n="${esc(b.name)}"><input type="checkbox" value="${esc(b.id)}" data-r="${esc(r)}" ${selSet.has(b.id) ? 'checked' : ''}> ${esc(b.name)}</label>`).join('')}</div>`).join('')}</div>
+                </div>
+                <label class="bs-pd-opt"><input type="radio" name="bsPdMode" value="all"> 전체 블록 (${all.length}개)</label>
+                <div class="bs-pd-note">여러 블록은 한 번에 이어서 인쇄하므로, 인쇄 창의 대상에서 <b>PDF로 저장</b>을 고르면 <b>PDF 파일 하나</b>로 만들어집니다. 용지는 A3 가로, 여백 없음입니다.<br>배경지도·경계밸브 후보는 지금 화면 설정을 따릅니다. 블록이 많으면 준비 시간이 걸립니다(블록당 약 1~3초).</div>
+            </div>
+            <div class="bs-pd-foot"><span id="bsPdInfo"></span><button type="button" class="bs-tb-btn" id="bsPdGo"><i class="fa-solid fa-print"></i> 인쇄</button></div>
+        </div>`;
+        document.body.appendChild(dlg);
+        const q = (sel) => dlg.querySelector(sel);
+        const mode = () => (q('input[name=bsPdMode]:checked') || {}).value;
+        const chosen = () => {
+            const m = mode();
+            if (m === 'cur') return current ? [current] : [];
+            if (m === 'region') return regions[q('#bsPdRegion').value] || [];
+            if (m === 'all') return all;
+            const ids = new Set([...dlg.querySelectorAll('.bs-pd-it input:checked')].map(i => i.value));
+            return all.filter(b => ids.has(b.id));
+        };
+        const upd = () => {
+            const n = dlg.querySelectorAll('.bs-pd-it input:checked').length;
+            q('#bsPdCnt').textContent = n ? `${n}개 선택` : '';
+            dlg.querySelectorAll('.bs-pd-grp-h input').forEach(g => {
+                const its = [...dlg.querySelectorAll('.bs-pd-it input')].filter(i => i.dataset.r === g.dataset.r);
+                const c = its.filter(i => i.checked).length;
+                g.checked = c > 0 && c === its.length;
+                g.indeterminate = c > 0 && c < its.length;
+            });
+            q('#bsPdPick').classList.toggle('on', mode() === 'sel');
+            const k = chosen().length;
+            q('#bsPdInfo').textContent = k ? `${k}개 블록` : '블록을 고르세요';
+            q('#bsPdGo').disabled = !k;
+        };
+        dlg.addEventListener('change', (e) => {
+            const t = e.target;
+            if (t.matches('.bs-pd-grp-h input')) {
+                dlg.querySelectorAll('.bs-pd-it input').forEach(i => { if (i.dataset.r === t.dataset.r && i.closest('.bs-pd-it').style.display !== 'none') i.checked = t.checked; });
+            }
+            if (t.matches('.bs-pd-pick input[type=checkbox]')) q('input[value=sel]').checked = true;
+            if (t.id === 'bsPdRegion') q('input[value=region]').checked = true;
+            upd();
+        });
+        q('#bsPdFind').oninput = () => {
+            const f = q('#bsPdFind').value.trim();
+            dlg.querySelectorAll('.bs-pd-it').forEach(l => { l.style.display = !f || l.dataset.n.includes(f) ? '' : 'none'; });
+        };
+        dlg.querySelectorAll('.bs-pd-pick-tools button').forEach(btn => btn.onclick = () => {
+            dlg.querySelectorAll('.bs-pd-it').forEach(l => { if (btn.dataset.a === 'none' || l.style.display !== 'none') l.querySelector('input').checked = btn.dataset.a === 'all'; });
+            q('input[value=sel]').checked = true;
+            upd();
+        });
+        const close = () => dlg.remove();
+        q('.bs-pd-x').onclick = close;
+        dlg.addEventListener('mousedown', (e) => { if (e.target === dlg) close(); });
+        q('#bsPdGo').onclick = () => {
+            const list = chosen();
+            if (!list.length) return;
+            if (mode() === 'sel') { try { localStorage.setItem('bs_print_sel_v1', JSON.stringify(list.map(b => b.id))); } catch (e) {} }
+            if (list.length > 40 && !confirm(`${list.length}개 블록을 한 번에 준비합니다. 시간이 꽤 걸리고 메모리를 많이 씁니다. 계속할까요?`)) return;
+            close();
+            printBlocks(list);
+        };
+        upd();
+    }
+
+    function clearPrint() {
+        printMaps.forEach(m => { try { m.remove(); } catch (e) {} });
+        printMaps = [];
+        const root = $('bsPrintRoot');
+        if (root) root.remove();
+        const ov = $('bsPrintBusy');
+        if (ov) ov.remove();
+        document.body.classList.remove('bs-printing');
+    }
+
+    let printing = false;
+    // list: 블록 객체 배열. opts.noPrint: 준비만 하고 인쇄 창은 열지 않음(점검용)
+    async function printBlocks(list, opts) {
+        opts = opts || {};
+        if (printing || !list || !list.length) return null;
+        printing = true;
+        clearPrint();
+        const root = document.createElement('div');
+        root.id = 'bsPrintRoot';
+        document.body.appendChild(root);
+        const ov = document.createElement('div');
+        ov.id = 'bsPrintBusy';
+        ov.className = 'bs-busy no-print';
+        ov.innerHTML = `<div class="bs-busy-box"><b>현황도 인쇄 준비 중</b><div class="bs-busy-msg">0 / ${list.length}</div><div class="bs-busy-bar"><i></i></div><button type="button" class="bs-busy-stop">취소</button></div>`;
+        document.body.appendChild(ov);
+        let cancel = false;
+        ov.querySelector('.bs-busy-stop').onclick = () => { cancel = true; };
+        const setMsg = (t, f) => { ov.querySelector('.bs-busy-msg').textContent = t; ov.querySelector('.bs-busy-bar i').style.width = `${Math.round(f * 100)}%`; };
+        let nPages = 0;
+        const t0 = performance.now();
+        const finish = () => { clearPrint(); printing = false; fitStage(); maps.forEach(m => m.invalidateSize()); };
+        try {
+            // 미리보기에서 옮겨 둔 지도 위치는 그 블록 인쇄에 그대로 씀
+            const view = maps[0] && current ? { id: current.id, center: maps[0].getCenter(), zoom: maps[0].getZoom() } : null;
+            for (let i = 0; i < list.length && !cancel; i++) {
+                const b = list[i];
+                setMsg(`${i + 1} / ${list.length} · ${b.name}`, i / list.length);
+                sink = printMaps; waits = [];
+                let r;
+                try { r = buildSheet(root, b, view && view.id === b.id ? view : null); }
+                finally { sink = null; }
+                nPages += r.pages.length;
+                const w = waits;
+                waits = null;
+                // 타일·주소를 기다림 (블록마다 최대 12초)
+                await Promise.race([Promise.all(w), new Promise(res => setTimeout(res, 12000))]);
+            }
+            if (cancel) { finish(); return null; }
+            const info = { blocks: list.length, pages: nPages, ms: Math.round(performance.now() - t0) };
+            setMsg(`${list.length}개 블록 · ${nPages}장 · 인쇄 창을 엽니다`, 1);
+            if (opts.noPrint) { ov.remove(); printing = false; return info; }
+            await new Promise(res => setTimeout(res, 300));
+            document.body.classList.add('bs-printing');
+            let closed = false;
+            const done = () => { if (closed) return; closed = true; window.removeEventListener('afterprint', done); setTimeout(finish, 200); };
+            window.addEventListener('afterprint', done);
+            window.print();
+            setTimeout(done, 1500); // afterprint 가 오지 않는 브라우저 대비 (print()는 창이 닫힐 때까지 멈춤)
+            return info;
+        } catch (e) {
+            console.error('[BlockSheet] print', e);
+            waits = null;
+            finish();
+            alert('현황도 인쇄 준비 중 오류: ' + (e && e.message));
+            return null;
+        }
+    }
+    function print() { openPrintDialog(); }
+
+    // ───────────────────────── 화면 연결 ─────────────────────────
+    function fillBlockSelect() {
+        const sel = $('bsBlock');
+        if (!sel) return;
+        const names = blocksAll().map(b => b.name).sort((a, c) => a.localeCompare(c, 'ko'));
+        sel.innerHTML = `<option value="">블록을 고르세요</option>${names.map(n => `<option ${current && current.name === n ? 'selected' : ''}>${esc(n)}</option>`).join('')}`;
+    }
+    function open(name) {
+        const b = blocksAll().find(o => o.name === name || o.id === name);
+        if (!b) return;
+        current = b;
+        try { localStorage.setItem('bs_last_block', b.name); } catch (e) {}
+        fillBlockSelect();
+        const wait = () => {
+            const m = mm();
+            if (!m || !m.spatialIndexLm) { setTimeout(wait, 400); return; }
+            render();
+        };
+        wait();
+    }
+    function onShow() {
+        fillBlockSelect();
+        if (!current) {
+            let last = null;
+            try { last = localStorage.getItem('bs_last_block'); } catch (e) {}
+            if (last) open(last);
+        } else setTimeout(() => { fitStage(); maps.forEach(m => m.invalidateSize()); }, 60);
+    }
+    function init() {
+        const sel = $('bsBlock');
+        if (sel) sel.onchange = () => { if (sel.value) open(sel.value); };
+        const base = $('bsBase');
+        if (base) { base.value = opt.base; base.onchange = () => { opt.base = base.value; saveOpt(); render(); }; }
+        const cand = $('bsCand');
+        if (cand) { cand.checked = !!opt.cand; cand.onchange = () => { opt.cand = cand.checked; saveOpt(); render(); }; }
+        const pr = $('bsPrint');
+        if (pr) pr.onclick = print;
+        window.addEventListener('resize', () => { if (document.getElementById('blockMapViewContainer') && document.getElementById('blockMapViewContainer').style.display !== 'none') fitStage(); });
+    }
+    function saveOpt() { try { localStorage.setItem(LS_OPT, JSON.stringify(opt)); } catch (e) {} }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+    else init();
+
+    window.BlockSheet = {
+        open, onShow, render, print, printBlocks,
+        // 나중에 경계밸브 SHP 를 넣을 때: [{lat, lng, id?, name?, dia?, note?}]
+        setBoundaryValves: (list) => { extValves = list || null; if (current) render(); },
+        _state: () => ({ current, opt, maps })
+    };
+})();

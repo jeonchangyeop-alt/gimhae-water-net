@@ -23,7 +23,7 @@
     <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0"></script>
     <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.0.1"></script>
     <!-- 커스텀 스타일 -->
-    <link rel="stylesheet" href="css/style.css?v=20261202O">
+    <link rel="stylesheet" href="css/style.css?v=20261202Q">
 </head>
 <body>
 
@@ -2537,103 +2537,22 @@
     <!-- 뷰 6: [6. 블록현황도] 메인 뷰 섹션                               -->
     <!-- ============================================================= -->
     <div id="blockMapViewContainer" class="main-viewport-container" style="display:none;">
-        <div class="module-view-wrapper">
-            <div class="dashboard-header-bar">
-                <div class="dash-title-group">
-                    <h2 class="dash-main-title">
-                        <i class="fa-solid fa-cubes" style="color:#0284C7;"></i> 6. 김해시 블록 현황도 및 급수계통 관제
-                    </h2>
-                    <span class="dash-sub-desc">58개 소블록 공간 경계, 유입/분기 유량계 및 배수지별 공급망 종합도</span>
-                </div>
-                <div class="dash-header-actions">
-                    <button class="btn-dash-action" onclick="switchMainView('TOPOLOGY')">
-                        <i class="fa-solid fa-diagram-project"></i> 1. 계통도로 돌아가기
-                    </button>
-                    <button class="btn-dash-action" onclick="switchMainView('DASHBOARD')">
-                        <i class="fa-solid fa-chart-pie"></i> 2. 유수율분석 연계
-                    </button>
-                </div>
+        <!-- 6. 블록현황도: 블록별 A3 현황도 (js/blockSheet.js) -->
+        <div class="bs-wrap">
+            <div class="bs-toolbar">
+                <b class="bs-tb-title"><i class="fa-solid fa-cubes" style="color:#0284C7;"></i> 6. 블록현황도</b>
+                <select id="bsBlock" class="bs-tb-sel" title="블록 선택"></select>
+                <select id="bsBase" class="bs-tb-sel" title="배경지도">
+                    <option value="base">배경: 일반지도 (흐리게)</option>
+                    <option value="sat">배경: 항공사진 (흐리게)</option>
+                    <option value="none">배경 없음</option>
+                </select>
+                <label class="bs-tb-chk" title="블록 경계 5m 안의 제수변을 경계밸브 '후보'로 상세도에 넣음"><input type="checkbox" id="bsCand"> 경계밸브 후보 (경계 5m 안 제수변)</label>
+                <button type="button" id="bsPrint" class="bs-tb-btn"><i class="fa-solid fa-print"></i> 인쇄·PDF (A3 가로)</button>
+                <span id="bsMsg" class="bs-tb-msg"></span>
             </div>
-
-            <div class="module-content-pane">
-                <div class="module-status-banner">
-                    <div class="msb-left">
-                        <span class="msb-badge badge-blockmap"><i class="fa-solid fa-compass-drafting"></i> 단계별 구축 예정</span>
-                        <div class="msb-text">
-                            <strong>6. 블록 현황도 시스템 워크스페이스</strong>
-                            <span>김해시 58개 소블록의 공간적 배치와 수리 계통을 종합 관리할 전용 도면 작업 공간입니다.</span>
-                        </div>
-                    </div>
-                    <div class="msb-right">
-                        <span class="msb-tag"><i class="fa-solid fa-code"></i> 화면 설계 준비 완료</span>
-                    </div>
-                </div>
-
-                <div class="blueprint-grid">
-                    <div class="blueprint-card">
-                        <div class="bc-header">
-                            <div class="bc-icon" style="background: rgba(2, 132, 199, 0.1); color: #0284C7;"><i class="fa-solid fa-draw-polygon"></i></div>
-                            <div class="bc-title-wrap">
-                                <h4>58개 소블록 경계 공간도</h4>
-                                <span>블록 경계선 및 유입·유출 계량 지점 매핑</span>
-                            </div>
-                        </div>
-                        <ul class="bc-points">
-                            <li>VWorld 지도 기반 소블록 폴리곤 레이어 공간 표출</li>
-                            <li>유입 유량계(주요 지점) 및 블록간 연계 밸브 표시</li>
-                            <li>블록 클릭 시 즉시 해당 블록 상세 제원 팝업 표출</li>
-                        </ul>
-                        <div class="bc-status"><span class="bc-badge">개발 예정 1단계</span></div>
-                    </div>
-
-                    <div class="blueprint-card">
-                        <div class="bc-header">
-                            <div class="bc-icon" style="background: rgba(16, 185, 129, 0.1); color: #10B981;"><i class="fa-solid fa-water"></i></div>
-                            <div class="bc-title-wrap">
-                                <h4>배수지 계통별 급수구역 오버레이</h4>
-                                <span>명동정수장 / 삼계정수장 계통 공급 구역도</span>
-                            </div>
-                        </div>
-                        <ul class="bc-points">
-                            <li>명동·삼계 배수지별 담당 소블록 그룹핑 시각화</li>
-                            <li>가압장 관할 고지대 구역 및 감압변 관할 구역 표시</li>
-                            <li>비상 연계 공급 관로 및 바이패스 라인 도면 표출</li>
-                        </ul>
-                        <div class="bc-status"><span class="bc-badge">개발 예정 2단계</span></div>
-                    </div>
-
-                    <div class="blueprint-card">
-                        <div class="bc-header">
-                            <div class="bc-icon" style="background: rgba(139, 92, 246, 0.1); color: #8B5CF6;"><i class="fa-solid fa-gauge"></i></div>
-                            <div class="bc-title-wrap">
-                                <h4>블록별 실시간 상태 카드</h4>
-                                <span>공급량, 유수율, 압력, 누수 현황 종합 관제</span>
-                            </div>
-                        </div>
-                        <ul class="bc-points">
-                            <li>블록별 일일 유입량, 야간최소유량(MNF), 평균수압 카드</li>
-                            <li>유수율 등급(목표 달성/미달성) 색상별 블록 시각화</li>
-                            <li>최근 현장 점검일 및 미조치 누수 건수 실시간 연동</li>
-                        </ul>
-                        <div class="bc-status"><span class="bc-badge">개발 예정 3단계</span></div>
-                    </div>
-
-                    <div class="blueprint-card">
-                        <div class="bc-header">
-                            <div class="bc-icon" style="background: rgba(245, 158, 11, 0.1); color: #F59E0B;"><i class="fa-solid fa-file-pdf"></i></div>
-                            <div class="bc-title-wrap">
-                                <h4>블록현황도 출력 및 도면 내보내기</h4>
-                                <span>고해상도 PDF 도면 및 GIS 레이어 다운로드</span>
-                            </div>
-                        </div>
-                        <ul class="bc-points">
-                            <li>A3/A4 출력용 블록별 상수관망 종합도 PDF 생성</li>
-                            <li>도면 범례, 방위표, 축척 자동 배치 기능</li>
-                            <li>현장 지참용 오프라인 도면 출력 및 백업 지원</li>
-                        </ul>
-                        <div class="bc-status"><span class="bc-badge">개발 예정 4단계</span></div>
-                    </div>
-                </div>
+            <div class="bs-stage" id="bsStage">
+                <div class="bs-hello"><i class="fa-solid fa-map"></i><b>블록을 고르면 A3 현황도를 만듭니다</b><small>오른쪽 표의 값은 눌러서 고칠 수 있고, 지도는 끌어서 옮기거나 ＋/－로 맞춘 뒤 인쇄하면 됩니다.</small></div>
             </div>
         </div>
     </div>
@@ -3385,13 +3304,14 @@
 <script src="js/floatDrag.js?v=20261130B"></script>
 <script src="js/fieldAdd.js?v=20261201E"></script>
 <script src="js/layerEdit.js?v=20261201E"></script>
-<script src="js/blockInfo.js?v=20261202N"></script>
+<script src="js/blockInfo.js?v=20261202P"></script>
 <script src="js/shpExport.js?v=20261201J"></script>
 <script src="js/netManage.js?v=20261202D"></script>
 <script src="js/surveyTargets.js?v=20261202D"></script>
 <script src="js/modernManage.js?v=20261202G"></script>
 <script src="js/supplyAudit.js?v=20261202O"></script>
-<script src="js/app.js?v=20261202O"></script>
+<script src="js/blockSheet.js?v=20261202Q"></script>
+<script src="js/app.js?v=20261202P"></script>
 
 <script>
     // 카카오톡 인앱 브라우저 감지 시 안내 및 크롬 전환

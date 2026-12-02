@@ -253,6 +253,7 @@ function switchMainView(viewType, subTab = 'dash-overview') {
             badge.style.color = '#D97706';
         }
     } else if (viewType === 'BLOCK_MAP') {
+        if (window.BlockSheet) setTimeout(() => window.BlockSheet.onShow(), 50);
         if (badge) {
             badge.textContent = '6. 블록현황도 모드';
             badge.style.background = 'rgba(2, 132, 199, 0.18)';

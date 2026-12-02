@@ -326,6 +326,7 @@
             </ul>
         </details>
         <div class="blk-actions">
+            <button type="button" class="fe-btn-wide" id="blkBtnSheet"><i class="fa-solid fa-file-image"></i> 현황도</button>
             <button type="button" class="fe-btn-wide" id="blkBtnEdit"><i class="fa-solid fa-up-down-left-right"></i> 경계 수정</button>
             <button type="button" class="fe-btn-wide" id="blkBtnVertex"><i class="fa-solid fa-draw-polygon"></i> 꼭지점 편집</button>
             <button type="button" class="fe-btn-wide danger" id="blkBtnDelete"><i class="fa-solid fa-trash"></i> 삭제</button>
@@ -343,6 +344,10 @@
                 const nb = le.blockById(b.id);
                 if (nb) { window.setSidePanelTitle && window.setSidePanelTitle({ id: nb.name, name: nb.name, facilityType: 'BLOCK', category: '블록경계' }); show({ blockId: nb.id, name: nb.name }); }
             }
+        };
+        $('blkBtnSheet').onclick = () => {
+            if (typeof window.switchMainView === 'function') window.switchMainView('BLOCK_MAP');
+            setTimeout(() => window.BlockSheet && window.BlockSheet.open(b.name), 120);
         };
         $('blkBtnEdit').onclick = () => le.editBlock(b.id, false);
         $('blkBtnVertex').onclick = () => le.editBlock(b.id, true);
