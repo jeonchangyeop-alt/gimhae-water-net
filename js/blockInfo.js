@@ -112,11 +112,43 @@
         const si = last(s.supply), yi = last(s.yield), bi = last(s.billed);
         if (si < 0 && yi < 0) return null;
         const lab = (i) => (months[i] && months[i].label) || '';
+        let pi = -1;
+        for (let i = Math.min((s.supply || []).length, (s.billed || []).length) - 1; i >= 0; i--) {
+            if (s.supply[i] > 0 && s.billed[i] > 0) { pi = i; break; }
+        }
         return {
             supply: si >= 0 ? s.supply[si] : null, supplyMonth: lab(si),
             billed: bi >= 0 ? s.billed[bi] : null, billedMonth: lab(bi),
-            yld: yi >= 0 ? s.yield[yi] : null, yieldMonth: lab(yi)
+            yld: yi >= 0 ? s.yield[yi] : null, yieldMonth: lab(yi),
+            pSupply: pi >= 0 ? s.supply[pi] : null, pBilled: pi >= 0 ? s.billed[pi] : null, pMonth: lab(pi)
         };
+    }
+
+    // 목표유수율 (4.목표유수율 관리와 같은 자료: TARGET_YIELD_STANDARDS, 블록명 별칭 포함)
+    function targetInfo(name) {
+        const T = window.TARGET_YIELD_STANDARDS || {};
+        const alias = { '한림직결5': '한림5', '진례직결': '진례(직결)', '명동산단': '명동산단(중블록)' };
+        const it = T[name] || T[alias[name]] || null;
+        if (!it) return null;
+        const n = (v) => (typeof v === 'number' && !isNaN(v) ? v : null);
+        return { std: n(it.std), target: n(it.target), remark: it.remark || '' };
+    }
+
+    // 최근 1주일 야간최소유량 (공급량 일자료의 마지막 7일, 유수율 리포트와 같은 순유량 계산)
+    function recentMnf(name) {
+        const G = window.GlobalWaterData;
+        if (!G || !G.supplyData || !window.getNetFlow) return null;
+        const days = Object.keys(G.supplyData).sort().reverse();
+        const vals = [];
+        for (const d of days) {
+            const v = window.getNetFlow(d, name, 'nightMin', true, 'net');
+            if (typeof v === 'number' && v > 0 && v < 10000) vals.push({ d, v });
+            if (vals.length >= 7) break;
+            if (vals.length === 0 && days.indexOf(d) > 40) break; // 이 블록 자료가 아예 없으면 오래 찾지 않음
+        }
+        if (!vals.length) return null;
+        const arr = vals.map(x => x.v);
+        return { avg: arr.reduce((a, b) => a + b, 0) / arr.length, min: Math.min(...arr), max: Math.max(...arr), n: arr.length, from: vals[vals.length - 1].d, to: vals[0].d };
     }
 
     // ───────────────────────── 표고 (수치표고모델) ─────────────────────────
@@ -197,6 +229,15 @@
         const yn = yieldNameFor(b, st);
         const y = yn ? yieldInfo(yn.name) : null;
         const area = le.ringAreaM2(b.coordinates);
+        const tg = yn ? targetInfo(yn.name) : null;
+        const mnf = yn ? recentMnf(yn.name) : null;
+        // 목표절감량(m³/h) = (목표유수율 × 공급량 − 부과량) ÷ 목표유수율 ÷ 24  ← 4.목표유수율 관리와 같은 식, 공급·부과가 함께 있는 최근 달 기준
+        let red = null;
+        if (tg && tg.target > 0 && y && y.pSupply > 0 && y.pBilled > 0) {
+            const t = tg.target / 100;
+            red = Math.max(0, (t * y.pSupply - y.pBilled) / t / 24);
+        }
+        const achieved = tg && tg.target !== null && y && y.yld !== null ? y.yld >= tg.target : null;
         const tStat = performance.now() - t0;
         const renamed = b._orig && b._orig.name !== b.name;
         const largeList = st.large.slice(0, 30).map(c => `
@@ -215,13 +256,26 @@
             </div>
         </div>
         <div class="fe-title">${esc(b.name)}${renamed ? ` <small class="fe-sub">원래 ${esc(b._orig.name)}</small>` : ''}</div>
-        <div class="fe-grid">
+        <div class="blk-sec"><span>유수율</span></div>
+        <div class="fe-grid blk-grid">
+            ${row('목표유수율', tg && tg.target !== null ? `<b class="blk-target">${num(tg.target)} %</b>${tg.std !== null ? ` <small class="fe-sub">기준 ${num(tg.std)}%</small>` : ''}` : '<span class="fe-sub">설정 안 됨</span>')}
+            ${row('최근 유수율', y && y.yld !== null ? `<b class="blk-yield ${achieved === true ? 'ok' : achieved === false ? 'ng' : ''}">${num(y.yld)} %</b>${achieved === true ? ' <span class="blk-badge ok">달성</span>' : achieved === false ? ' <span class="blk-badge ng">미달</span>' : ''}<br><small class="fe-sub">${esc(y.yieldMonth)}</small>` : '-')}
+            ${row('일공급량', y && y.supply !== null ? `${num(y.supply)} m³/일 <small class="fe-sub">${esc(y.supplyMonth)}</small>` : '-')}
+            ${row('일 부과량', y && y.billed !== null ? `${num(y.billed)} m³/일 <small class="fe-sub">${esc(y.billedMonth)}</small>` : '-')}
+        </div>
+        <div class="blk-sec"><span>야간최소유량</span></div>
+        <div class="fe-grid blk-grid">
+            ${row('최근 1주 야간최소', mnf ? `<b>${num(mnf.avg)} m³/h</b><br><small class="fe-sub">${esc(mnf.from.slice(5).replace('-', '/'))}~${esc(mnf.to.slice(5).replace('-', '/'))} ${mnf.n}일 평균 · ${num(mnf.min)}~${num(mnf.max)}</small>` : '-')}
+            ${row('목표절감량', red !== null ? `<b class="blk-red ${red > 0 ? 'ng' : 'ok'}">${num(red)} m³/h</b>${red > 0 ? ` <small class="fe-sub">일 ${num(red * 24, 0)} m³</small>` : ' <span class="blk-badge ok">절감 불필요</span>'}${red > 0 && mnf ? `<br><small class="fe-sub">목표 야간최소 ${num(Math.max(0, mnf.avg - red))} m³/h</small>` : ''}` : '<span class="fe-sub">-</span>')}
+        </div>
+        <div class="blk-sec"><span>수용가</span></div>
+        <div class="fe-grid blk-grid">
             ${row('수용가 수', `${num(st.consumers.length, 0)} 개`)}
             ${row('대수용가', `${num(st.large.length, 0)} 개 <small class="fe-sub">${num(st.largeDay)} m³/일</small>`)}
-            ${row('일평균 사용량', `${num(st.dayTotal)} m³/일 <small class="fe-sub">경계 안 수용가 합계</small>`)}
-            ${row('일공급량', y && y.supply !== null ? `${num(y.supply)} m³/일 <small class="fe-sub">${esc(y.supplyMonth)}</small>` : '-')}
-            ${row('최근 유수율', y && y.yld !== null ? `<b class="blk-yield">${num(y.yld)} %</b> <small class="fe-sub">${esc(y.yieldMonth)}</small>` : '-')}
-            ${row('일 부과량', y && y.billed !== null ? `${num(y.billed)} m³/일 <small class="fe-sub">${esc(y.billedMonth)}</small>` : '-')}
+            ${row('일평균 사용량', `${num(st.dayTotal)} m³/일 <small class="fe-sub">경계 안 수용가 합계</small>`, 'fe-span2')}
+        </div>
+        <div class="blk-sec"><span>지형 · 관로</span></div>
+        <div class="fe-grid blk-grid">
             ${row('최고 표고', '<span id="blkElevMax"><i class="fa-solid fa-spinner fa-spin"></i></span>')}
             ${row('최저 표고', '<span id="blkElevMin"><i class="fa-solid fa-spinner fa-spin"></i></span>')}
             ${row('면적', `${num(area / 1e6, 3)} km²`)}
@@ -229,11 +283,14 @@
             ${b.memo ? row('비고', `<span class="fe-val-sm">${esc(b.memo)}</span>`, 'fe-span2') : ''}
         </div>
         ${st.large.length ? `<details class="blk-large"><summary>대수용가 목록 (${st.large.length}개${st.large.length > 30 ? ', 사용량 상위 30' : ''})</summary><ul>${largeList}</ul></details>` : ''}
-        <div class="fe-hint"><i class="fa-solid fa-circle-info"></i>
-            수용가·사용량·연장은 지금 경계 안에 있는 시설로 계산합니다. 대수용가 = 일평균 100톤 이상 또는 구경 75mm 이상.
-            일공급량·유수율은 유수율분석 자료${yn ? `('${esc(yn.name)}' 기준${yn.how === 'consumer' ? `, 경계 안 수용가 ${Math.round(yn.share * 100)}%가 속한 소블록` : ''})` : '(같은 이름의 블록 자료 없음)'}입니다.
-            표고는 경계 안 수용가·관로 위치의 지형 표고(수치표고모델 90m)입니다.
-        </div>
+        <details class="blk-notes"><summary><i class="fa-solid fa-circle-info"></i> 값 기준</summary>
+            <ul>
+                <li>유수율·공급량·야간최소: 유수율분석 자료${yn ? ` '<b>${esc(yn.name)}</b>'${yn.how === 'consumer' ? ` (경계 안 수용가 ${Math.round(yn.share * 100)}%가 속한 소블록)` : ''}` : ' (같은 이름의 블록 자료 없음)'}</li>
+                <li>목표절감량 = (목표유수율 × 공급량 − 부과량) ÷ 목표유수율 ÷ 24${y && y.pMonth ? ` · ${esc(y.pMonth)} 기준` : ''} (목표유수율 관리와 같은 식)</li>
+                <li>수용가·사용량·연장: 지금 경계 안 시설로 계산 · 대수용가 = 일평균 100톤 이상 또는 75mm 이상</li>
+                <li>표고: 경계 안 수용가·관로 위치의 지형 표고 (수치표고모델 90m)</li>
+            </ul>
+        </details>
         <div class="blk-actions">
             <button type="button" class="fe-btn-wide" id="blkBtnEdit"><i class="fa-solid fa-up-down-left-right"></i> 경계 수정</button>
             <button type="button" class="fe-btn-wide" id="blkBtnVertex"><i class="fa-solid fa-draw-polygon"></i> 꼭지점 편집</button>
@@ -308,6 +365,8 @@
         insideStats,
         yieldInfo,
         yieldNameFor,
+        targetInfo,
+        recentMnf,
         elevation,
         clearShown: () => { shown = null; }
     };
