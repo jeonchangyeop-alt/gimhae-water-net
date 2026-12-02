@@ -13246,3 +13246,18 @@ body.theme-navy .blk-sec::after { background: #334155; }
     body.bs-printing .no-print { display: none !important; }
     body.bs-printing { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
+
+/* 1.공급량 분석: 보정 내역 버튼·제외일 칸 표시 (js/supplyAudit.js) */
+.sa-btn { background: #FFFBEB !important; border: 1px solid #F59E0B !important; color: #B45309 !important; font-weight: 700; padding: 4px 10px; display: inline-flex; align-items: center; gap: 5px; }
+.sa-btn:hover { background: #FEF3C7 !important; }
+.sa-btn-n { background: #F59E0B; color: #FFFFFF; border-radius: 999px; padding: 0 7px; font-size: 11px; }
+.sa-btn-n:empty { display: none; }
+.sa-btn-n.zero { background: #94A3B8; }
+#supplyDailyTbody td.sa-xday { position: relative; background-image: linear-gradient(225deg, #F59E0B 0 7px, transparent 7px); }
+.sa-range { font-weight: 700; color: #334155; font-size: 13px; align-self: center; }
+.sa-all { margin-left: auto; font-size: 12px; color: #475569; display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+.sa-list tbody tr { cursor: pointer; }
+.sa-list tbody tr:hover td { background: #FFFBEB; }
+.sa-list tr.sa-clean td { color: #94A3B8; }
+.sa-list td.sa-why { text-align: left; font-size: 12px; }
+.sa-ms { margin-right: auto; font-size: 11px; color: #94A3B8; }

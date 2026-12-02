@@ -52,8 +52,30 @@
      */
     function auditMonth(block, label, opts) {
         opts = opts || {};
+        const a = auditDates(block, periodOf(label), opts);
+        // 출처: 일자료로 계산됐으면 daily, 아니면 검증된 엑셀 계산값(verifiedYieldData)이 있으면 verified
+        const i = months().findIndex(m => m.label === label);
+        let shown = null, source = 'none';
+        if (a.used > 0) source = 'daily';
+        else {
+            const V = window.VERIFIED_YIELD_DATA || {};
+            const vs = V[block] || (typeof normalizeTopologySubBlockName === 'function' ? V[normalizeTopologySubBlockName(block)] : null);
+            if (vs && i >= 0 && has(vs.supply && vs.supply[i])) source = 'verified';
+        }
+        // 리포트에 실제로 나온 값 (창에서만: 시리즈 계산이 무거움)
+        if (!opts.light && i >= 0 && typeof getYieldBlockSeries === 'function') {
+            const sr = getYieldBlockSeries(block);
+            shown = { supply: sr.supply[i], mnf: sr.mnf[i] };
+        }
+        return Object.assign(a, { label, shown, source });
+    }
+
+    /**
+     * 한 블록의 날짜 목록(ds) 내역 - 공급량 분석(기간 선택)과 월 리포트가 함께 씀
+     */
+    function auditDates(block, ds, opts) {
+        opts = opts || {};
         const isSpecial = /배수지|정수장/.test(block);
-        const ds = periodOf(label);
         const kids = children(block);
         const rows = [];
         const reason = { none: 0, zero: 0, neg: 0, big: 0 };
@@ -79,25 +101,11 @@
             rows.push({ d, raw, kids: kidVals, net, use, why, rawN, netN, useN, whyN });
         });
         if (opts.inCache || !window.runWithNetFlowCache) run(); else window.runWithNetFlowCache(run);
-        // 출처: 일자료로 계산됐으면 daily, 아니면 검증된 엑셀 계산값(verifiedYieldData)이 있으면 verified
-        const i = months().findIndex(m => m.label === label);
-        let shown = null, source = 'none';
-        if (sN > 0) source = 'daily';
-        else {
-            const V = window.VERIFIED_YIELD_DATA || {};
-            const vs = V[block] || (typeof normalizeTopologySubBlockName === 'function' ? V[normalizeTopologySubBlockName(block)] : null);
-            if (vs && i >= 0 && has(vs.supply && vs.supply[i])) source = 'verified';
-        }
-        // 리포트에 실제로 나온 값 (창에서만: 시리즈 계산이 무거움)
-        if (!opts.light && i >= 0 && typeof getYieldBlockSeries === 'function') {
-            const s = getYieldBlockSeries(block);
-            shown = { supply: s.supply[i], mnf: s.mnf[i] };
-        }
         return {
-            block, label, rows, kids, isSpecial,
+            block, rows, kids, isSpecial,
             used: sN, excluded: ds.length - sN, total: ds.length, reason,
-            supplyAvg: sN ? sSum / sN : null, mnfAvg: nN ? nSum / nN : null, mnfUsed: nN,
-            shown, source
+            supplyAvg: sN ? sSum / sN : null, mnfAvg: nN ? nSum / nN : null, mnfUsed: nN, mnfExcluded: ds.length - nN,
+            source: sN > 0 ? 'daily' : 'none'
         };
     }
 
@@ -148,12 +156,13 @@
     }
 
     // ───────────────────────── 내역 창 ─────────────────────────
-    function openModal(block, label) {
-        const blocks = (typeof getAllYieldReportBlocks === 'function') ? getAllYieldReportBlocks() : [];
+    // range: {from, to, dates, onBack} 이면 공급량 분석의 기간 내역
+    function openModal(block, label, range) {
+        const blocks = range ? (range.blocks || window.SUPPLY_BLOCKS_94 || []) : ((typeof getAllYieldReportBlocks === 'function') ? getAllYieldReportBlocks() : []);
         block = block || (typeof currentYieldSelectedBlock !== 'undefined' ? currentYieldSelectedBlock : blocks[0]);
         const ms = months();
         label = label || (ms.length ? ms[ms.length - 1].label : '');
-        const a = auditMonth(block, label);
+        const a = range ? Object.assign(auditDates(block, range.dates), { label: `${range.from} ~ ${range.to}`, shown: null }) : auditMonth(block, label);
         let w = $('saModal');
         if (w) w.remove();
         w = document.createElement('div');
@@ -168,20 +177,25 @@
             r.neg ? `<span class="sa-chip">차감 후 0 이하 ${r.neg}일</span>` : '',
             r.big ? `<span class="sa-chip warn">튀는 값 ${r.big}일</span>` : ''
         ].join('');
-        const srcTxt = a.source === 'daily' ? '클라우드 일자료로 계산' : a.source === 'verified' ? '클라우드 일자료가 없어 검증된 엑셀 계산값(verifiedYieldData) 사용' : '자료 없음';
+        const srcTxt = range ? (a.used ? '선택 기간 일자료 (공급량 분석 표와 같은 값)' : '선택 기간에 쓸 수 있는 자료 없음')
+            : a.source === 'daily' ? '클라우드 일자료로 계산' : a.source === 'verified' ? '클라우드 일자료가 없어 검증된 엑셀 계산값(verifiedYieldData) 사용' : '자료 없음';
         w.innerHTML = `<div class="svm-card sa-card" role="dialog">
             <div class="svm-head"><b><i class="fa-solid fa-magnifying-glass-chart" style="color:#D97706"></i> 공급량 보정 내역</b><button type="button" class="svm-x" title="닫기"><i class="fa-solid fa-xmark"></i></button></div>
             <div class="svm-body">
                 <div class="svm-row">
+                    ${range && range.onBack ? '<button type="button" class="svm-btn" id="saBack"><i class="fa-solid fa-arrow-left"></i> 목록</button>' : ''}
                     <select class="svm-input" id="saBlock">${blocks.map(b => `<option ${b === block ? 'selected' : ''}>${esc(b)}</option>`).join('')}</select>
-                    <select class="svm-input" id="saMonth" style="max-width:130px">${ms.map(m => `<option ${m.label === label ? 'selected' : ''}>${esc(m.label)}</option>`).join('')}</select>
+                    ${range ? `<span class="sa-range">${esc(range.from)} ~ ${esc(range.to)}</span>` : `<select class="svm-input" id="saMonth" style="max-width:130px">${ms.map(m => `<option ${m.label === label ? 'selected' : ''}>${esc(m.label)}</option>`).join('')}</select>`}
                 </div>
                 <div class="sa-summary">
-                    <div><span>리포트 공급량</span><b>${fmt(a.shown && a.shown.supply)} m³/일</b></div>
+                    ${range ? `<div><span>기간 평균 공급량</span><b>${fmt(a.supplyAvg)} m³/일</b></div>
+                    <div><span>기간 평균 야간최소</span><b>${fmt(a.mnfAvg, 1)} m³/h</b></div>
+                    <div><span>사용 / 전체</span><b>${a.used} / ${a.total}일</b></div>` : `<div><span>리포트 공급량</span><b>${fmt(a.shown && a.shown.supply)} m³/일</b></div>
                     <div><span>리포트 야간최소</span><b>${fmt(a.shown && a.shown.mnf, 1)} m³/h</b></div>
-                    <div><span>계산 기간</span><b>${esc(a.rows.length ? a.rows[0].d.slice(5) + ' ~ ' + a.rows[a.rows.length - 1].d.slice(5) : '-')}</b></div>
+                    <div><span>계산 기간</span><b>${esc(a.rows.length ? a.rows[0].d.slice(5) + ' ~ ' + a.rows[a.rows.length - 1].d.slice(5) : '-')}</b></div>`}
                 </div>
                 <div class="sa-src ${a.source}">${esc(srcTxt)}${a.source === 'daily' ? ` · ${a.total}일 중 ${a.used}일 평균 = <b>${fmt(a.supplyAvg)}</b>` : ''}</div>
+                ${range ? '<div class="svm-note">공급량 분석 표에는 계측값을 그대로 보여 주고, 아래에서 \'제외\'로 표시된 날은 유수율 리포트의 월 공급량·야간최소 평균을 낼 때 빠지는 날입니다.</div>' : ''}
                 <div class="sa-chips">${chips}</div>
                 ${kidsTxt ? `<div class="svm-note">하루 공급량 = ${esc(block)} 계측값 ${esc(kidsTxt)} (계통 종속 차감)</div>` : ''}
                 <div class="sa-table-wrap"><table class="nm-tbl sa-table">
@@ -209,18 +223,138 @@
         w.querySelector('.svm-x').onclick = close;
         w.querySelector('[data-x]').onclick = close;
         w.addEventListener('click', (e) => { if (e.target === w) close(); });
-        $('saBlock').onchange = (e) => openModal(e.target.value, $('saMonth').value);
-        $('saMonth').onchange = (e) => openModal($('saBlock').value, e.target.value);
+        $('saBlock').onchange = (e) => openModal(e.target.value, range ? null : $('saMonth').value, range);
+        if ($('saMonth')) $('saMonth').onchange = (e) => openModal($('saBlock').value, e.target.value);
+        if ($('saBack')) $('saBack').onclick = () => { close(); range.onBack(); };
         $('saXlsx').onclick = () => {
             if (typeof XLSX === 'undefined') return;
             const head = ['날짜', '계측 공급량', ...(a.kids.length ? ['하위 블록'] : []), '순공급량', '공급량 사용', '제외 사유', '야간최소', '야간최소 사용', '제외 사유'];
-            const aoa = [[`${block} ${label} 공급량 보정 내역`], [srcTxt], head, ...a.rows.map(x => [x.d, x.raw, ...(a.kids.length ? [x.kids.map(k => `${k.name} ${has(k.v) ? Math.round(k.v) : '-'}`).join(', ')] : []), has(x.net) ? Math.round(x.net) : '', x.use ? '사용' : '제외', x.why, has(x.netN) ? x.netN : '', x.useN ? '사용' : '제외', x.whyN]),
+            const aoa = [[`${block} ${a.label || label} 공급량 보정 내역`], [srcTxt], head, ...a.rows.map(x => [x.d, x.raw, ...(a.kids.length ? [x.kids.map(k => `${k.name} ${has(k.v) ? Math.round(k.v) : '-'}`).join(', ')] : []), has(x.net) ? Math.round(x.net) : '', x.use ? '사용' : '제외', x.why, has(x.netN) ? x.netN : '', x.useN ? '사용' : '제외', x.whyN]),
                 [], ['사용 일수', a.used, '평균', a.supplyAvg ? Math.round(a.supplyAvg) : '']];
             const wb = XLSX.utils.book_new();
             XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), '보정내역');
-            XLSX.writeFile(wb, `공급량보정_${block}_${label.replace(/\s/g, '')}.xlsx`);
+            XLSX.writeFile(wb, `공급량보정_${block}_${String(a.label || label).replace(/\s/g, '').replace(/~/g, '_')}.xlsx`);
         };
     }
 
-    window.SupplyAudit = { auditMonth, decorateMatrix, openModal };
+    // ───────────────────────── 1. 공급량 분석 (기간 선택) ─────────────────────────
+    function supplyRange() {
+        const dates = (typeof currentActiveSupplyDates !== 'undefined' && currentActiveSupplyDates) ? currentActiveSupplyDates.slice() : [];
+        const blocks = window.SUPPLY_BLOCKS_94 || [];
+        return { dates, from: dates[0] || '', to: dates[dates.length - 1] || '', blocks };
+    }
+    function reasonText(r, a) {
+        const parts = [];
+        if (r.none) parts.push(`자료 없음 ${r.none}일`);
+        if (r.zero) parts.push(`계측값 0 ${r.zero}일`);
+        if (r.neg) parts.push(`차감 후 0 이하 ${r.neg}일`);
+        if (r.big) parts.push(`튀는 값 ${r.big}일`);
+        if (a && a.mnfExcluded) parts.push(`야간최소 제외 ${a.mnfExcluded}일`);
+        return parts;
+    }
+    // 기간 안 모든 블록 계산 (한 번에 캐시 안에서)
+    function auditSupplyRange(R) {
+        const out = [];
+        const run = () => R.blocks.forEach(b => out.push(auditDates(b, R.dates, { inCache: true })));
+        if (window.runWithNetFlowCache) window.runWithNetFlowCache(run); else run();
+        return out;
+    }
+    function openSupplyList(showAll) {
+        const R = supplyRange();
+        if (!R.dates.length) return;
+        const t0 = performance.now();
+        const list = auditSupplyRange(R);
+        const fixed = list.filter(a => a.excluded > 0 || a.mnfExcluded > 0);
+        fixed.sort((a, c) => (c.excluded - a.excluded) || (c.mnfExcluded - a.mnfExcluded));
+        const shown = showAll ? list.slice().sort((a, c) => (c.excluded - a.excluded) || (c.mnfExcluded - a.mnfExcluded)) : fixed;
+        const sumR = { none: 0, zero: 0, neg: 0, big: 0 };
+        fixed.forEach(a => Object.keys(sumR).forEach(k => { sumR[k] += a.reason[k]; }));
+        let w = $('saListModal');
+        if (w) w.remove();
+        w = document.createElement('div');
+        w.id = 'saListModal';
+        w.className = 'svm-backdrop';
+        const region = (b) => (typeof getBlockRegion === 'function' ? getBlockRegion(b) : '');
+        w.innerHTML = `<div class="svm-card sa-card" role="dialog">
+            <div class="svm-head"><b><i class="fa-solid fa-magnifying-glass-chart" style="color:#D97706"></i> 공급량 보정 내역 · 블록 목록</b><button type="button" class="svm-x" title="닫기"><i class="fa-solid fa-xmark"></i></button></div>
+            <div class="svm-body">
+                <div class="sa-summary">
+                    <div><span>기간</span><b>${esc(R.from)} ~ ${esc(R.to)} (${R.dates.length}일)</b></div>
+                    <div><span>보정(제외일) 있는 블록</span><b>${fixed.length} / ${list.length}개</b></div>
+                    <div><span>제외한 날 합계</span><b>${fixed.reduce((s, a) => s + a.excluded, 0)}일</b></div>
+                </div>
+                <div class="sa-chips">
+                    ${sumR.none ? `<span class="sa-chip">자료 없음 ${sumR.none}일</span>` : ''}
+                    ${sumR.zero ? `<span class="sa-chip">0 (계측 없음) ${sumR.zero}일</span>` : ''}
+                    ${sumR.neg ? `<span class="sa-chip">차감 후 0 이하 ${sumR.neg}일</span>` : ''}
+                    ${sumR.big ? `<span class="sa-chip warn">튀는 값 ${sumR.big}일</span>` : ''}
+                    <label class="sa-all"><input type="checkbox" id="saListAll" ${showAll ? 'checked' : ''}> 보정 없는 블록도 보기</label>
+                </div>
+                <div class="svm-note">공급량 분석 표의 값은 계측값 그대로이고, 여기서 '제외'한 날은 유수율 리포트의 월 평균을 낼 때 빠집니다. 줄을 누르면 날짜별 내역을 봅니다.</div>
+                <div class="sa-table-wrap"><table class="nm-tbl sa-table sa-list">
+                    <thead><tr><th>블록</th><th>권역</th><th>공급량 사용</th><th>제외 사유</th><th>기간 평균</th></tr></thead>
+                    <tbody>${shown.length ? shown.map(a => `<tr data-b="${esc(a.block)}" class="${a.excluded || a.mnfExcluded ? '' : 'sa-clean'}">
+                        <td><b>${esc(a.block)}</b></td><td>${esc(region(a.block))}</td>
+                        <td>${a.used} / ${a.total}일${a.excluded ? ` <span class="sa-no">−${a.excluded}</span>` : ''}</td>
+                        <td class="sa-why">${esc(reasonText(a.reason, a).join(', ') || '없음')}</td>
+                        <td>${fmt(a.supplyAvg)}</td></tr>`).join('') : '<tr><td colspan="5" style="text-align:center;padding:20px;color:#64748B">이 기간에 보정(제외)한 날이 있는 블록이 없습니다.</td></tr>'}</tbody>
+                </table></div>
+            </div>
+            <div class="svm-foot"><span class="sa-ms">${Math.round(performance.now() - t0)}ms</span><button type="button" class="svm-btn" id="saListXlsx"><i class="fa-solid fa-file-excel"></i> 엑셀</button><button type="button" class="svm-btn primary" data-x>닫기</button></div></div>`;
+        document.body.appendChild(w);
+        const close = () => w.remove();
+        w.querySelector('.svm-x').onclick = close;
+        w.querySelector('[data-x]').onclick = close;
+        w.addEventListener('click', (e) => { if (e.target === w) close(); });
+        $('saListAll').onchange = (e) => openSupplyList(e.target.checked);
+        w.querySelector('tbody').onclick = (e) => {
+            const tr = e.target.closest('tr[data-b]');
+            if (!tr) return;
+            const b = tr.dataset.b;
+            close();
+            // 왼쪽 표·오른쪽 차트도 그 블록으로
+            if (typeof selectSupplyBlock === 'function') { try { selectSupplyBlock(b); } catch (er) {} }
+            openModal(b, null, Object.assign({}, R, { onBack: () => openSupplyList(showAll) }));
+        };
+        $('saListXlsx').onclick = () => {
+            if (typeof XLSX === 'undefined') return;
+            const aoa = [[`공급량 보정 내역 ${R.from} ~ ${R.to}`], ['블록', '권역', '사용 일수', '전체 일수', '제외 일수', '자료 없음', '0', '차감 후 0 이하', '튀는 값', '야간최소 제외', '기간 평균 공급량']];
+            shown.forEach(a => aoa.push([a.block, region(a.block), a.used, a.total, a.excluded, a.reason.none, a.reason.zero, a.reason.neg, a.reason.big, a.mnfExcluded, a.supplyAvg ? Math.round(a.supplyAvg) : '']));
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), '보정블록');
+            XLSX.writeFile(wb, `공급량보정_블록목록_${R.from}_${R.to}.xlsx`);
+        };
+    }
+    // 공급량 분석 표: 리포트 평균에서 빠지는 날의 칸에 표시 + 버튼 개수
+    function decorateSupplyTable() {
+        const tbody = $('supplyDailyTbody');
+        const R = supplyRange();
+        const btnN = $('btnSupplyAuditN');
+        if (!tbody || !R.dates.length) return;
+        const t0 = performance.now();
+        let nBlk = 0;
+        const run = () => tbody.querySelectorAll('td.sticky-col-1[data-block]').forEach(td => {
+            const b = td.dataset.block;
+            const tr1 = td.parentElement, tr2 = tr1.nextElementSibling;
+            const a = auditDates(b, R.dates, { inCache: true });
+            if (a.excluded || a.mnfExcluded) nBlk++;
+            const cells1 = tr1.querySelectorAll('td.date-col'), cells2 = tr2 ? tr2.querySelectorAll('td.date-col') : [];
+            a.rows.forEach((x, i) => {
+                if (!x.use && cells1[i]) { cells1[i].classList.add('sa-xday'); cells1[i].title = `${b} ${x.d}: 월 평균에서 제외 (${x.why})`; }
+                if (!x.useN && cells2[i]) { cells2[i].classList.add('sa-xday'); cells2[i].title = `${b} ${x.d}: 야간최소 평균에서 제외 (${x.whyN})`; }
+            });
+        });
+        if (window.runWithNetFlowCache) window.runWithNetFlowCache(run); else run();
+        // 버튼 숫자는 전체 94개 블록 기준
+        if (btnN) {
+            let n = 0;
+            const all = () => R.blocks.forEach(b => { const a = auditDates(b, R.dates, { inCache: true }); if (a.excluded || a.mnfExcluded) n++; });
+            if (window.runWithNetFlowCache) window.runWithNetFlowCache(all); else all();
+            btnN.textContent = n ? `${n}개 블록` : '없음';
+            btnN.classList.toggle('zero', !n);
+        }
+        console.debug(`[SupplyAudit] 공급량 표 제외일 표시 ${Math.round(performance.now() - t0)}ms`);
+    }
+
+    window.SupplyAudit = { auditMonth, auditDates, decorateMatrix, openModal, openSupplyList, decorateSupplyTable };
 })();

@@ -23,7 +23,7 @@
     <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0"></script>
     <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.0.1"></script>
     <!-- 커스텀 스타일 -->
-    <link rel="stylesheet" href="css/style.css?v=20261202U">
+    <link rel="stylesheet" href="css/style.css?v=20261203A">
 </head>
 <body>
 
@@ -431,6 +431,7 @@
                                         <span>~</span>
                                         <input type="date" id="supplyEndDate" class="dash-input-sm" style="width:125px;">
                                         <button id="btnApplySupplyFilter" class="dash-btn-sm primary" style="padding:4px 10px;">조회</button>
+                                        <button type="button" id="btnSupplyAudit" class="dash-btn-sm sa-btn" title="선택 기간에 유수율 리포트 월 평균에서 빠지는 날(자료 없음·0·튀는 값)이 있는 블록 보기" onclick="window.SupplyAudit &amp;&amp; window.SupplyAudit.openSupplyList()"><i class="fa-solid fa-triangle-exclamation"></i> 보정 내역 <span id="btnSupplyAuditN" class="sa-btn-n"></span></button>
                                     </div>
                                 </div>
                                 <div class="supply-filter-row">
@@ -3313,9 +3314,9 @@
 <script src="js/netManage.js?v=20261202D"></script>
 <script src="js/surveyTargets.js?v=20261202D"></script>
 <script src="js/modernManage.js?v=20261202G"></script>
-<script src="js/supplyAudit.js?v=20261202O"></script>
+<script src="js/supplyAudit.js?v=20261203A"></script>
 <script src="js/blockSheet.js?v=20261202U"></script>
-<script src="js/app.js?v=20261202P"></script>
+<script src="js/app.js?v=20261203A"></script>
 
 <script>
     // 카카오톡 인앱 브라우저 감지 시 안내 및 크롬 전환

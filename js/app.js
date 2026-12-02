@@ -1820,6 +1820,7 @@ function renderDashboardSupply() {
             });
 
             tbody.innerHTML = html;
+            if (window.SupplyAudit && window.SupplyAudit.decorateSupplyTable) { try { window.SupplyAudit.decorateSupplyTable(); } catch (e) { console.warn('[SupplyAudit]', e); } }
         }
     }
 
