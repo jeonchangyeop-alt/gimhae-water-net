@@ -105,6 +105,16 @@
         return '';
     }
 
+    // '내외5블록' → '내외5', '불암동3블록' → '불암3', '구산 1블록' → '구산1'
+    function normBlk(n) { return String(n || '').replace(/\s+/g, '').replace(/블록$/, '').replace(/^([가-힣]{2,})동(\d)/, '$1$2'); }
+    // 유량계 이름의 블록: '내외4메인' → '내외4', '진영3-7총괄' → '진영3-7', '유량계 194' → null
+    function meterOwner(name) {
+        const t = String(name || '').replace(/\s+/g, '');
+        if (/^유량계/.test(t)) return null;
+        const mt = t.match(/^([가-힣]+\d+(?:-\d+)?)/);
+        return mt ? normBlk(mt[1]) : null;
+    }
+
     function gatherStats(b) {
         const m = mm(), le = LE();
         const cs = b.coordinates, bb = le.bboxOf(cs);
@@ -116,16 +126,30 @@
         const y = yn ? window.BlockInfo.yieldInfo(yn.name) : null;
         const tg = yn && window.BlockInfo.targetInfo ? window.BlockInfo.targetInfo(yn.name) : null;
         const g = m.gisData;
-        const near = (lat, lng) => inRing(lat, lng, cs) || edgeInfo(lat, lng, cs).dist < 120;
-        const fac = {
-            reservoirs: (g.reservoirs || []).filter(r => r.lat && near(r.lat, r.lng)),
-            boosters: (g.boosters || []).filter(r => r.lat && near(r.lat, r.lng)),
-            meters: (g.flowMeters || []).filter(r => r.lat && near(r.lat, r.lng)),
-            prv: q(m.spatialIndexValves).filter(v => v.cde === 'SA204' && !v._deleted && near(v.lat, v.lng))
-        };
+        const inside = (lat, lng) => inRing(lat, lng, cs);
         const subs = blocksAll().filter(o => o.id !== b.id && o.coordinates.length >= 3 && le.ringAreaM2(o.coordinates) < le.ringAreaM2(cs) * 0.9 && (() => {
             const c = le.bboxOf(o.coordinates); return inRing((c[0] + c[1]) / 2, (c[2] + c[3]) / 2, cs);
         })());
+        // 유량계: 이름의 블록(예: '내외4메인' → 내외4)으로 주인을 봄.
+        //  - 이 블록(또는 안쪽 소블록) 이름이면 경계 30m 밖까지 넣고, 다른 블록 이름이면 경계 안에 있어도 뺌
+        //  - 이름에 블록이 없으면(수용가 유량계 등) 경계 안에 있을 때만
+        const own = new Set([yn ? yn.name : '', normBlk(b.name)]);
+        subs.forEach(o => {
+            own.add(normBlk(o.name));
+            try { const sy = window.BlockInfo.yieldNameFor(o, window.BlockInfo.insideStats(o)); if (sy) own.add(sy.name); } catch (e) {}
+        });
+        const meterOk = (r) => {
+            const ow = meterOwner(r.name);
+            if (!ow) return inside(r.lat, r.lng);
+            if (!own.has(ow)) return false;
+            return inside(r.lat, r.lng) || edgeInfo(r.lat, r.lng, cs).dist < 30;
+        };
+        const fac = {
+            reservoirs: (g.reservoirs || []).filter(r => r.lat && inside(r.lat, r.lng)),
+            boosters: (g.boosters || []).filter(r => r.lat && inside(r.lat, r.lng)),
+            meters: (g.flowMeters || []).filter(r => r.lat && meterOk(r)),
+            prv: q(m.spatialIndexValves).filter(v => v.cde === 'SA204' && !v._deleted && inside(v.lat, v.lng))
+        };
         const mnf = yn && window.BlockInfo.recentMnf ? window.BlockInfo.recentMnf(yn.name) : null;
         return {
             lm, lm2, sp, st, yn, y, tg, fac, subs, mnf, sys: yn ? supplySystem(yn.name) : '',
@@ -187,12 +211,68 @@
     function restylePipes() {
         maps.forEach(m => (m._bsPipes || []).forEach(([pl, kind, k]) => pl.setStyle(pipeStyle(kind, k))));
     }
-    function applyLabelScale() { document.documentElement.style.setProperty('--bs-lbl', String(opt.ls || 1)); }
+    function applyLabelScale() {
+        document.documentElement.style.setProperty('--bs-lbl', String(opt.ls || 1));
+        maps.forEach(m => { if (m._bsFacs) declutter(m); });
+    }
     function inverseMask(map, cs, renderer) {
         const world = [[-85, -180], [-85, 180], [85, 180], [85, -180]];
         L.polygon([world, cs], { renderer, interactive: false, stroke: false, fillColor: '#4B5563', fillOpacity: 0.55 }).addTo(map);
         L.polygon(cs, { renderer, interactive: false, fill: false, color: '#FFFFFF', weight: 6, opacity: 0.9 }).addTo(map);
         L.polygon(cs, { renderer, interactive: false, fill: false, color: '#111827', weight: 3, dashArray: '12 7' }).addTo(map);
+    }
+    // 지도 위 시설물 표시(심볼+라벨) 겹침 정리. 확대 단계가 바뀔 때마다 다시 함
+    const SYM_GAP = 13;   // 심볼 중심 사이 최소 거리(px): 심볼(15~20px)이 살짝만 겹침
+    function declutter(map) {
+        const items = (map._bsFacs || []).map(mk => {
+            const el = mk.getElement && mk.getElement();
+            const box = el && el.querySelector('.bs-fac');
+            if (!box) return null;
+            const p = map.latLngToContainerPoint(mk.getLatLng());
+            const symEl = box.querySelector('.bs-sym');
+            const lbl = box.querySelector('.bs-fac-lbl');
+            return { box, lbl, sym: !!symEl, x: p.x, y: p.y, dx: 0, dy: 0, sw: symEl ? symEl.offsetWidth : 0, sh: symEl ? symEl.offsetHeight : 0, pri: mk._bsPri || 5 };
+        }).filter(Boolean);
+        const syms = items.filter(o => o.sym);
+        // 1. 심볼 비키기 (몇 번 되풀이)
+        for (let it = 0; it < 4; it++) {
+            for (let i = 0; i < syms.length; i++) for (let j = i + 1; j < syms.length; j++) {
+                const a = syms[i], c = syms[j];
+                let vx = (c.x + c.dx) - (a.x + a.dx), vy = (c.y + c.dy) - (a.y + a.dy);
+                let d = Math.hypot(vx, vy);
+                if (d >= SYM_GAP) continue;
+                if (d < 0.5) { vx = 1; vy = 0; d = 1; }
+                const push = (SYM_GAP - d) / 2;
+                a.dx -= vx / d * push; a.dy -= vy / d * push;
+                c.dx += vx / d * push; c.dy += vy / d * push;
+            }
+        }
+        syms.forEach(o => { o.box.style.transform = `translate(calc(-50% + ${o.dx.toFixed(1)}px), calc(-50% + ${o.dy.toFixed(1)}px))`; });
+        // 2. 라벨 자리 고르기: 다른 심볼·이미 놓은 라벨과 겹치지 않는 곳
+        const rects = syms.map(o => ({ x: o.x + o.dx - o.sw / 2, y: o.y + o.dy - o.sh / 2, w: o.sw, h: o.sh }));
+        items.filter(o => !o.sym && o.lbl).forEach(o => { rects.push({ x: o.x - o.lbl.offsetWidth / 2, y: o.y - o.lbl.offsetHeight / 2, w: o.lbl.offsetWidth, h: o.lbl.offsetHeight }); });
+        const hit = (r) => { let s = 0; for (const q of rects) { const ox = Math.min(r.x + r.w, q.x + q.w) - Math.max(r.x, q.x), oy = Math.min(r.y + r.h, q.y + q.h) - Math.max(r.y, q.y); if (ox > 0 && oy > 0) s += ox * oy; } return s; };
+        syms.filter(o => o.lbl).sort((a, c) => a.pri - c.pri).forEach(o => {
+            const w = o.lbl.offsetWidth, h = o.lbl.offsetHeight, g = 3;
+            const cx = o.x + o.dx, cy = o.y + o.dy, hw = o.sw / 2, hh = o.sh / 2;
+            const cand = o.box.classList.contains('bv')
+                ? [[cx + hw - 2, cy - hh - h + 4], [cx - hw - w + 2, cy - hh - h + 4], [cx + hw - 2, cy + hh - 4], [cx - hw - w + 2, cy + hh - 4], [cx + hw + g, cy - h / 2], [cx - hw - g - w, cy - h / 2]]
+                : [[cx + hw + g, cy - h / 2], [cx - hw - g - w, cy - h / 2], [cx - w / 2, cy - hh - g - h], [cx - w / 2, cy + hh + g], [cx + hw + g, cy - hh - h], [cx + hw + g, cy + hh], [cx - hw - g - w, cy - hh - h], [cx - hw - g - w, cy + hh],
+                    [cx + hw + g, cy - h * 1.5 - g], [cx + hw + g, cy + h / 2 + g], [cx - hw - g - w, cy - h * 1.5 - g], [cx - hw - g - w, cy + h / 2 + g]];
+            let best = null, bs = Infinity;
+            for (const [x, y] of cand) { const sc = hit({ x, y, w, h }); if (sc < bs) { bs = sc; best = [x, y]; if (!sc) break; } }
+            rects.push({ x: best[0], y: best[1], w, h });
+            // .bs-fac 상자 왼쪽 위 = 심볼 중심 - 심볼 크기/2
+            o.lbl.style.left = `${(best[0] - (cx - hw)).toFixed(1)}px`;
+            o.lbl.style.top = `${(best[1] - (cy - hh)).toFixed(1)}px`;
+            o.lbl.style.marginLeft = '0';
+        });
+    }
+    function facMarker(map, ll, icon, pri, z) {
+        const mk = L.marker(ll, { icon, interactive: false, zIndexOffset: z || 0 }).addTo(map);
+        mk._bsPri = pri;
+        (map._bsFacs = map._bsFacs || []).push(mk);
+        return mk;
     }
     function facIcon(html, label, cls) {
         return L.divIcon({ className: 'bs-fac-wrap', html: `<div class="bs-fac ${cls || ''}">${html}${label ? `<span class="bs-fac-lbl">${esc(label)}</span>` : ''}</div>`, iconSize: [0, 0], iconAnchor: [0, 0] });
@@ -205,11 +285,12 @@
         const sym = (t, s) => (typeof gisFacilitySymbolHtml === 'function' ? gisFacilitySymbolHtml(t, s) : '');
         S.fac.reservoirs.forEach(r => {
             const nm = (r.info && r.info.srv) || r.name;
-            L.marker([r.lat, r.lng], { icon: facIcon(`<i class="bs-sym" style="width:20px;height:20px">${sym(r.cde === 'SA113' ? 'SA113' : 'SA114', 20)}</i>`, nm, 'res'), interactive: false }).addTo(map);
+            facMarker(map, [r.lat, r.lng], facIcon(`<i class="bs-sym" style="width:20px;height:20px">${sym(r.cde === 'SA113' ? 'SA113' : 'SA114', 20)}</i>`, nm, 'res'), 1, 300);
         });
-        S.fac.boosters.forEach(r => L.marker([r.lat, r.lng], { icon: facIcon(`<i class="bs-sym" style="width:16px;height:16px">${sym('SA206', 16)}</i>`, r.name, 'bst'), interactive: false }).addTo(map));
-        S.fac.meters.forEach(r => L.marker([r.lat, r.lng], { icon: facIcon(`<i class="bs-sym" style="width:15px;height:15px">${sym('SA117', 15)}</i>`, r.name, 'mtr'), interactive: false }).addTo(map));
-        S.fac.prv.forEach(v => L.marker([v.lat, v.lng], { icon: facIcon(`<i class="bs-sym" style="width:18px;height:18px">${PRV_SVG}</i>`, `감압밸브${v.dia ? ' Ø' + v.dia : ''}`, 'prv'), interactive: false }).addTo(map));
+        S.fac.boosters.forEach(r => facMarker(map, [r.lat, r.lng], facIcon(`<i class="bs-sym" style="width:16px;height:16px">${sym('SA206', 16)}</i>`, r.name, 'bst'), 2, 250));
+        S.fac.prv.forEach(v => facMarker(map, [v.lat, v.lng], facIcon(`<i class="bs-sym" style="width:18px;height:18px">${PRV_SVG}</i>`, `감압밸브${v.dia ? ' Ø' + v.dia : ''}`, 'prv'), 3, 150));
+        // 유량계는 감압밸브 위에 (심볼이 살짝만 겹치게 비키므로 둘 다 보임)
+        S.fac.meters.forEach(r => facMarker(map, [r.lat, r.lng], facIcon(`<i class="bs-sym" style="width:15px;height:15px">${sym('SA117', 15)}</i>`, r.name, 'mtr'), 4, 200));
     }
     function valveBadge(no, cand) {
         return L.divIcon({ className: 'bs-fac-wrap', html: `<div class="bs-fac bv"><i class="bs-sym bs-bv">${valveSvg(cand ? '#F59E0B' : '#E11D2A')}</i><span class="bs-fac-lbl bv ${cand ? 'cand' : ''}">${no}</span></div>`, iconSize: [0, 0], iconAnchor: [0, 0] });
@@ -225,16 +306,18 @@
         S.subs.forEach(o => {
             L.polygon(o.coordinates, { renderer, interactive: false, fill: false, color: '#DC2626', weight: 2, dashArray: '6 5', opacity: 0.9 }).addTo(map);
             const c = LE().bboxOf(o.coordinates);
-            L.marker([(c[0] + c[1]) / 2, (c[2] + c[3]) / 2], { icon: facIcon('', o.name, 'sub'), interactive: false }).addTo(map);
+            facMarker(map, [(c[0] + c[1]) / 2, (c[2] + c[3]) / 2], facIcon('', o.name, 'sub'), 9, 0);
         });
         addFacilities(map, S);
-        valves.forEach(v => L.marker([v.lat, v.lng], { icon: valveBadge(v.no, v.src === 'cand'), interactive: false, zIndexOffset: 500 }).addTo(map));
+        valves.forEach(v => facMarker(map, [v.lat, v.lng], valveBadge(v.no, v.src === 'cand'), 5, 500));
         const fit = () => {
             map.invalidateSize();
             map.fitBounds(L.latLngBounds(b.coordinates), { paddingTopLeft: [50, 50], paddingBottomRight: [50, STRIP_H + 40], animate: false });
         };
         fit();
         map._bsFit = fit;
+        map.on('zoomend', () => declutter(map));
+        declutter(map);
         track(map, t);
         return map;
     }
