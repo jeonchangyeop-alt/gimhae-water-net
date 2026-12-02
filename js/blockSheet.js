@@ -297,7 +297,7 @@
     }
 
     function buildMainMap(el, b, S, valves) {
-        const map = L.map(el, { zoomControl: false, attributionControl: false, zoomSnap: 0, zoomDelta: 0.25, scrollWheelZoom: false, doubleClickZoom: false, boxZoom: false, keyboard: false, fadeAnimation: false, zoomAnimation: false, preferCanvas: true });
+        const map = L.map(el, { zoomControl: false, attributionControl: false, zoomSnap: 0, zoomDelta: 0.25, scrollWheelZoom: true, wheelPxPerZoomLevel: 140, wheelDebounceTime: 30, doubleClickZoom: false, boxZoom: false, keyboard: false, fadeAnimation: false, zoomAnimation: false, preferCanvas: true });
         const t = tileLayer();
         if (t) t.addTo(map);
         const renderer = L.canvas({ padding: 0.2 });
