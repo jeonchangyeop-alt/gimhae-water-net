@@ -23,7 +23,7 @@
     <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0"></script>
     <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.0.1"></script>
     <!-- 커스텀 스타일 -->
-    <link rel="stylesheet" href="css/style.css?v=20261202Q">
+    <link rel="stylesheet" href="css/style.css?v=20261202R">
 </head>
 <body>
 
@@ -2548,6 +2548,9 @@
                     <option value="none">배경 없음</option>
                 </select>
                 <label class="bs-tb-chk" title="블록 경계 5m 안의 제수변을 경계밸브 '후보'로 상세도에 넣음"><input type="checkbox" id="bsCand"> 경계밸브 후보 (경계 5m 안 제수변)</label>
+                <span class="bs-tb-rng" title="관로 두께 (두 번 누르면 100%)">관 두께 <input type="range" id="bsPw" min="0.4" max="3" step="0.1"><em id="bsPwV"></em></span>
+                <span class="bs-tb-rng" title="관로 진하기 (두 번 누르면 100%)">관 진하기 <input type="range" id="bsPd" min="0.3" max="2.6" step="0.1"><em id="bsPdV"></em></span>
+                <span class="bs-tb-rng" title="시설물 라벨 크기 (두 번 누르면 100%)">라벨 크기 <input type="range" id="bsLs" min="0.6" max="2" step="0.05"><em id="bsLsV"></em></span>
                 <button type="button" id="bsPrint" class="bs-tb-btn"><i class="fa-solid fa-print"></i> 인쇄·PDF (A3 가로)</button>
                 <span id="bsMsg" class="bs-tb-msg"></span>
             </div>
@@ -3310,7 +3313,7 @@
 <script src="js/surveyTargets.js?v=20261202D"></script>
 <script src="js/modernManage.js?v=20261202G"></script>
 <script src="js/supplyAudit.js?v=20261202O"></script>
-<script src="js/blockSheet.js?v=20261202Q"></script>
+<script src="js/blockSheet.js?v=20261202R"></script>
 <script src="js/app.js?v=20261202P"></script>
 
 <script>
