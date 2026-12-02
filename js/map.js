@@ -1424,8 +1424,12 @@ function initGisCanvasLayerClass() {
             }
             this._canvas.style.visibility = 'visible';
 
-            // 고선명 유지 & 렉/버벅임 원천 차단 최적화 배율 (최대 1.25)
-            const dpr = Math.min(window.devicePixelRatio || 1, 1.25);
+            // 선명도: 화면의 실제 픽셀 밀도로 그림 (예전에는 1.25배로 제한해 휴대폰(약 3배)에서 흐릿했음)
+            //  - 그리기가 느린 기기(한 번에 30ms 넘게 2번 연속)는 자동으로 2배로 낮춤 (this._dprCap)
+            //  - 회전 중 넓은(원형) 프레임은 픽셀이 많아 2배까지만
+            if (this._dprCap === undefined) this._dprCap = 3;
+            const dprCap = (map._rotate && this._rotatingNow) ? Math.min(2, this._dprCap) : this._dprCap;
+            const dpr = Math.max(1, Math.min(window.devicePixelRatio || 1, dprCap));
             const canvasW = Math.round(totalW * dpr);
             const canvasH = Math.round(totalH * dpr);
 
@@ -1440,7 +1444,16 @@ function initGisCanvasLayerClass() {
             this._renderedTopLeftLatLng = map.layerPointToLatLng(topLeft);
             this._lastRenderKey = renderKey;
 
+            const tR = performance.now();
             this._render(totalW, totalH, dpr);
+            const msR = performance.now() - tR;
+            this._lastRenderMs = msR;
+            if (dpr > 2 && msR > 30) {
+                this._slowRenders = (this._slowRenders || 0) + 1;
+                if (this._slowRenders >= 2) { this._dprCap = 2; console.info('[지도] 그리기가 느려 해상도를 2배로 낮춥니다', Math.round(msR) + 'ms'); }
+            } else if (msR < 30) {
+                this._slowRenders = 0;
+            }
         },
 
         redraw: function () {
@@ -1482,6 +1495,9 @@ function initGisCanvasLayerClass() {
 
         _render: function (frameW, frameH, dpr = 1) {
             const ctx = this._ctx;
+            // 확대 단계별 관로 굵기 배율: 15 이하 1 → 16 1.35 → 17 1.7 → 18 2.1 → 19 이상 2.6
+            const zNow = this._map ? this._map.getZoom() : 0;
+            const pipeZoomK = zNow >= 19 ? 2.6 : zNow >= 18 ? 2.1 : zNow >= 17 ? 1.7 : zNow >= 16 ? 1.35 : 1.0;
             const map = this._map;
             const mm = this.mm;
             if (!ctx || !map) return;
@@ -1638,7 +1654,7 @@ function initGisCanvasLayerClass() {
                 const len = spList.length;
                 if (len > 0) {
                     const baseW = (mm.symbolSizes && mm.symbolSizes.pipes && mm.symbolSizes.pipes.servicePipes) || 0.8;
-                    const spLineWidth = Math.max(0.4, baseW * (zoom >= 18 ? 1.15 : 1.0));
+                    const spLineWidth = Math.max(0.4, baseW * pipeZoomK * 0.85);
                     const spCap = spLineWidth >= 2.0 ? 'round' : 'butt';
                     const spJoin = spLineWidth >= 2.0 ? 'round' : 'bevel';
                     const pathSp = new Path2D();
@@ -1711,7 +1727,7 @@ function initGisCanvasLayerClass() {
                 const len = lm2List.length;
                 if (len > 0) {
                     const baseW = (mm.symbolSizes && mm.symbolSizes.pipes && mm.symbolSizes.pipes.pipesLm2) || 1.0;
-                    const lm2LineWidth = Math.max(0.4, baseW * (zoom >= 18 ? 1.2 : 1.0));
+                    const lm2LineWidth = Math.max(0.4, baseW * pipeZoomK);
                     const lm2Cap = lm2LineWidth >= 2.0 ? 'round' : 'butt';
                     const lm2Join = lm2LineWidth >= 2.0 ? 'round' : 'bevel';
                     const pathLm2 = new Path2D();
@@ -1792,7 +1808,7 @@ function initGisCanvasLayerClass() {
                     const w250 = sizes.pipesLm_d250 !== undefined ? sizes.pipesLm_d250 : 0.8;
                     const w500 = sizes.pipesLm_d500 !== undefined ? sizes.pipesLm_d500 : 1.2;
                     const wOver = sizes.pipesLm_dover !== undefined ? sizes.pipesLm_dover : 1.6;
-                    const zoomScale = zoom >= 18 ? 1.2 : 1.0;
+                    const zoomScale = pipeZoomK;
 
                     // 스마트 LOD:
                     // zoom < 12: D500 초과 대형 송수관만 표출
@@ -1943,7 +1959,8 @@ function initGisCanvasLayerClass() {
                 const vList = mm.spatialIndexValves.query(minLat, maxLat, minLng, maxLng, this._qValves);
                 const len = vList.length;
                 if (len > 0) {
-                    const zoomScale = zoom >= 17 ? 1.25 : (zoom >= 16 ? 1.0 : 0.75);
+                    // 확대할수록 심볼도 키움 (굵어진 관로와 균형, QField 처럼)
+                    const zoomScale = zoom >= 19 ? 1.6 : zoom >= 18 ? 1.45 : zoom >= 17 ? 1.25 : (zoom >= 16 ? 1.0 : 0.75);
                     const subVis = (mm.subLayerVisibility && mm.subLayerVisibility.valves) ? mm.subLayerVisibility.valves : {};
                     const sizes = (mm.symbolSizes && mm.symbolSizes.valves) ? mm.symbolSizes.valves : {};
 
