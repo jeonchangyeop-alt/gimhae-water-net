@@ -76,6 +76,15 @@
         c.push(s.replace(/^(.+?)동(\d)/, '$1$2'));
         return [...new Set(c.filter(Boolean))];
     }
+    // 공급량 계측 이름 → 유수율 표·목표유수율 표 이름 (유수율 리포트 YIELD_BLOCKS_92 기준)
+    const YIELD_ALIAS = { '한림직결1': '한림1', '한림직결2': '한림2', '한림직결3': '한림3', '한림직결4': '한림4', '한림직결5': '한림5', '진례직결': '진례(직결)', '명동산단': '명동산단(중블록)' };
+    // 목표유수율을 여러 블록 합으로 정한 경우 (목표유수율 표 기준)
+    const TARGET_GROUP = { '대동5': '대동5+6', '대동6': '대동5+6' };
+    function toTableName(n) {
+        const a = YIELD_ALIAS[n];
+        if (!a || typeof getYieldBlockSeries !== 'function') return n;
+        try { return seriesHasData(getYieldBlockSeries(a)) ? a : n; } catch (e) { return n; }
+    }
     function seriesHasData(s) {
         return s && ((s.yield || []).some(v => v !== null && v !== undefined) || (s.supply || []).some(v => v !== null && v !== undefined));
     }
@@ -85,14 +94,14 @@
     function yieldNameFor(b, st) {
         if (typeof getYieldBlockSeries !== 'function') return null;
         for (const n of nameCandidates(b.name)) {
-            try { if (seriesHasData(getYieldBlockSeries(n))) return { name: n, how: n === b.name ? 'name' : 'norm' }; } catch (e) {}
+            try { if (seriesHasData(getYieldBlockSeries(n))) return { name: toTableName(n), how: n === b.name ? 'name' : 'norm' }; } catch (e) {}
         }
         if (st && st.consumers.length) {
             const cnt = {};
             st.consumers.forEach(c => { if (c.blk) cnt[c.blk] = (cnt[c.blk] || 0) + 1; });
             const top = Object.entries(cnt).sort((a, c) => c[1] - a[1])[0];
             if (top && top[1] >= st.consumers.length * 0.5) {
-                try { if (seriesHasData(getYieldBlockSeries(top[0]))) return { name: top[0], how: 'consumer', share: top[1] / st.consumers.length }; } catch (e) {}
+                try { if (seriesHasData(getYieldBlockSeries(top[0]))) return { name: toTableName(top[0]), how: 'consumer', share: top[1] / st.consumers.length }; } catch (e) {}
             }
         }
         return null;
@@ -127,11 +136,17 @@
     // 목표유수율 (4.목표유수율 관리와 같은 자료: TARGET_YIELD_STANDARDS, 블록명 별칭 포함)
     function targetInfo(name) {
         const T = window.TARGET_YIELD_STANDARDS || {};
-        const alias = { '한림직결5': '한림5', '진례직결': '진례(직결)', '명동산단': '명동산단(중블록)' };
-        const it = T[name] || T[alias[name]] || null;
-        if (!it) return null;
         const n = (v) => (typeof v === 'number' && !isNaN(v) ? v : null);
-        return { std: n(it.std), target: n(it.target), remark: it.remark || '' };
+        const key = T[name] ? name : (T[YIELD_ALIAS[name]] ? YIELD_ALIAS[name] : null);
+        const it = key ? T[key] : null;
+        // 묶음 목표(예: 대동5+6)가 숫자로 있으면 그것을 씀
+        const gk = TARGET_GROUP[name];
+        if (gk && T[gk] && n(T[gk].target) !== null) {
+            return { std: n(T[gk].std), target: n(T[gk].target), remark: T[gk].remark || '', group: gk, own: it ? String(it.target) : '' };
+        }
+        if (!it) return null;
+        const t = n(it.target);
+        return { std: n(it.std), target: t, remark: it.remark || '', status: t === null ? String(it.target || '') : '' };
     }
 
     // 최근 1주일 야간최소유량 (공급량 일자료의 마지막 7일, 유수율 리포트와 같은 순유량 계산)
@@ -140,13 +155,25 @@
         if (!G || !G.supplyData || !window.getNetFlow) return null;
         const days = Object.keys(G.supplyData).sort().reverse();
         const vals = [];
-        for (const d of days) {
+        let zeros = 0;
+        for (let i = 0; i < days.length; i++) {
+            const d = days[i];
             const v = window.getNetFlow(d, name, 'nightMin', true, 'net');
             if (typeof v === 'number' && v > 0 && v < 10000) vals.push({ d, v });
+            else if (i < 7 && typeof v === 'number' && v === 0) zeros++;
             if (vals.length >= 7) break;
-            if (vals.length === 0 && days.indexOf(d) > 40) break; // 이 블록 자료가 아예 없으면 오래 찾지 않음
+            if (i >= 13 && vals.length === 0) break; // 최근 2주 안에 값이 없으면 '최근 자료 없음'
         }
-        if (!vals.length) return null;
+        if (!vals.length) {
+            // 대신 유수율 표의 최근 월평균 야간최소
+            let mon = null;
+            try {
+                const sr = getYieldBlockSeries(name);
+                const ms = (typeof YIELD_REPORT_MONTHS !== 'undefined') ? YIELD_REPORT_MONTHS : [];
+                for (let i = (sr.mnf || []).length - 1; i >= 0; i--) if (sr.mnf[i] > 0) { mon = { v: sr.mnf[i], label: (ms[i] || {}).label || '' }; break; }
+            } catch (e) {}
+            return { none: true, zero: zeros >= 3, last: days[0], month: mon };
+        }
         const arr = vals.map(x => x.v);
         return { avg: arr.reduce((a, b) => a + b, 0) / arr.length, min: Math.min(...arr), max: Math.max(...arr), n: arr.length, from: vals[vals.length - 1].d, to: vals[0].d };
     }
@@ -231,13 +258,16 @@
         const area = le.ringAreaM2(b.coordinates);
         const tg = yn ? targetInfo(yn.name) : null;
         const mnf = yn ? recentMnf(yn.name) : null;
+        // 묶음 목표(대동5+6 등)는 묶음 유수율로 달성 여부·절감량을 봄
+        const yT = tg && tg.group ? (yieldInfo(tg.group) || y) : y;
         // 목표절감량(m³/h) = (목표유수율 × 공급량 − 부과량) ÷ 목표유수율 ÷ 24  ← 4.목표유수율 관리와 같은 식, 공급·부과가 함께 있는 최근 달 기준
         let red = null;
-        if (tg && tg.target > 0 && y && y.pSupply > 0 && y.pBilled > 0) {
+        if (tg && tg.target > 0 && yT && yT.pSupply > 0 && yT.pBilled > 0) {
             const t = tg.target / 100;
-            red = Math.max(0, (t * y.pSupply - y.pBilled) / t / 24);
+            red = Math.max(0, (t * yT.pSupply - yT.pBilled) / t / 24);
         }
-        const achieved = tg && tg.target !== null && y && y.yld !== null ? y.yld >= tg.target : null;
+        const achieved = tg && tg.target !== null && yT && yT.yld !== null ? yT.yld >= tg.target : null;
+        const mnfOk = mnf && !mnf.none;
         const tStat = performance.now() - t0;
         const renamed = b._orig && b._orig.name !== b.name;
         const largeList = st.large.slice(0, 30).map(c => `
@@ -258,15 +288,19 @@
         <div class="fe-title">${esc(b.name)}${renamed ? ` <small class="fe-sub">원래 ${esc(b._orig.name)}</small>` : ''}</div>
         <div class="blk-sec"><span>유수율</span></div>
         <div class="fe-grid blk-grid">
-            ${row('목표유수율', tg && tg.target !== null ? `<b class="blk-target">${num(tg.target)} %</b>${tg.std !== null ? ` <small class="fe-sub">기준 ${num(tg.std)}%</small>` : ''}` : '<span class="fe-sub">설정 안 됨</span>')}
-            ${row('최근 유수율', y && y.yld !== null ? `<b class="blk-yield ${achieved === true ? 'ok' : achieved === false ? 'ng' : ''}">${num(y.yld)} %</b>${achieved === true ? ' <span class="blk-badge ok">달성</span>' : achieved === false ? ' <span class="blk-badge ng">미달</span>' : ''}<br><small class="fe-sub">${esc(y.yieldMonth)}</small>` : '-')}
+            ${row('목표유수율', tg && tg.target !== null
+                ? `<b class="blk-target">${num(tg.target)} %</b>${tg.std !== null ? ` <small class="fe-sub">기준 ${num(tg.std)}%</small>` : ''}${tg.group ? `<br><small class="fe-sub">${esc(tg.group)} 묶음 목표</small>` : ''}`
+                : tg && tg.status ? `<span class="blk-badge warn">${esc(tg.status === '필요' ? '목표 설정 필요' : tg.status)}</span><br><small class="fe-sub">목표유수율 표</small>` : '<span class="fe-sub">목표유수율 표에 없음</span>')}
+            ${row('최근 유수율', y && y.yld !== null ? `<b class="blk-yield ${achieved === true ? 'ok' : achieved === false ? 'ng' : ''}">${num(y.yld)} %</b>${achieved === true ? ' <span class="blk-badge ok">달성</span>' : achieved === false ? ' <span class="blk-badge ng">미달</span>' : ''}<br><small class="fe-sub">${esc(y.yieldMonth)}${tg && tg.group && yT && yT !== y && yT.yld !== null ? ` · ${esc(tg.group)} ${num(yT.yld)}%` : ''}</small>` : '-')}
             ${row('일공급량', y && y.supply !== null ? `${num(y.supply)} m³/일 <small class="fe-sub">${esc(y.supplyMonth)}</small>` : '-')}
             ${row('일 부과량', y && y.billed !== null ? `${num(y.billed)} m³/일 <small class="fe-sub">${esc(y.billedMonth)}</small>` : '-')}
         </div>
         <div class="blk-sec"><span>야간최소유량</span></div>
         <div class="fe-grid blk-grid">
-            ${row('최근 1주 야간최소', mnf ? `<b>${num(mnf.avg)} m³/h</b><br><small class="fe-sub">${esc(mnf.from.slice(5).replace('-', '/'))}~${esc(mnf.to.slice(5).replace('-', '/'))} ${mnf.n}일 평균 · ${num(mnf.min)}~${num(mnf.max)}</small>` : '-')}
-            ${row('목표절감량', red !== null ? `<b class="blk-red ${red > 0 ? 'ng' : 'ok'}">${num(red)} m³/h</b>${red > 0 ? ` <small class="fe-sub">일 ${num(red * 24, 0)} m³</small>` : ' <span class="blk-badge ok">절감 불필요</span>'}${red > 0 && mnf ? `<br><small class="fe-sub">목표 야간최소 ${num(Math.max(0, mnf.avg - red))} m³/h</small>` : ''}` : '<span class="fe-sub">-</span>')}
+            ${row('최근 1주 야간최소', mnfOk
+                ? `<b>${num(mnf.avg)} m³/h</b><br><small class="fe-sub">${esc(mnf.from.slice(5).replace('-', '/'))}~${esc(mnf.to.slice(5).replace('-', '/'))} ${mnf.n}일 평균 · ${num(mnf.min)}~${num(mnf.max)}</small>`
+                : mnf ? `<span class="blk-badge warn">${mnf.zero ? '계측값 0 (결측 의심)' : '최근 자료 없음'}</span>${mnf.month ? `<br><small class="fe-sub">월평균 ${num(mnf.month.v)} m³/h · ${esc(mnf.month.label)}</small>` : ''}` : '-')}
+            ${row('목표절감량', red !== null ? `<b class="blk-red ${red > 0 ? 'ng' : 'ok'}">${num(red)} m³/h</b>${red > 0 ? ` <small class="fe-sub">일 ${num(red * 24, 0)} m³</small>` : ' <span class="blk-badge ok">절감 불필요</span>'}${red > 0 && (mnfOk || (mnf && mnf.month)) ? `<br><small class="fe-sub">목표 야간최소 ${num(Math.max(0, (mnfOk ? mnf.avg : mnf.month.v) - red))} m³/h</small>` : ''}${tg && tg.group ? `<br><small class="fe-sub">${esc(tg.group)} 기준</small>` : ''}` : '<span class="fe-sub">-</span>')}
         </div>
         <div class="blk-sec"><span>수용가</span></div>
         <div class="fe-grid blk-grid">

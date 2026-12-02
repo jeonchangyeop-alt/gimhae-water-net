@@ -13098,3 +13098,4 @@ body.theme-navy .mm-table td.mm-total-block { background: rgba(37, 99, 235, 0.3)
 .blk-notes summary { cursor: pointer; font-weight: 700; }
 .blk-notes ul { margin: 6px 0 0; padding-left: 18px; line-height: 1.55; }
 body.theme-navy .blk-sec::after { background: #334155; }
+.blk-badge.warn { background: #FEF3C7; color: #B45309; }
