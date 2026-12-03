@@ -13463,3 +13463,13 @@ td.sa-review-cell { box-shadow: inset 0 0 0 2px #A78BFA; }
 
 .sa-leak { color: #B91C1C; font-weight: 800; font-size: 11.5px; }
 .sa-fix-orig { color: #94A3B8; text-decoration: line-through; font-size: 11px; }
+
+/* 보정 목록 블록·월 묶음 / 보정 내역 하위 계측 칸 (2026-12-04) */
+.sa-gchip { display: inline-block; font-size: 10.5px; padding: 1px 6px; border-radius: 9px; margin: 1px 2px 1px 0; background: #EFF6FF; color: #1D4ED8; border: 1px solid #BFDBFE; white-space: nowrap; }
+.sa-gchip.auto, .sa-gchip.cancel { background: #F5F3FF; color: #6D28D9; border-color: #DDD6FE; }
+.sa-gchip.leak { background: #FEF2F2; color: #B91C1C; border-color: #FECACA; }
+.sa-gchip.ext { background: #ECFDF5; color: #047857; border-color: #A7F3D0; }
+.sa-chg-big { color: #DC2626; font-weight: 700; }
+.sa-table .sa-kfix { font-size: 10px; color: #2563EB; }
+.sa-table th.sa-kid-h { font-size: 11px; color: #475569; white-space: nowrap; }
+body.dark-mode .sa-gchip { background: #1E293B; color: #93C5FD; border-color: #334155; }

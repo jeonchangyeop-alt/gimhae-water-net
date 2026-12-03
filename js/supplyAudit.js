@@ -42,6 +42,23 @@
         const v = G && G.supplyData && G.supplyData[d] && G.supplyData[d][b] ? G.supplyData[d][b][f] : undefined;
         return has(v) ? v : (typeof v === 'string' && v !== '' && !isNaN(+v) ? +v : null);
     }
+    const canonOf = (b) => (window.canonSupplyName ? window.canonSupplyName(b) : b);
+    // 자동 보정 짧은 이름 (칸 안 표시용)
+    function fixShort(f) {
+        if (!f) return '';
+        if (f.kind === 'acc') return '적산 차이';
+        if (f.kind === 'cancel') return '되돌아간 값';
+        if (f.kind === 'ext') return '외부 자료';
+        if (f.lh) return `적은·많은 날 짝 ${f.n}일`;
+        if (f.pair) return '음수·양수 짝';
+        return `나눠 채움 ${f.n || ''}일`;
+    }
+    // 계측 한 개 칸: 보정이 있으면 '원래 → 적용 (종류)'
+    function meterCell(rawV, f, appliedV) {
+        if (!f) return fmt(rawV);
+        const ap = f.kind === 'cancel' ? '제외' : fmt(has(appliedV) ? appliedV : f.v);
+        return `<span class="sa-old" title="원래 값">${has(rawV) ? fmt(rawV) : '없음'}</span> → <b class="sa-fill" title="${esc(fixWhy({ type: f.kind, f }))}">${ap}</b><br><small class="sa-kfix">${esc(fixShort(f))}</small>`;
+    }
     function children(b) {
         const G = window.GlobalWaterData;
         return ((G && G.supplyDeps && G.supplyDeps[b]) || []).map(c => (typeof c === 'string' ? { name: c, type: 'subtract' } : c));
@@ -84,7 +101,13 @@
         const run = () => ds.forEach(d => {
             const raw = rawOf(d, block, 'totalSupply');
             const rawN = rawOf(d, block, 'nightMin');
-            const kidVals = kids.map(k => ({ name: k.name, type: k.type, v: window.getNetFlow ? window.getNetFlow(d, k.name, 'totalSupply', true, 'source') : null }));
+            const GF = window.SUPPLY_GAP_FILL || {};
+            const kidVals = kids.map(k => {
+                const f = GF[d] && GF[d][k.name];
+                return { name: k.name, type: k.type, v: window.getNetFlow ? window.getNetFlow(d, k.name, 'totalSupply', true, 'source') : null,
+                    raw: rawOf(d, k.name, 'totalSupply'), f: f ? Object.assign({ meter: k.name }, f) : null };
+            });
+            const selfF = GF[d] && GF[d][canonOf(block)] ? Object.assign({ meter: canonOf(block) }, GF[d][canonOf(block)]) : null;
             const net = window.getNetFlow ? window.getNetFlow(d, block, 'totalSupply', true, 'net') : raw;
             const netN = window.getNetFlow ? window.getNetFlow(d, block, 'nightMin', true, 'net') : rawN;
             let use = false, why = '';
@@ -112,7 +135,7 @@
             else if (fill && use) { if (fill.kind === 'acc') reason.fix++; else reason.fill++; }
             // 나눠 채우기 전 순공급량 (기존)
             const netOrig = fill && window.getNetFlowOriginal ? window.getNetFlowOriginal(d, block, 'totalSupply', true, 'net') : undefined;
-            rows.push({ d, raw, kids: kidVals, net, netOrig, use, why, rawN, netN, useN, whyN, fill, rv });
+            rows.push({ d, raw, selfF, kids: kidVals, net, netOrig, use, why, rawN, netN, useN, whyN, fill, rv });
         });
         if (opts.inCache || !window.runWithNetFlowCache) run(); else window.runWithNetFlowCache(run);
         return {
@@ -239,13 +262,13 @@
                 <div class="sa-src ${a.source}">${esc(srcTxt)}${a.source === 'daily' ? ` · ${a.total}일 중 ${a.used}일 평균 = <b>${fmt(a.supplyAvg)}</b>` : ''}</div>
                 ${range ? '<div class="svm-note">공급량 분석 표에는 계측값을 그대로 보여 주고, 아래에서 \'제외\'로 표시된 날은 유수율 리포트의 월 공급량·야간최소 평균을 낼 때 빠지는 날입니다.</div>' : ''}
                 <div class="sa-chips">${chips}</div>
-                ${kidsTxt ? `<div class="svm-note">하루 공급량 = ${esc(block)} 계측값 ${esc(kidsTxt)} (계통 종속 차감)</div>` : ''}
+                ${kidsTxt ? `<div class="svm-note">하루 공급량 = ${esc(block)} 계측값 ${esc(kidsTxt)} (+ 더함, − 뺌). 하위 계측도 자동 보정이 있으면 '원래 → 적용'으로 보여 줍니다.</div>` : ''}
                 <div class="sa-table-wrap"><table class="nm-tbl sa-table">
-                    <thead><tr><th>날짜</th><th>계측 공급량</th>${a.kids.length ? '<th>하위 블록</th>' : ''}<th>순공급량<br><small>(기존/적용)</small></th><th>공급량</th><th>야간최소</th><th>야간최소</th></tr></thead>
+                    <thead><tr><th>날짜</th><th>${esc(block)}<br><small>계측 공급량</small></th>${a.kids.map(k => `<th class="sa-kid-h">${k.type === 'include' ? '+' : '−'} ${esc(k.name)}</th>`).join('')}<th>순공급량<br><small>(기존/적용)</small></th><th>공급량</th><th>야간최소</th><th>야간최소</th></tr></thead>
                     <tbody>${a.rows.map(x => `<tr class="${x.use ? '' : 'sa-ex'}">
                         <td>${esc(x.d.slice(5))}</td>
-                        <td>${fmt(x.raw)}</td>
-                        ${a.kids.length ? `<td class="sa-kids">${x.kids.map(k => `${esc(k.name)} ${fmt(k.v)}`).join('<br>')}</td>` : ''}
+                        <td>${meterCell(x.raw, x.selfF)}</td>
+                        ${x.kids.map(k => `<td class="sa-kids">${meterCell(k.raw, k.f, k.v)}${!k.f && has(k.v) && has(k.raw) && Math.abs(k.v - k.raw) > 0.5 ? `<br><small class="sa-kfix" title="이 계측의 하위 블록을 더하고 뺀 값">순 ${fmt(k.v)}</small>` : ''}</td>`).join('')}
                         <td>${x.fill ? `<span class="sa-old" title="자동 보정 전 값">기존 ${has(x.netOrig) ? fmt(x.netOrig) : '없음'}</span><br><b class="sa-fill">적용 ${has(x.net) ? fmt(x.net) : '없음'}</b>` : `<b>${fmt(x.net)}</b>`}</td>
                         <td>${useCell(x, block)}</td>
                         <td>${fmt(x.netN, 1)}</td>
@@ -273,8 +296,8 @@
         if ($('saBack')) $('saBack').onclick = () => { close(); range.onBack(); };
         $('saXlsx').onclick = () => {
             if (typeof XLSX === 'undefined') return;
-            const head = ['날짜', '계측 공급량', ...(a.kids.length ? ['하위 블록'] : []), '순공급량(적용)', '나눠 채우기 전(기존)', '공급량 사용', '제외 사유', '야간최소', '야간최소 사용', '제외 사유'];
-            const aoa = [[`${block} ${a.label || label} 공급량 보정 내역`], [srcTxt], head, ...a.rows.map(x => [x.d, x.raw, ...(a.kids.length ? [x.kids.map(k => `${k.name} ${has(k.v) ? Math.round(k.v) : '-'}`).join(', ')] : []), has(x.net) ? Math.round(x.net) : '', x.fill ? (has(x.netOrig) ? Math.round(x.netOrig) : '없음') : '', x.use ? (x.fill ? (x.fill.kind === 'acc' ? '사용(적산 차이로 바로잡음)' : x.fill.kind === 'ext' ? `사용(${x.fill.meter} 더함)` : `사용(나눠 채움 ${x.fill.n || ''}일)`) : (x.rv && x.rv.kind === 'leak' ? '사용(누수 의심)' : '사용')) : '제외', x.why + (x.rv && x.rv.kind !== 'manual' ? ` [${(window.SupplyReview.KIND_TEXT[x.rv.kind] || '')} · 주변의 ${x.rv.ratio}배]` : ''), has(x.netN) ? x.netN : '', x.useN ? '사용' : '제외', x.whyN]),
+            const head = ['날짜', '계측 공급량', ...a.kids.map(k => `${k.type === 'include' ? '+' : '−'}${k.name}`), '순공급량(적용)', '나눠 채우기 전(기존)', '공급량 사용', '제외 사유', '야간최소', '야간최소 사용', '제외 사유'];
+            const aoa = [[`${block} ${a.label || label} 공급량 보정 내역`], [srcTxt], head, ...a.rows.map(x => [x.d, x.raw, ...x.kids.map(k => (has(k.v) ? Math.round(k.v) : '') + (k.f ? ` (원래 ${has(k.raw) ? Math.round(k.raw) : '없음'}, ${fixShort(k.f)})` : '')), has(x.net) ? Math.round(x.net) : '', x.fill ? (has(x.netOrig) ? Math.round(x.netOrig) : '없음') : '', x.use ? (x.fill ? (x.fill.kind === 'acc' ? '사용(적산 차이로 바로잡음)' : x.fill.kind === 'ext' ? `사용(${x.fill.meter} 더함)` : `사용(나눠 채움 ${x.fill.n || ''}일)`) : (x.rv && x.rv.kind === 'leak' ? '사용(누수 의심)' : '사용')) : '제외', x.why + (x.rv && x.rv.kind !== 'manual' ? ` [${(window.SupplyReview.KIND_TEXT[x.rv.kind] || '')} · 주변의 ${x.rv.ratio}배]` : ''), has(x.netN) ? x.netN : '', x.useN ? '사용' : '제외', x.whyN]),
                 [], ['사용 일수', a.used, '평균', a.supplyAvg ? Math.round(a.supplyAvg) : '']];
             const wb = XLSX.utils.book_new();
             XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), '보정내역');
@@ -454,70 +477,119 @@
         if (f.kind === 'cancel') return `${f.meter}: 하루 튀고 다음 날 그만큼 마이너스(${fmt(f.orig)})`;
         return `${f.meter}: ${f.from} 다음 날 ~ ${f.to} ${f.n}일치 ${fmt(f.total)} m³ ÷ ${f.n} (앞뒤 중앙값 ${fmt(f.nb)})`;
     }
+    // 블록·월 단위로 묶기 (대표 한 줄: 기존 월 공급량 → 적용 월 공급량, 보정 종류별 일수)
+    function groupFixes(items) {
+        const map = new Map();
+        items.forEach(it => {
+            const k = it.b + '|' + it.mo;
+            let g = map.get(k);
+            if (!g) { g = { b: it.b, mo: it.mo, its: [], cnt: {} }; map.set(k, g); }
+            g.its.push(it);
+            g.cnt[it.type] = (g.cnt[it.type] || 0) + 1;
+        });
+        const ms = months().map(m => m.label);
+        const groups = [...map.values()];
+        const series = new Map();
+        const seriesOf = (b) => { if (!series.has(b)) series.set(b, (typeof getYieldBlockSeries === 'function') ? getYieldBlockSeries(b) : null); return series.get(b); };
+        const run = () => groups.forEach(g => {
+            const special = /배수지|정수장/.test(g.b);
+            let sum = 0, n = 0;
+            periodOf(g.mo).forEach(d => {
+                const v = window.getNetFlowOriginal ? window.getNetFlowOriginal(d, g.b, 'totalSupply', true, 'net') : null;
+                if (has(v) && v > 0 && (special || v < SUP_MAX)) { sum += v; n++; }
+            });
+            g.orig = n ? sum / n : null;
+            g.origN = n;
+            const i = ms.indexOf(g.mo);
+            const sr = seriesOf(g.b);
+            g.applied = sr && i >= 0 && has(sr.supply[i]) ? sr.supply[i] : null;
+            g.chg = has(g.orig) && has(g.applied) && g.orig > 0 ? (g.applied - g.orig) / g.orig : null;
+            g.mi = i;
+        });
+        if (window.runWithNetFlowCache) window.runWithNetFlowCache(run); else run();
+        return groups;
+    }
     function openReviewList(opts) {
         opts = opts || {};
         const t0 = performance.now();
         const { items, from, to } = collectFixes();
+        const groups = groupFixes(items);
         const show = opts.kind || 'all';
         const q = (opts.q || '').trim();
-        const cnt = (k) => (k === 'all' ? items.length : items.filter(it => it.type === k).length);
-        let sel = items.filter(it => (show === 'all' || it.type === show) && (!q || it.b.includes(q)));
-        sel.sort((x, y) => (x.b === y.b ? x.d.localeCompare(y.d) : x.b.localeCompare(y.b, 'ko')));
+        const sortBy = opts.sort || 'block';
+        const cnt = (k) => (k === 'all' ? groups.length : groups.filter(g => g.cnt[k]).length);
+        let sel = groups.filter(g => (show === 'all' || g.cnt[show]) && (!q || g.b.includes(q)));
+        if (sortBy === 'chg') sel.sort((x, y) => Math.abs(y.chg || 0) - Math.abs(x.chg || 0));
+        else sel.sort((x, y) => (x.b === y.b ? x.mi - y.mi : x.b.localeCompare(y.b, 'ko')));
         const LIMIT = 600;
         const more = sel.length > LIMIT ? sel.length - LIMIT : 0;
         sel = sel.slice(0, LIMIT);
-        // 블록별 보정 일수 (자주 생기는 블록)
         const byBlock = {};
-        items.filter(it => it.type !== 'leak').forEach(it => { byBlock[it.b] = (byBlock[it.b] || 0) + 1; });
+        groups.forEach(g => { byBlock[g.b] = (byBlock[g.b] || 0) + 1; });
         const freq = Object.entries(byBlock).sort((a, c) => c[1] - a[1]).slice(0, 10);
         const typeText = Object.fromEntries(FIX_TYPES);
+        const SHORT = { fill: '나눠 채움', acc: '적산 차이', ext: '배수지 더함', cancel: '되돌아간 값', auto: '자동 제외', leak: '누수 의심' };
+        const summary = (g) => Object.keys(SHORT).filter(k => g.cnt[k]).map(k => `<span class="sa-gchip ${k}">${SHORT[k]} ${g.cnt[k]}일</span>`).join(' ');
+        // 대표 근거: 자동 제외 > 나눠 채움 > 그 밖 순으로 첫 날 근거
+        const lead = (g) => {
+            const pri = ['auto', 'cancel', 'fill', 'acc', 'ext', 'leak'];
+            const it = pri.map(k => g.its.find(x => x.type === k)).find(Boolean) || g.its[0];
+            const t = fixWhy(it);
+            return `${it.d.slice(5)} ${t.length > 70 ? t.slice(0, 70) + '…' : t}${g.its.length > 1 ? ` 외 ${g.its.length - 1}일` : ''}`;
+        };
+        const chgTxt = (g) => (g.chg === null ? '' : `<small class="${Math.abs(g.chg) >= 0.05 ? 'sa-chg-big' : ''}">${g.chg >= 0 ? '+' : ''}${(g.chg * 100).toFixed(1)}%</small>`);
         let w = $('saRvModal');
         if (w) w.remove();
         w = document.createElement('div');
         w.id = 'saRvModal';
         w.className = 'svm-backdrop';
         w.innerHTML = `<div class="svm-card sa-card mw-card" role="dialog">
-            <div class="svm-head"><b><i class="fa-solid fa-list-check" style="color:#7C3AED"></i> 공급량 보정 목록 <small>${esc(from)} ~ ${esc(to)} · 보기 전용</small></b><button type="button" class="svm-x" title="닫기 (Esc)"><i class="fa-solid fa-xmark"></i></button></div>
+            <div class="svm-head"><b><i class="fa-solid fa-list-check" style="color:#7C3AED"></i> 공급량 보정 목록 <small>${esc(from)} ~ ${esc(to)} · 블록·월 단위 · 보기 전용</small></b><button type="button" class="svm-x" title="닫기 (Esc)"><i class="fa-solid fa-xmark"></i></button></div>
             <div class="svm-body">
                 <div class="mw-top"><div class="mw-regions">${FIX_TYPES.map(([k, t]) => `<button type="button" data-k="${k}" class="${show === k ? 'on' : ''}">${t} <span>${cnt(k)}</span></button>`).join('')}</div>
-                    <input type="search" id="saFixFind" class="svm-input" placeholder="블록 찾기" value="${esc(q)}" style="max-width:140px;margin-left:auto"></div>
-                <div class="svm-note">유수율 계산에 자동으로 반영된 보정입니다 (기존 = 원래 자료, 적용 = 계산에 쓴 값). 블록·날짜를 누르면 그 달 날짜별 내역을 봅니다.${freq.length ? `<br>보정이 많은 블록: ${freq.map(([b, n]) => `${esc(b)} ${n}`).join(' · ')}` : ''}</div>
+                    <select id="saFixSort" class="svm-input" style="max-width:120px;margin-left:auto"><option value="block" ${sortBy === 'block' ? 'selected' : ''}>블록·월 순</option><option value="chg" ${sortBy === 'chg' ? 'selected' : ''}>변화 큰 순</option></select>
+                    <input type="search" id="saFixFind" class="svm-input" placeholder="블록 찾기" value="${esc(q)}" style="max-width:130px"></div>
+                <div class="svm-note">보정이 있었던 블록·월 ${groups.length}개 (날짜 ${items.length}일). 기존 = 보정 전 원래 자료의 월 평균, 적용 = 유수율 리포트 월 공급량. 줄을 누르면 그 달 날짜별 값과 보정 내역을 봅니다.${freq.length ? `<br>보정 달이 많은 블록: ${freq.map(([b, n]) => `${esc(b)} ${n}`).join(' · ')}` : ''}</div>
                 <div class="sa-table-wrap"><table class="nm-tbl sa-table sa-list sa-rv-list">
-                    <thead><tr><th>블록</th><th>날짜 (월)</th><th>기존</th><th>적용</th><th>처리</th><th>근거</th></tr></thead>
-                    <tbody>${sel.length ? sel.map(it => `<tr data-b="${esc(it.b)}" data-m="${esc(it.mo)}">
-                        <td><b>${esc(it.b)}</b></td><td>${esc(it.d)}<br><small>${esc(it.mo)}</small></td>
-                        <td><span class="sa-fix-orig">${has(it.orig) ? fmt(it.orig) : '없음'}</span></td>
-                        <td><b>${it.type === 'auto' || it.type === 'cancel' ? '제외' : has(it.applied) ? fmt(it.applied) : '제외'}</b></td>
-                        <td>${esc(typeText[it.type] || '')}</td>
-                        <td class="sa-why">${esc(fixWhy(it))}</td></tr>`).join('') : '<tr><td colspan="6" style="text-align:center;padding:20px;color:#64748B">해당하는 날이 없습니다.</td></tr>'}</tbody>
+                    <thead><tr><th>블록</th><th>월</th><th>기존</th><th>적용</th><th>보정</th><th>대표 내용</th></tr></thead>
+                    <tbody>${sel.length ? sel.map(g => `<tr data-b="${esc(g.b)}" data-m="${esc(g.mo)}">
+                        <td><b>${esc(g.b)}</b></td><td>${esc(g.mo)}</td>
+                        <td><span class="sa-fix-orig">${has(g.orig) ? fmt(g.orig) : '없음'}</span></td>
+                        <td><b>${has(g.applied) ? fmt(g.applied) : '비움'}</b> ${chgTxt(g)}</td>
+                        <td>${summary(g)}</td>
+                        <td class="sa-why">${esc(lead(g))}</td></tr>`).join('') : '<tr><td colspan="6" style="text-align:center;padding:20px;color:#64748B">해당하는 달이 없습니다.</td></tr>'}</tbody>
                 </table></div>
-                ${more ? `<div class="svm-note">${more}건 더 있음 - 블록 찾기로 좁혀 보세요.</div>` : ''}
+                ${more ? `<div class="svm-note">${more}개 더 있음 - 블록 찾기로 좁혀 보세요.</div>` : ''}
             </div>
             <div class="svm-foot"><span class="sa-ms">${Math.round(performance.now() - t0)}ms</span><button type="button" class="svm-btn" id="saFixXlsx"><i class="fa-solid fa-file-excel"></i> 엑셀</button><button type="button" class="svm-btn primary" data-x>닫기</button></div></div>`;
         document.body.appendChild(w);
         const close = () => w.remove();
+        const reopen = (o) => openReviewList(Object.assign({ kind: show, q: $('saFixFind').value, sort: $('saFixSort').value }, o));
         w.querySelector('.svm-x').onclick = close;
         w.querySelector('[data-x]').onclick = close;
         w.addEventListener('click', (e) => { if (e.target === w) close(); });
-        w.querySelectorAll('.mw-regions [data-k]').forEach(b => b.onclick = () => openReviewList({ kind: b.dataset.k, q: $('saFixFind').value }));
-        const f = $('saFixFind');
-        if (f) f.onchange = () => openReviewList({ kind: show, q: f.value });
+        w.querySelectorAll('.mw-regions [data-k]').forEach(b => b.onclick = () => reopen({ kind: b.dataset.k }));
+        $('saFixFind').onchange = () => reopen({});
+        $('saFixSort').onchange = () => reopen({});
         w.querySelectorAll('tbody tr[data-b]').forEach(tr => tr.onclick = () => { close(); openModal(tr.dataset.b, tr.dataset.m); });
         $('saFixXlsx').onclick = () => {
             if (typeof XLSX === 'undefined') return;
-            const aoa = [[`공급량 보정 목록 ${from} ~ ${to}`], ['블록', '날짜', '월', '기존(원래 자료)', '적용(계산에 쓴 값)', '처리', '근거']];
-            items.forEach(it => aoa.push([it.b, it.d, it.mo, has(it.orig) ? Math.round(it.orig) : '', it.type === 'auto' || it.type === 'cancel' ? '제외' : (has(it.applied) ? Math.round(it.applied) : '제외'), typeText[it.type] || '', fixWhy(it)]));
+            const sum = [[`공급량 보정 목록 (블록·월) ${from} ~ ${to}`], ['블록', '월', '기존 월 공급량', '적용 월 공급량', '변화(%)', ...Object.values(SHORT).map(t => t + '(일)')]];
+            groups.slice().sort((x, y) => (x.b === y.b ? x.mi - y.mi : x.b.localeCompare(y.b, 'ko'))).forEach(g => sum.push([g.b, g.mo, has(g.orig) ? Math.round(g.orig) : '', has(g.applied) ? Math.round(g.applied) : '비움', g.chg === null ? '' : +(g.chg * 100).toFixed(1), ...Object.keys(SHORT).map(k => g.cnt[k] || '')]));
+            const day = [['블록', '날짜', '월', '기존(원래 자료)', '적용(계산에 쓴 값)', '처리', '근거']];
+            items.forEach(it => day.push([it.b, it.d, it.mo, has(it.orig) ? Math.round(it.orig) : '', it.type === 'auto' || it.type === 'cancel' ? '제외' : (has(it.applied) ? Math.round(it.applied) : '제외'), typeText[it.type] || '', fixWhy(it)]));
             const wb = XLSX.utils.book_new();
-            XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), '보정목록');
+            XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(sum), '블록·월');
+            XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(day), '날짜별');
             XLSX.writeFile(wb, `공급량보정목록_${from}_${to}.xlsx`);
         };
-        updateReviewBadges(items);
+        updateReviewBadges(items, groups.length);
     }
-    // 버튼 숫자: 자동 제외 일수 (나눠 채움 등은 목록에서)
-    function updateReviewBadges(items) {
+    // 버튼 숫자: 보정이 있었던 블록·월 개수
+    function updateReviewBadges(items, nGroups) {
         const its = items || collectFixes().items;
-        const n = its.filter(it => it.type !== 'leak').length;
-        document.querySelectorAll('.sa-rv-n').forEach(el => { el.textContent = n ? `${n}일` : '없음'; el.classList.toggle('zero', !n); });
+        const n = nGroups !== undefined ? nGroups : new Set(its.map(it => it.b + '|' + it.mo)).size;
+        document.querySelectorAll('.sa-rv-n').forEach(el => { el.textContent = n ? `${n}건` : '없음'; el.classList.toggle('zero', !n); });
     }
     let badgeTimer = null;
     document.addEventListener('supply-review-changed', () => { clearTimeout(badgeTimer); badgeTimer = setTimeout(() => updateReviewBadges(), 300); });
