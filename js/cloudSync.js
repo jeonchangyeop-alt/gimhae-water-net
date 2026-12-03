@@ -195,7 +195,10 @@ function computeSupplyGapFill() {
             //  (예: 구산4 2025-11-27~30 0, 12-01 9,602 몰림 → 11-25 끝값부터 12-01 끝값까지 6일로 나눔)
             const stuck = tot[i] === 0 && aE[i] !== null && last >= 0 && aE[last] !== null && aE[i] === aE[last];
             const broken = (aE[i] !== null && aE[i] <= 0 && tot[i] !== null && tot[i] < 0) || (tot[i] !== null && tot[i] < 0 && aE[i] === null);
-            const has = !stuck && !broken && (tot[i] !== null || aE[i] !== null);
+            // 계량기 값이 0 으로 내려간 채 멈춘 날(적산 끝값 0, 공급량 0): 초기화 뒤 아직 안 셈 → 결측
+            //  (예: 북부1 2025-12-02 −8,291,352 → 12-03~18 끝값 0 → 12-19 57,342 = 12-02~19 18일치, 감독도 ÷18)
+            const zeroed = tot[i] === 0 && aE[i] === 0;
+            const has = !stuck && !broken && !zeroed && (tot[i] !== null || aE[i] !== null);
             if (!has) continue;
             const gap = last >= 0 ? i - last - 1 : 0;
             const resetStart = aE[i] !== null && aE[i] > 0 && aS[i] !== null && aS[i] === 0 && last >= 0 && aE[last] !== null && aE[last] > 0;
