@@ -5006,6 +5006,52 @@ class WaterMapManager {
             const v = localStorage.getItem(LS);
             open = v === null ? window.innerWidth > 768 : v === 'true';
         } catch (e) { open = window.innerWidth > 768; }
+        // 레이어 창 폭: 오른쪽 끝을 끌어 조절 (PC만, 200~640px, 두 번 누르면 기본 250px). localStorage glc_drawer_width_v1
+        const LSW = 'glc_drawer_width_v1';
+        const setW = (w) => {
+            if (w) panel.style.setProperty('width', w + 'px', 'important'); else panel.style.removeProperty('width');
+        };
+        try { const sw = parseInt(localStorage.getItem(LSW), 10); if (sw && !mobile()) setW(Math.max(200, Math.min(640, sw))); } catch (e) {}
+        if (!panel.querySelector('.glc-width-resizer')) {
+            const grip = document.createElement('div');
+            grip.className = 'glc-width-resizer';
+            grip.title = '끌어서 레이어 창 폭 조절 (두 번 누르면 기본 폭)';
+            panel.appendChild(grip);
+            let sx = 0, sw0 = 0, dragging = false, raf = 0;
+            grip.addEventListener('pointerdown', (e) => {
+                if (mobile()) return;
+                dragging = true; sx = e.clientX; sw0 = panel.offsetWidth;
+                try { grip.setPointerCapture(e.pointerId); } catch (er) {}
+                grip.classList.add('resizing');
+                document.body.style.userSelect = 'none';
+                e.preventDefault(); e.stopPropagation();
+            });
+            grip.addEventListener('pointermove', (e) => {
+                if (!dragging) return;
+                const w = Math.max(200, Math.min(640, sw0 + e.clientX - sx));
+                setW(w);
+                if (!raf) raf = requestAnimationFrame(() => { raf = 0; apply(panel.classList.contains('drawer-open'), false); });
+            });
+            const end = (e) => {
+                if (!dragging) return;
+                dragging = false;
+                grip.classList.remove('resizing');
+                document.body.style.userSelect = '';
+                try { localStorage.setItem(LSW, String(panel.offsetWidth)); } catch (er) {}
+                apply(panel.classList.contains('drawer-open'), false);
+                if (this.map) this.map.invalidateSize();
+            };
+            grip.addEventListener('pointerup', end);
+            grip.addEventListener('pointercancel', end);
+            grip.addEventListener('dblclick', (e) => {
+                e.stopPropagation();
+                setW(0);
+                try { localStorage.removeItem(LSW); } catch (er) {}
+                apply(panel.classList.contains('drawer-open'), false);
+            });
+            if (window.L && L.DomEvent) { L.DomEvent.disableClickPropagation(grip); L.DomEvent.disableScrollPropagation(grip); }
+        }
+
         apply(open, false);
         this.isLayerDrawerOpen = () => panel.classList.contains('drawer-open');
         this.setLayerDrawerOpen = (v) => apply(!!v, true);

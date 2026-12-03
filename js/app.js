@@ -6802,52 +6802,51 @@ function initVWorldMapControls() {
         }
     }
 
-    // [우측 사이드 패널 좌우 너비 조절 리사이저 드래그 로직 (결과 표 전체 넓게 보기)]
+    // [우측 정보창 좌우 너비 조절] 왼쪽 끝 손잡이를 끌어 조절 (마우스·터치), 두 번 누르면 기본 폭(CSS 440px)
+    //  저장: localStorage side_panel_width (2026-12-03 포인터 이벤트로 바꿈)
     const panelWidthResizer = document.getElementById('sidePanelWidthResizer');
     const sidePanelEl = document.getElementById('sidePanel');
     if (panelWidthResizer && sidePanelEl) {
-        let isResizingW = false;
-        let startX = 0;
-        let startW = 0;
-
-        panelWidthResizer.addEventListener('mousedown', (e) => {
+        let isResizingW = false, startX = 0, startW = 0;
+        const minW = () => Math.min(320, window.innerWidth * 0.9);
+        const clampW = (w) => Math.max(minW(), Math.min(w, window.innerWidth * 0.85));
+        panelWidthResizer.title = '끌어서 정보창 폭 조절 (두 번 누르면 기본 폭)';
+        panelWidthResizer.addEventListener('pointerdown', (e) => {
             isResizingW = true;
             startX = e.clientX;
             startW = sidePanelEl.getBoundingClientRect().width;
+            try { panelWidthResizer.setPointerCapture(e.pointerId); } catch (er) {}
             document.body.style.cursor = 'col-resize';
             document.body.style.userSelect = 'none';
             panelWidthResizer.classList.add('resizing');
             document.querySelectorAll('.rv-dock-frame').forEach(f => f.style.pointerEvents = 'none');
             e.preventDefault();
         });
-
-        document.addEventListener('mousemove', (e) => {
+        panelWidthResizer.addEventListener('pointermove', (e) => {
             if (!isResizingW) return;
-            // 왼쪽으로 드래그하면 너비 증가 (deltaX 음수)
-            const deltaX = startX - e.clientX;
-            let newW = startW + deltaX;
-            newW = Math.max(380, Math.min(newW, window.innerWidth * 0.85));
-            sidePanelEl.style.width = `${newW}px`;
-            localStorage.setItem('side_panel_width', newW);
+            // 왼쪽으로 끌면 넓어짐
+            sidePanelEl.style.width = `${clampW(startW + (startX - e.clientX))}px`;
         });
-
-        document.addEventListener('mouseup', () => {
+        const endW = () => {
             if (!isResizingW) return;
             isResizingW = false;
             document.body.style.cursor = '';
             document.body.style.userSelect = '';
             panelWidthResizer.classList.remove('resizing');
             document.querySelectorAll('.rv-dock-frame').forEach(f => f.style.pointerEvents = 'auto');
-            if (mapManager && mapManager.map) {
-                mapManager.map.invalidateSize();
-            }
+            try { localStorage.setItem('side_panel_width', Math.round(sidePanelEl.getBoundingClientRect().width)); } catch (e) {}
+            if (mapManager && mapManager.map) mapManager.map.invalidateSize();
+        };
+        panelWidthResizer.addEventListener('pointerup', endW);
+        panelWidthResizer.addEventListener('pointercancel', endW);
+        panelWidthResizer.addEventListener('dblclick', () => {
+            sidePanelEl.style.width = '';
+            try { localStorage.removeItem('side_panel_width'); } catch (e) {}
+            if (mapManager && mapManager.map) setTimeout(() => mapManager.map.invalidateSize(), 50);
         });
-
         // 저장된 너비 복원
         const savedW = localStorage.getItem('side_panel_width');
-        if (savedW) {
-            sidePanelEl.style.width = `${Math.max(380, Math.min(parseInt(savedW, 10), window.innerWidth * 0.85))}px`;
-        }
+        if (savedW && window.innerWidth > 768) sidePanelEl.style.width = `${clampW(parseInt(savedW, 10))}px`;
     }
 
     // 문서 바깥 클릭 시 지도 우클릭 컨텍스트 메뉴 자동 숨김
