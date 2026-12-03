@@ -80,7 +80,8 @@ function getNormalizedBlockName(name, sheetName = '') {
  *  - 예: 2025-12-05~07 전 계측 결측, 12-08 한림직결5 = 14,180,139(적산 끝값) → (14,180,139 − 14,146,482) ÷ 4 = 8,414 m³/일
  */
 const GAP_FILL_TOL = 0.35;      // 앞뒤 정상일 중앙값과의 차이 허용 비율
-const GAP_FILL_MAX_DAYS = 31;   // 이보다 긴 결측은 나누지 않음
+const GAP_FILL_MAX_DAYS = 31;
+const LH_LOW = 0.8, LH_HIGH = 1.2, LH_TOL = 0.2;   // 적은 날·많은 날 짝 기준   // 이보다 긴 결측은 나누지 않음
 let SUPPLY_GAP_FILL = {};        // {날짜: {계측명: {v, n, total, from, to, orig, nb}}}
 let SUPPLY_GAP_FILL_LOG = [];
 let GAP_FILL_OFF = false;        // true 면 나눠 채우기 전 값으로 계산 (보정 내역의 '기존' 값)
@@ -157,6 +158,31 @@ function computeSupplyGapFill() {
             aE[i] = null;
             SUPPLY_GAP_FILL_LOG.push({ meter: m, kind: 'fill', pair: true, from: cal[i], to: cal[i + 1], n: 2, total: sum, per: Math.round(per), nb: Math.round(nb), orig: b });
             i++;
+        }
+        // (가-3) 적은 날·많은 날 짝: 계측이 하루 늦게 따라잡아 하루는 적고(주변 0.8배 미만) 이웃한 날은 많을(1.2배 넘음) 때
+        //       2~3일 합을 일수로 나눈 값이 앞뒤 정상일 중앙값 ±20% 안이면 그 값으로 (2026-12-04 사용자 요청, 감독 방식)
+        //       예: 한림3 2026-08-04 491 · 08-05 2,373 → 각 1,432 / 07-22 437 · 07-23 0 · 07-24 3,317 → 각 1,251
+        for (let i = 0; i + 1 < cal.length; i++) {
+            const nb = nbMedian(i - 1, i + 3);
+            if (!nb || nb <= 0) continue;
+            const free = (k) => tot[k] !== null && tot[k] >= 0 && !(SUPPLY_GAP_FILL[cal[k]] && SUPPLY_GAP_FILL[cal[k]][m]);
+            const lo = (k) => free(k) && tot[k] < LH_LOW * nb, hi = (k) => free(k) && tot[k] > LH_HIGH * nb;
+            let len = 0;
+            if ((lo(i) && hi(i + 1)) || (hi(i) && lo(i + 1))) len = 2;
+            else if (i + 2 < cal.length && lo(i) && lo(i + 1) && hi(i + 2)) len = 3;
+            if (!len) continue;
+            const nb2 = nbMedian(i - 1, i + len) || nb;
+            let sum = 0;
+            for (let k = i; k < i + len; k++) sum += tot[k];
+            const per = sum / len, o0 = tot[i];
+            if (Math.abs(per - nb2) / nb2 > LH_TOL) continue;
+            const info = { v: Math.round(per), kind: 'fill', lh: true, n: len, total: sum, from: cal[i - 1] || cal[i], to: cal[i + len - 1], nb: Math.round(nb2) };
+            for (let k = i; k < i + len; k++) {
+                (SUPPLY_GAP_FILL[cal[k]] = SUPPLY_GAP_FILL[cal[k]] || {})[m] = Object.assign({ orig: tot[k] }, info);
+                tot[k] = per; aS[k] = null;
+            }
+            SUPPLY_GAP_FILL_LOG.push({ meter: m, kind: 'fill', lh: true, from: cal[i], to: cal[i + len - 1], n: len, total: sum, per: Math.round(per), nb: Math.round(nb2), orig: o0 });
+            i += len - 1;
         }
         // (나) 그날 기록이 앞뒤가 안 맞으면(마이너스, 적산 끝 < 적산 시작) '그날 적산 끝 − 전날 적산 끝'으로 바로잡음
         //     앞뒤 날(각 7일)의 같은 차이 중앙값 ±35% 안일 때만. 예: 덕산정수장(상동라인) 2026-04~ 시작값이 다른 칸에서 와서 매일 −111만

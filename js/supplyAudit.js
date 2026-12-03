@@ -175,6 +175,7 @@
         if (!f) return '';
         if (f.kind === 'acc') return `<span class="sa-fill" title="${esc(f.meter)}: 그날 기록이 앞뒤가 안 맞아(원래 ${fmt(f.orig)}) '적산 끝 − 전날 적산 끝' = ${fmt(f.v)} 으로 바로잡음 (앞뒤 중앙값 ${fmt(f.nb)})">사용 · 적산 차이로 바로잡음</span>`;
         if (f.kind === 'ext') return `<span class="sa-fill" title="${esc(f.meter)} ${fmt(f.v)} m³: 계측 자료에 없어 외부 자료(${esc(f.src || '')})로 더함">사용 · ${esc(f.meter)} 더함</span>`;
+        if (f.kind === 'fill' && f.lh) return `<span class="sa-fill" title="${esc(f.meter)}: 적은 날·많은 날 ${f.n}일 합 ${fmt(f.total)} m³ ÷ ${f.n} = ${fmt(f.v)} (앞뒤 정상일 중앙값 ${fmt(f.nb)})">사용 · 적은 날·많은 날 짝 나눔</span> <small>${f.n}일 ÷</small>`;
         if (f.kind === 'fill' && f.pair) return `<span class="sa-fill" title="${esc(f.meter)}: 마이너스·플러스 두 날 합 ${fmt(f.total)} m³ ÷ 2 = ${fmt(f.v)} (앞뒤 정상일 중앙값 ${fmt(f.nb)})">사용 · 음수·양수 짝 나눔</span> <small>2일 ÷</small>`;
         if (f.kind === 'fill') return `<span class="sa-fill" title="${esc(f.meter)}: ${esc(f.from)} 다음 날 ~ ${esc(f.to)} ${f.n}일치 ${fmt(f.total)} m³ ÷ ${f.n} = ${fmt(f.v)} (앞뒤 정상일 중앙값 ${fmt(f.nb)})">사용 · 나눠 채움</span> <small>${f.n}일 ÷</small>`;
         return '';
@@ -448,6 +449,7 @@
         const f = it.f;
         if (f.kind === 'acc') return `${f.meter}: 그날 기록 ${fmt(f.orig)} 이 앞뒤가 안 맞아 '적산 끝 − 전날 적산 끝'`;
         if (f.kind === 'ext') return `${f.meter} ${fmt(f.v)} m³ 를 외부 자료로 더함 (${f.src || ''})`;
+        if (f.lh) return `${f.meter}: 적은 날·많은 날 ${f.n}일 합 ${fmt(f.total)} m³ ÷ ${f.n} (앞뒤 중앙값 ${fmt(f.nb)})`;
         if (f.pair) return `${f.meter}: 마이너스·플러스 두 날 합 ${fmt(f.total)} m³ ÷ 2 (앞뒤 중앙값 ${fmt(f.nb)})`;
         if (f.kind === 'cancel') return `${f.meter}: 하루 튀고 다음 날 그만큼 마이너스(${fmt(f.orig)})`;
         return `${f.meter}: ${f.from} 다음 날 ~ ${f.to} ${f.n}일치 ${fmt(f.total)} m³ ÷ ${f.n} (앞뒤 중앙값 ${fmt(f.nb)})`;
