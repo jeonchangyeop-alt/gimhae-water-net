@@ -18,7 +18,9 @@
     const LS = 'net_analysis_opt_v3';
     const KGF = 0.1;                 // m → kgf/cm² (수두 10m ≈ 1 kgf/cm²)
     const Q_EPS = 0.5;               // m³/일 - 이보다 작으면 '흐름 없음'
-    const GIS_TOL = 6;               // m - 모델 관로와 GIS 관로를 같은 관로로 볼 거리
+    const GIS_TOL = 6;               // m - 구경이 다른 GIS 관로를 같은 관로로 볼 거리
+    const GIS_TOL_SAME = 15;         // m - 구경이 같으면 이만큼 떨어져 있어도 같은 관로로 봄 (모델이 GIS 와 몇 m 어긋난 곳)
+    const DIA_PENALTY = 8;           // m - 고를 때 구경이 다르면 이만큼 더 먼 것으로 침
     // 수압 구간 (kgf/cm²) - 사용자 지정 (2026-12-03)
     const P_BINS = [
         { max: 0, c: '#1D4ED8', t: '0 이하' },
@@ -38,6 +40,7 @@
     ];
     const NODE_COL = '#1E3A8A';      // 절점 기본색
     const SEL_SRC = '#0891B2', SEL_ZONE = '#059669';
+    const PICK_COL = '#FACC15';      // 누른 대상 강조 기본색 (opt.pkc 로 바꿈)
 
     const $ = (id) => document.getElementById(id);
     const mm = () => window.mapManager;
@@ -46,7 +49,7 @@
     const fmt = (v, d) => (typeof v === 'number' && isFinite(v) ? v.toLocaleString(undefined, { maximumFractionDigits: d === undefined ? 1 : d, minimumFractionDigits: 0 }) : '-');
 
     // lines: none(기존 GIS 관로만) | plain | vel | gisdia, nodeCol: one | press
-    let opt = { arrows: true, nodes: true, labels: true, lines: 'none', nodeCol: 'press', ns: 1, ls: 1, dimGis: false, mismatch: false, pipeLbl: false, quick: false, view: 'scen' };
+    let opt = { arrows: true, nodes: true, labels: true, lines: 'none', nodeCol: 'press', ns: 1, ls: 1, pkw: 1, pkc: '#FACC15', legendOpen: true, dimGis: false, mismatch: false, pipeLbl: false, quick: false, view: 'scen' };
     try { opt = Object.assign(opt, JSON.parse(localStorage.getItem(LS) || '{}')); } catch (e) {}
     const saveOpt = () => { try { localStorage.setItem(LS, JSON.stringify(opt)); } catch (e) {} };
 
@@ -62,6 +65,8 @@
     let sel = null;                  // {kind:'src'|'zone', from:{t,i}, links:Uint8Array, nodes:Uint8Array, ...}
     let adj = null;
     let blk = null;                  // 선택 블록 {name, poly(줌0 x,y), bb, nodeIn, linkIn}
+    let picked = null;               // 지도에서 누른 대상 {t:'node'|'link', i}  → 오른쪽 정보창
+    let wantInfo = false;            // 다음 그리기 때 오른쪽 정보창을 열지
 
     // ───────────────────────── 계산 작업자 ─────────────────────────
     function call(cmd, data) {
@@ -173,11 +178,12 @@
         const dx = G.px[best + 1] - G.px[best], dy = G.py[best + 1] - G.py[best], dl = Math.hypot(dx, dy) || 1;
         const ll = L.CRS.EPSG3857.pointToLatLng(L.point(mx, my), 0);
         const mPerUnit = 40075016.686 * Math.cos(ll.lat * Math.PI / 180) / 256; // 줌0 픽셀 1 = ?m
-        const d = 0.00009;
+        const d = 0.00018; // 약 18m 안 후보
         const cands = [];
         [m.spatialIndexLm, m.spatialIndexLm2].forEach(ix => { if (ix) ix.query(ll.lat - d, ll.lat + d, ll.lng - d, ll.lng + d, cands); });
-        let bestP = null, bd = GIS_TOL, bpx = 0, bpy = 0, bdx = 0, bdy = 0;
+        let bestP = null, bd = 0, bestScore = Infinity, bpx = 0, bpy = 0, bdx = 0, bdy = 0, bSame = false;
         const x = mx / 256, y = my / 256;
+        const md = G.dia[i];
         for (const p of cands) {
             if (p._deleted) continue;
             const nc = p._normCoords;
@@ -188,14 +194,17 @@
                 const vx = bx - ax, vy = by - ay, l2 = vx * vx + vy * vy;
                 const t = l2 ? Math.max(0, Math.min(1, ((x - ax) * vx + (y - ay) * vy) / l2)) : 0;
                 const dist = Math.hypot(x - (ax + t * vx), y - (ay + t * vy)) * 256 * mPerUnit;
-                if (dist >= bd) continue;
+                const same = !!(p.dia && md && Math.abs(p.dia - md) < 1);
+                if (dist > (same ? GIS_TOL_SAME : GIS_TOL)) continue;
+                const score = dist + (same ? 0 : DIA_PENALTY);     // 구경이 다르면 8m 더 먼 것으로 침
+                if (score >= bestScore) continue;
                 // 방향: 30도 안 (짧은 GIS 선분은 방향 검사 생략)
                 const sl = Math.sqrt(l2) * 256 * mPerUnit;
                 if (sl > 3) {
                     const cos = Math.abs(vx * dx + vy * dy) / (Math.sqrt(l2) * dl);
                     if (cos < 0.866) continue;
                 }
-                bd = dist; bestP = p;
+                bd = dist; bestP = p; bestScore = score; bSame = same;
                 bpx = (ax + t * vx) * 256; bpy = (ay + t * vy) * 256;
                 const sg = (vx * dx + vy * dy) >= 0 ? 1 : -1;      // 모델 선분 방향(n1→n2)에 맞춤
                 bdx = vx * sg; bdy = vy * sg;
@@ -205,7 +214,14 @@
         const lb = parseLbl(bestP.pip_lbl);
         // ax, ay: 화살표 자리(GIS 관로 위, 줌0 픽셀), ux, uy: 그 자리의 관로 방향(단위 벡터, 모델 n1→n2 쪽)
         const ul = Math.hypot(bdx, bdy) || 1;
-        return { id: bestP.id, dia: bestP.dia || null, year: lb.year, mat: lb.mat, d: bd, lbl: bestP.pip_lbl, ax: bpx, ay: bpy, ux: bdx / ul, uy: bdy / ul };
+        // 강조 표시를 GIS 관로 위에 그려도 되는지: GIS 관로 길이가 모델 관로와 비슷할 때만 (너무 긴 GIS 관로 전체가 칠해지지 않게)
+        const nc = bestP._normCoords;
+        let gl = 0, ml = 0;
+        for (let k = 0; k + 3 < nc.length; k += 2) gl += Math.hypot(nc[k + 2] - nc[k], nc[k + 3] - nc[k + 1]);
+        for (let k = a; k < e - 1; k++) ml += Math.hypot(G.px[k + 1] - G.px[k], G.py[k + 1] - G.py[k]);
+        gl *= 256 * mPerUnit; ml *= mPerUnit;
+        const drawOnGis = gl <= ml * 2 + 20;
+        return { id: bestP.id, dia: bestP.dia || null, year: lb.year, mat: lb.mat, d: bd, same: bSame, lbl: bestP.pip_lbl, ax: bpx, ay: bpy, ux: bdx / ul, uy: bdy / ul, nc: drawOnGis ? nc : null };
     }
     function gisOf(i) {
         if (G.gis[i] === undefined) G.gis[i] = matchOne(i);
@@ -224,9 +240,9 @@
             for (; i < end; i++) if (G.linkTypes[i] === G.enums.pipe || G.linkTypes[i] === G.enums.cv) gisOf(i);
             if (i < G.nL) { setTimeout(step, 0); return; }
             G.gisDone = true; G.gisRunning = false;
-            let mt = 0, none = 0, diff = 0;
-            for (let k = 0; k < G.nL; k++) { const g = G.gis[k]; if (!g) continue; if (g.none) none++; else { mt++; if (g.dia && Math.abs(g.dia - G.dia[k]) >= 1) diff++; } }
-            G.gisStat = { mt, none, diff, ms: Math.round(performance.now() - t0) };
+            let mt = 0, none = 0, diff = 0, far = 0;
+            for (let k = 0; k < G.nL; k++) { const g = G.gis[k]; if (!g) continue; if (g.none) none++; else { mt++; if (g.dia && Math.abs(g.dia - G.dia[k]) >= 1) diff++; if (g.d > GIS_TOL) far++; } }
+            G.gisStat = { mt, none, diff, far, ms: Math.round(performance.now() - t0) };
             console.debug(`[NetAnalysis] GIS 맞추기 ${G.gisStat.ms}ms · 맞음 ${mt} · 없음 ${none} · 구경 다름 ${diff}`);
             renderPanel(); redraw();
         };
@@ -281,20 +297,15 @@
         for (let i = 0; i < G.nL; i++) { if (G.n1[i] >= 0) lk[fill[G.n1[i]]++] = i; if (G.n2[i] >= 0) lk[fill[G.n2[i]]++] = i; }
         adj = { start: deg, lk };
     }
-    // 수원(정수장·배수지·탱크)에서 열린 링크로 닿는 절점 = 1, 닿지 않으면 고립(단수)
-    //  EPANET 은 고립 절점에 의미 없는 수압(−150만 m 등)·유량을 주므로 그 값은 쓰지 않음
+    // 단수(고립) 판단: EPANET 이 수원과 끊겼다고 본 절점만 (그 절점에는 −150만 m 같은 의미 없는 수압을 줌)
+    //  예전에는 '결과 status 0 인 링크는 막힘'으로 직접 따졌는데, 역류방지·감압밸브가 잠시 닫힌 것까지 막힘으로 봐서
+    //  GISPipe 에서는 물이 나오는 절점(기본 상태 8개, 436 관로 닫을 때 8개)을 단수로 잘못 표시했음 (2026-12-03)
     function reach(R) {
-        if (!adj) buildAdj();
-        const ok = new Uint8Array(G.nN), st = [];
-        for (let i = 0; i < G.nN; i++) if (!isJ(i)) { ok[i] = 1; st.push(i); }
-        while (st.length) {
-            const n = st.pop();
-            for (let k = adj.start[n]; k < adj.start[n + 1]; k++) {
-                const l = adj.lk[k];
-                if (R.status[l] <= 0) continue;
-                const o = G.n1[l] === n ? G.n2[l] : G.n1[l];
-                if (o >= 0 && !ok[o]) { ok[o] = 1; st.push(o); }
-            }
+        const ok = new Uint8Array(G.nN);
+        for (let i = 0; i < G.nN; i++) {
+            if (!isJ(i)) { ok[i] = 1; continue; }
+            const p = R.pressure[i], h = R.head[i];
+            ok[i] = (isFinite(p) && isFinite(h) && Math.abs(p) < 1e4) ? 1 : 0;
         }
         return ok;
     }
@@ -339,6 +350,7 @@
         const baseOpen = base ? base.status[i] > 0 : true;
         const want = isOpen(i) ? 0 : 1;
         if ((want === 1) === baseOpen) over.delete(id); else over.set(id, want);
+        wantInfo = true;
         renderPanel(); redraw();
         run();
     }
@@ -424,6 +436,7 @@
         sel = trace(kind, from);
         const map = mapObj();
         if (map) map.closePopup();
+        wantInfo = true;
         renderPanel(); redraw();
         fitSel();
     }
@@ -568,19 +581,28 @@
             ctx.strokeStyle = '#FFFFFF'; ctx.lineWidth = 5; ctx.stroke();
             ctx.strokeStyle = '#111827'; ctx.lineWidth = 2.5; ctx.setLineDash([10, 6]); ctx.stroke(); ctx.setLineDash([]);
         }
-        const path = (list) => {
+        const path = (list, onGis) => {
             ctx.beginPath();
             for (const i of list) {
+                if (onGis && (G.linkTypes[i] === G.enums.pipe || G.linkTypes[i] === G.enums.cv)) {
+                    const g = gisOf(i);
+                    if (g && g.nc) {        // 맞춘 GIS 관로 위에 그림 (모델 관로가 GIS 와 몇 m 어긋난 곳)
+                        const nc = g.nc, k256 = 256 * s;
+                        ctx.moveTo(nc[0] * k256 - ox, nc[1] * k256 - oy);
+                        for (let k = 2; k + 1 < nc.length; k += 2) ctx.lineTo(nc[k] * k256 - ox, nc[k + 1] * k256 - oy);
+                        continue;
+                    }
+                }
                 const a = G.off[i], e = G.off[i + 1];
                 ctx.moveTo(G.px[a] * s - ox, G.py[a] * s - oy);
                 if (detail) for (let k = a + 1; k < e; k++) ctx.lineTo(G.px[k] * s - ox, G.py[k] * s - oy);
                 else ctx.lineTo(G.px[e - 1] * s - ox, G.py[e - 1] * s - oy);
             }
         };
-        const stroke = (list, col, width, alpha, dash) => {
+        const stroke = (list, col, width, alpha, dash, onGis) => {
             if (!list.length) return;
             ctx.strokeStyle = col; ctx.lineWidth = width; ctx.globalAlpha = alpha; ctx.setLineDash(dash || []);
-            path(list); ctx.stroke();
+            path(list, onGis === undefined ? opt.lines === 'none' : onGis); ctx.stroke();
             ctx.setLineDash([]); ctx.globalAlpha = 1;
         };
         ctx.lineCap = 'round'; ctx.lineJoin = 'round';
@@ -595,7 +617,7 @@
                 else key = '#475569';
                 let gr = groups.get(key); if (!gr) { gr = []; groups.set(key, gr); } gr.push(i);
             }
-            groups.forEach((list, col) => stroke(list, col, lw, 0.85));
+            groups.forEach((list, col) => stroke(list, col, lw, 0.85, null, false));
         }
         // 2) 모델 기본 상태에서 닫혀 있는 관로·밸브 (경계 밸브 등): 검정 점선
         const closedNow = [], closedBase = [];
@@ -615,8 +637,9 @@
         // 4) 선택 (급수원·급수구역)
         if (sel) {
             const list = allVis.filter(i => sel.links[i]);   // 급수원·급수구역은 블록 밖까지 다 보여 줌
-            stroke(list, '#FFFFFF', Math.max(lw * 4.2, 7), 0.9);
-            stroke(list, sel.kind === 'src' ? SEL_SRC : SEL_ZONE, Math.max(lw * 2.6, 4.5), 0.95);
+            const pw = (opt.pkw || 1);
+            stroke(list, '#FFFFFF', Math.max(lw * 2.6, 4.5) * pw, 0.85);
+            stroke(list, sel.kind === 'src' ? SEL_SRC : SEL_ZONE, Math.max(lw * 1.7, 3) * pw, 0.95);
         }
         // 5) 변화: 방향 바뀐 관로 빨강, 흐름 멈춘 관로 회색 점선
         if (sc) {
@@ -629,6 +652,12 @@
         ctx.strokeStyle = '#DC2626'; ctx.lineWidth = 2.5;
         closedNow.forEach(i => { const m = midPoint(i, s, ox, oy); if (!m) return; ctx.beginPath(); ctx.moveTo(m[0] - 6, m[1] - 6); ctx.lineTo(m[0] + 6, m[1] + 6); ctx.moveTo(m[0] + 6, m[1] - 6); ctx.lineTo(m[0] - 6, m[1] + 6); ctx.stroke(); });
 
+        // 6-1) 지도에서 누른 대상: 노란 굵은 선 / 노란 원
+        if (picked && picked.t === 'link' && G.off[picked.i + 1] - G.off[picked.i] >= 2) {
+            const pw = (opt.pkw || 1);
+            stroke([picked.i], '#111827', (lw * 2.2 + 2) * pw, 0.45);
+            stroke([picked.i], opt.pkc || PICK_COL, lw * 1.6 * pw, 1);
+        }
         // 7) 물 방향 화살표: 검정, 방향이 바뀐 관로는 빨강
         if (opt.arrows && R && z >= 14) {
             const minLen = z >= 18 ? 24 : z >= 17 ? 30 : z >= 16 ? 38 : z >= 15 ? 46 : 60;
@@ -714,6 +743,12 @@
             }
         }
 
+        if (picked && picked.t === 'node' && G.nHas[picked.i]) {
+            const x = G.nx[picked.i] * s - ox, y = G.ny[picked.i] * s - oy;
+            ctx.beginPath(); ctx.arc(x, y, 6 + 3 * (opt.pkw || 1), 0, Math.PI * 2);
+            ctx.strokeStyle = '#111827'; ctx.lineWidth = 4; ctx.stroke();
+            ctx.strokeStyle = opt.pkc || PICK_COL; ctx.lineWidth = 2.5; ctx.stroke();
+        }
         // 9) 관로 라벨: GIS 구경·년도 (줌 17 이상)
         if (opt.pipeLbl && z >= 17) {
             ctx.font = '600 10px "Malgun Gothic", sans-serif';
@@ -832,9 +867,7 @@
             return true;
         }
         const hit = pickAt(e.latlng);
-        if (hit) { showInfo(hit, e.latlng); return true; }
-        const map = mapObj();
-        if (map) map.closePopup();
+        if (hit) { showInfo(hit); return true; }
         // 빈 곳: 그 지점의 블록을 고름 (지도는 움직이지 않음)
         if (mm() && typeof mm().findContainingBlock === 'function') {
             const b = mm().findContainingBlock(e.latlng.lat, e.latlng.lng);
@@ -852,9 +885,18 @@
         const v = model.vinfo[G.linkIds[i]];
         return v ? `밸브 ${v[0]}` : '밸브';
     }
-    function showInfo(hit, latlng) {
-        const map = mapObj();
-        if (!map) return;
+    // 지도에서 누른 절점·관로 → 오른쪽 정보창
+    function showInfo(hit) {
+        picked = hit;
+        wantInfo = true;
+        renderInfo();
+        redraw();
+    }
+
+    // ───────────────────────── 오른쪽 정보창 (3.관망도 상세창 자리) ─────────────────────────
+    function pickedHtml() {
+        if (!picked || !G) return '';
+        const hit = picked;
         const rows = [];
         const R = shown();
         const both = scen && base;
@@ -876,7 +918,7 @@
             if (!adj) buildAdj();
             const att = [];
             for (let k = adj.start[i]; k < adj.start[i + 1]; k++) att.push(adj.lk[k]);
-            if (att.length) rows.push(['연결 관로', att.slice(0, 8).map(l => `<div class="na-att">${esc(linkKind(l))} ${esc(G.linkIds[l])} <small>Ø${fmt(G.dia[l], 0)} · ${linkLenM(l) < 10 ? fmt(linkLenM(l), 1) + 'm' : fmt(linkLenM(l), 0) + 'm'}</small>${cmp && cmp.rev[l] === 1 && showingScen() ? ' <b style="color:#DC2626">방향 바뀜</b>' : ''} <button type="button" class="na-att-btn ${isOpen(l) ? '' : 'open'}" data-tog="${l}">${isOpen(l) ? '닫기' : '열기'}</button></div>`).join('')]);
+            if (att.length) rows.push(['연결 관로', att.slice(0, 10).map(l => `<div class="na-att">${esc(linkKind(l))} ${esc(G.linkIds[l])} <small>Ø${fmt(G.dia[l], 0)} · ${linkLenM(l) < 10 ? fmt(linkLenM(l), 1) + 'm' : fmt(linkLenM(l), 0) + 'm'}</small>${cmp && cmp.rev[l] === 1 && showingScen() ? ' <b style="color:#DC2626">방향 바뀜</b>' : ''} <button type="button" class="na-att-btn ${isOpen(l) ? '' : 'open'}" data-tog="${l}">${isOpen(l) ? '닫기' : '열기'}</button></div>`).join('')]);
         } else {
             const i = hit.i, id = G.linkIds[i];
             title = `${linkKind(i)} ${id}`;
@@ -885,8 +927,9 @@
             const g = (G.linkTypes[i] === G.enums.pipe || G.linkTypes[i] === G.enums.cv) ? gisOf(i) : null;
             const gd = g && !g.none ? g.dia : null;
             rows.push(['구경', `모델 Ø${fmt(G.dia[i], 0)}${gd ? ` · GIS Ø${gd}${Math.abs(gd - G.dia[i]) >= 1 ? ' <b style="color:#A21CAF">(다름)</b>' : ''}` : ''}`]);
-            if (g && !g.none) rows.push(['GIS 관로', `${esc(g.id)} · ${g.year ? g.year + '년' : '년도 미상'}${g.mat ? ' · ' + esc(g.mat) : ''} <small>(${fmt(g.d, 1)}m)</small>`]);
-            else if (g && g.none) rows.push(['GIS 관로', `<span style="color:#64748B">6m 안에 맞는 GIS 관로 없음 (모델에만 있는 관로)</span>`]);
+            if (g && !g.none) rows.push(['GIS 관로', `${esc(g.id)} · ${g.year ? g.year + '년' : '년도 미상'}${g.mat ? ' · ' + esc(g.mat) : ''} <small>(${fmt(g.d, 1)}m${g.same && g.d > GIS_TOL ? ', 구경이 같아 먼 것도 맞춤' : ''})</small>`]);
+            else if (g && g.none) rows.push(['GIS 관로', `<span style="color:#64748B">맞는 GIS 관로 없음 (모델에만 있는 관로)</span>`]);
+            rows.push(['길이', `${fmt(linkLenM(i), 1)} m`]);
             if (R) {
                 const dir = (X, k) => (!live(X, k) || Math.abs(X.flow[k]) < Q_EPS ? '흐름 없음' : X.flow[k] > 0 ? `${esc(model.links[id][0])} → ${esc(model.links[id][1])}` : `${esc(model.links[id][1])} → ${esc(model.links[id][0])}`);
                 rows.push(['상태', isOpen(i) ? '열림' : '<b>닫힘</b>' + (over.has(id) ? ' (직접 닫음)' : ' (모델 기본)')]);
@@ -897,34 +940,11 @@
             btns += `<button type="button" class="na-pop-btn ${isOpen(i) ? '' : 'open'}" data-tog="${i}">${isOpen(i) ? '닫기 (차단)' : '열기 (개방)'}</button>`;
         }
         btns += `<button type="button" class="na-pop-btn sub" data-sel="src">급수원 선택</button><button type="button" class="na-pop-btn sub" data-sel="zone">급수구역 선택</button><button type="button" class="na-pop-btn sub" data-sel="down" title="이 지점에서 아래쪽으로 물이 가는 곳만">하류만</button>`;
-        const html = `<div class="na-pop"><b>${esc(title)}</b><table>${rows.map(r => `<tr><th>${r[0]}</th><td>${r[1]}</td></tr>`).join('')}</table><div class="na-pop-btns">${btns}</div></div>`;
-        const pop = L.popup({ maxWidth: 340, className: 'na-popup' }).setLatLng(latlng).setContent(html).openOn(map);
-        const el = pop.getElement();
-        if (!el) return;
-        el.querySelectorAll('[data-tog]').forEach(tb => { tb.onclick = () => { map.closePopup(); toggleLink(+tb.dataset.tog); }; });
-        el.querySelectorAll('[data-sel]').forEach(b => b.onclick = () => select(b.dataset.sel, hit));
-    }
-
-    // ───────────────────────── 레이어 창 ─────────────────────────
-    function setStatus(t, k) { statusMsg = t; statusKind = k || ''; const el = $('naStatus'); if (el) { el.textContent = t; el.className = 'na-status ' + statusKind; } }
-    function legendHtml() {
-        const sc = showingScen() && cmp;
-        return `<div class="na-legend">
-            <div><i class="na-arr"></i>물 방향 (검정 화살표)</div>
-            ${sc ? `<div><i class="na-arr red"></i><i class="na-ln" style="background:#DC2626"></i>방향이 바뀐 관로</div>
-            <div><i class="na-ln dash" style="border-color:#6B7280"></i>흐름이 멈춘 관로</div>
-            <div><i class="na-dot" style="background:${DROP_LO}"></i><i class="na-dot" style="background:${DROP_HI}"></i>수압 0.3 / 1 kgf/cm² 이상 떨어짐</div>` : ''}
-            ${opt.nodeCol === 'press' ? `<div class="na-lg-h">절점 예상 수압 (kgf/cm², 숫자는 줌 16 이상)</div>${P_BINS.slice().reverse().map(b => `<div class="na-sub"><i class="na-dot" style="background:${b.c}"></i>${b.t}</div>`).join('')}` : `<div><i class="na-dot" style="background:${NODE_COL}"></i>절점 (숫자 = 예상 수압 kgf/cm², 줌 16 이상)</div>`}
-            <div><i class="na-dot" style="background:#111827"></i>단수 (수원과 끊긴 절점)</div>
-            <div><i class="na-ln" style="background:#111827;height:4px"></i>직접 닫은 관로 · <i class="na-ln" style="background:#16A34A;height:4px"></i>직접 연 관로</div>
-            <div><i class="na-ln dash" style="border-color:#111827"></i>모델에서 원래 닫힌 관로·밸브</div>
-            ${sel ? `<div><i class="na-ln" style="background:${sel.kind === 'src' ? SEL_SRC : SEL_ZONE};height:4px"></i>${{ src: '급수원 선택', zone: '급수구역 선택', down: '하류만 선택' }[sel.kind]}</div>` : ''}
-            ${opt.mismatch ? `<div><i class="na-ln" style="background:#D946EF;height:4px"></i>GIS와 구경이 다른 관로</div><div><i class="na-ln dash" style="border-color:#64748B"></i>GIS에 없는 관로 (모델에만)</div>` : ''}
-            <div><i class="na-sq"></i>정수장·배수지</div>
-        </div>`;
+        return `<div class="na-card pick"><h4><i class="fa-solid fa-location-dot" style="color:#CA8A04"></i> ${esc(title)}<button type="button" class="na-x" data-unpick title="선택 해제 (Esc)">✕</button></h4>
+            <table>${rows.map(r => `<tr><th>${r[0]}</th><td>${r[1]}</td></tr>`).join('')}</table><div class="na-btns">${btns}</div></div>`;
     }
     function statsHtml() {
-        if (!base) return '';
+        if (!base || !G) return '';
         const R = shown();
         let n = 0, sum = 0, low = 0, dry = 0, hi = 0;
         for (let i = 0; i < G.nN; i++) {
@@ -934,18 +954,14 @@
             n++; sum += p;
             if (p <= 0) dry++; else if (p < 1.5) low++; else if (p >= 7.1) hi++;
         }
-        return `${blk ? `<div class="na-blk-cap">${esc(blk.name)} 안 절점 기준</div>` : ''}<div class="na-stats" title="${showingScen() ? '변경 후' : '기본 상태'} 결과">
-            <div><span>절점</span><b>${fmt(n + dry, 0)}</b></div>
-            <div><span>평균 수압</span><b>${fmt(sum / (n || 1), 2)}</b></div>
-            <div class="${low ? 'warn' : ''}"><span>1.5 미만</span><b>${fmt(low, 0)}</b></div>
-            <div class="${dry ? 'bad' : ''}"><span>0·단수</span><b>${fmt(dry, 0)}</b></div>
-            <div><span>7.1 이상</span><b>${fmt(hi, 0)}</b></div>
-        </div>`;
-    }
-    function overHtml() {
-        if (!over.size) return `<div class="na-hint">지도에서 관로를 누르고 [닫기]/[열기]를 누르면 바로 다시 해석해, 물 방향이 바뀐 관로를 <b style="color:#DC2626">빨강</b>으로 보여 줍니다. [바로 열기·닫기]를 켜면 누르는 즉시 바뀝니다.</div>`;
-        return `<div class="na-closed">${[...over.entries()].map(([id, v]) => { const i = G && G.linkIdx.get(id); return `<span class="na-chip ${v ? 'open' : ''}">${v ? '열림' : '닫힘'} · ${esc(i !== undefined ? linkKind(i) : '')} ${esc(id)}<button type="button" data-unover="${esc(id)}" title="원래대로">✕</button></span>`; }).join('')}</div>
-            <div class="na-row"><button type="button" class="na-btn" id="naClear"><i class="fa-solid fa-rotate-left"></i> 모두 원래대로</button></div>`;
+        return `<div class="na-card"><h4><i class="fa-solid fa-gauge-high" style="color:#0284C7"></i> 수압 현황 <small>${blk ? esc(blk.name) + ' 안 · ' : '김해 전체 · '}${showingScen() ? '변경 후' : '기본 상태'}</small></h4>
+            <div class="na-stats">
+                <div><span>절점</span><b>${fmt(n + dry, 0)}</b></div>
+                <div><span>평균 수압</span><b>${fmt(sum / (n || 1), 2)}</b></div>
+                <div class="${low ? 'warn' : ''}"><span>1.5 미만</span><b>${fmt(low, 0)}</b></div>
+                <div class="${dry ? 'bad' : ''}"><span>0·단수</span><b>${fmt(dry, 0)}</b></div>
+                <div><span>7.1 이상</span><b>${fmt(hi, 0)}</b></div>
+            </div></div>`;
     }
     function cmpHtml() {
         if (!cmp || !scen) return '';
@@ -953,89 +969,161 @@
         let isoN = 0;
         if (blk) { for (let i = 0; i < G.nN; i++) if (cmp.isoArr[i] && blk.nodeIn[i]) isoN++; } else isoN = cmp.iso;
         const dropN = blk ? cmp.drops.filter(([i]) => blk.nodeIn[i]).length : cmp.drops.length;
-        return `<div class="na-cmp">${blk ? `<div class="na-blk-cap">${esc(blk.name)} 안 개수 (블록 밖 변화는 <b>김해 전체</b>로 보기)</div>` : ''}
+        return `<div class="na-card na-cmp"><h4><i class="fa-solid fa-arrows-rotate" style="color:#DC2626"></i> 열기·닫기 결과 <small>${blk ? esc(blk.name) + ' 안 개수' : '김해 전체'}</small></h4>
+            <div class="na-closed">${[...over.entries()].map(([id, v]) => { const i = G.linkIdx.get(id); return `<span class="na-chip ${v ? 'open' : ''}">${v ? '열림' : '닫힘'} · ${esc(i !== undefined ? linkKind(i) : '')} ${esc(id)}<button type="button" data-unover="${esc(id)}" title="원래대로">✕</button></span>`; }).join('')}</div>
             <div class="na-view"><button type="button" data-view="base" class="${opt.view === 'base' ? 'on' : ''}">기본 상태</button><button type="button" data-view="scen" class="${opt.view !== 'base' ? 'on' : ''}">변경 후</button></div>
             <div class="na-cmp-row"><span><i class="na-ln" style="background:#DC2626"></i>방향 바뀐 관로</span><b>${fmt(cL(cmp.reversed), 0)}</b><button type="button" class="na-go" data-go="rev" title="보이게 이동"><i class="fa-solid fa-location-crosshairs"></i></button></div>
             <div class="na-cmp-row"><span><i class="na-ln dash" style="border-color:#6B7280"></i>흐름 멈춘 관로</span><b>${fmt(cL(cmp.stopped), 0)}</b><button type="button" class="na-go" data-go="stop"><i class="fa-solid fa-location-crosshairs"></i></button></div>
             <div class="na-cmp-row"><span>새로 흐르기 시작한 관로</span><b>${fmt(cL(cmp.started), 0)}</b></div>
             <div class="na-cmp-row"><span><i class="na-dot" style="background:${DROP_HI}"></i>수압 0.3 이상 떨어진 절점</span><b>${fmt(dropN, 0)}</b><button type="button" class="na-go" data-go="drop"><i class="fa-solid fa-location-crosshairs"></i></button></div>
             <div class="na-cmp-row ${cmp.low ? 'warn' : ''}"><span>새로 1.5 미만이 된 절점</span><b>${fmt(cmp.low, 0)}</b></div>
-            <div class="na-cmp-row ${cmp.iso ? 'bad' : ''}"><span><i class="na-dot" style="background:#111827"></i>단수 절점 (수원과 끊김)</span><b>${fmt(isoN, 0)}</b><button type="button" class="na-go" data-go="iso"><i class="fa-solid fa-location-crosshairs"></i></button></div>
+            <div class="na-cmp-row ${isoN ? 'bad' : ''}"><span><i class="na-dot" style="background:#111827"></i>단수 절점 (EPANET: 수원과 끊김)</span><b>${fmt(isoN, 0)}</b><button type="button" class="na-go" data-go="iso"><i class="fa-solid fa-location-crosshairs"></i></button></div>
             ${scen.miss && scen.miss.length ? `<div class="na-warn">모델에서 못 찾은 링크: ${esc(scen.miss.join(', '))}</div>` : ''}
+            <div class="na-row"><button type="button" class="na-btn" data-clear-over><i class="fa-solid fa-rotate-left"></i> 모두 원래대로</button></div>
         </div>`;
     }
     function selHtml() {
         if (!sel) return '';
         const nm = sel.from.t === 'node' ? `절점 ${G.nodeIds[sel.from.i]}` : `${linkKind(sel.from.i)} ${G.linkIds[sel.from.i]}`;
-        return `<div class="na-selbox ${sel.kind}">
-            <div class="na-sel-h"><b>${{ src: '급수원 선택', zone: '급수구역 선택', down: '하류만 선택' }[sel.kind]}</b> <small>${esc(nm)} 기준</small><button type="button" id="naSelClear" title="선택 해제">✕</button></div>
+        return `<div class="na-card na-selbox ${sel.kind}">
+            <div class="na-sel-h"><b>${{ src: '급수원 선택', zone: '급수구역 선택', down: '하류만 선택' }[sel.kind]}</b> <small>${esc(nm)} 기준</small><button type="button" data-selclear title="선택 해제 (Esc)">✕</button></div>
             <div class="na-sel-g"><span>관로</span><b>${fmt(sel.nL, 0)}개 · ${fmt(sel.len / 1000, 2)}km</b><span>절점</span><b>${fmt(sel.nN, 0)}개</b>
             ${sel.kind !== 'src' ? `<span>수요량 합</span><b>${fmt(sel.dem, 0)} m³/일</b>` : ''}
             ${sel.kind !== 'down' ? `<span>급수원</span><b>${sel.sources.length ? esc(sel.sources.join(', ')) : '찾지 못함'}</b>` : ''}</div>
             <div class="na-view na-sel-kinds">${['src', 'zone', 'down'].map(k => `<button type="button" data-selk="${k}" class="${sel.kind === k ? 'on' : ''}">${{ src: '급수원', zone: '급수구역(전체)', down: '하류만' }[k]}</button>`).join('')}</div>
-            <div class="na-row"><button type="button" class="na-btn" id="naSelFit"><i class="fa-solid fa-location-crosshairs"></i> 보이게 이동</button></div>
-            <div class="na-hint">${{ src: '고른 곳까지 물이 흘러오는 관로를 거슬러 올라가 정수장·배수지까지 표시합니다.', zone: '고른 곳에 물을 대는 정수장·배수지를 찾아, 그곳에서 물이 가는 전체 구역을 표시합니다 (다른 배수지를 만나면 거기서 멈춤).', down: '고른 곳에서 아래쪽으로 물이 가는 관로·절점만 표시합니다.' }[sel.kind]} 지금 보이는 결과(${showingScen() ? '변경 후' : '기본 상태'})의 물 방향 기준입니다.</div>
+            <div class="na-row"><button type="button" class="na-btn" data-selfit><i class="fa-solid fa-location-crosshairs"></i> 보이게 이동</button></div>
+            ${help(`${{ src: '고른 곳까지 물이 흘러오는 관로를 거슬러 올라가 정수장·배수지까지 표시합니다.', zone: '고른 곳에 물을 대는 정수장·배수지를 찾아, 그곳에서 물이 가는 전체 구역을 표시합니다 (다른 배수지를 만나면 거기서 멈춤).', down: '고른 곳에서 아래쪽으로 물이 가는 관로·절점만 표시합니다.' }[sel.kind]} 지금 보이는 결과(${showingScen() ? '변경 후' : '기본 상태'})의 물 방향 기준입니다.`)}
+        </div>`;
+    }
+    function renderInfo() {
+        const c = $('facilityDetailContent');
+        if (!c || !on) return;
+        const open = wantInfo;
+        wantInfo = false;
+        if (!open && c.dataset.owner !== 'na') return;      // 다른 화면이 쓰는 중이면 건드리지 않음
+        c.dataset.owner = 'na';
+        const body = pickedHtml() + selHtml() + cmpHtml() + statsHtml();
+        c.innerHTML = `<div class="na-info">${body || '<div class="na-empty">지도에서 관로나 절점을 누르면 여기에 정보가 나옵니다.<br>관로를 닫거나 열면 물 방향이 바뀐 관로와 수압 변화가 여기에 정리됩니다.</div>'}</div>`;
+        bindInfo(c);
+        if (open) {
+            if (typeof window.switchTab === 'function') window.switchTab('surveyTab');
+            if (typeof window.openSidePanel === 'function') window.openSidePanel();
+            const t = $('sidePanelMainTitle');
+            if (t) { if (!t.dataset.naOld) t.dataset.naOld = t.textContent; t.textContent = '관망해석 결과'; }
+        }
+    }
+    function bindInfo(c) {
+        const map = mapObj();
+        c.querySelectorAll('[data-tog]').forEach(tb => { tb.onclick = () => { if (map) map.closePopup(); toggleLink(+tb.dataset.tog); }; });
+        c.querySelectorAll('[data-sel]').forEach(b => b.onclick = () => { if (picked) select(b.dataset.sel, picked); });
+        const up = c.querySelector('[data-unpick]');
+        if (up) up.onclick = () => { picked = null; renderInfo(); redraw(); };
+        c.querySelectorAll('[data-unover]').forEach(b => b.onclick = () => { over.delete(b.dataset.unover); wantInfo = true; run(); });
+        const co = c.querySelector('[data-clear-over]');
+        if (co) co.onclick = () => { over.clear(); wantInfo = true; run(); };
+        c.querySelectorAll('[data-view]').forEach(b => b.onclick = () => { opt.view = b.dataset.view; recomputeSel(); renderPanel(); redraw(); });
+        c.querySelectorAll('[data-go]').forEach(b => b.onclick = () => goTo(b.dataset.go));
+        const sc = c.querySelector('[data-selclear]');
+        if (sc) sc.onclick = () => { sel = null; renderPanel(); redraw(); };
+        const sf = c.querySelector('[data-selfit]');
+        if (sf) sf.onclick = fitSel;
+        c.querySelectorAll('[data-selk]').forEach(b => b.onclick = () => select(b.dataset.selk, sel.from));
+    }
+    // Esc: 한 단계씩 (누른 대상 → 급수원·급수구역 선택 → 정보창 → 바로 열기·닫기 → 블록)
+    function escKey() {
+        const sp = $('sidePanel'), c = $('facilityDetailContent');
+        const panelOpen = sp && !sp.classList.contains('collapsed') && c && c.dataset.owner === 'na';
+        if (picked) {
+            picked = null; renderInfo(); redraw();
+            if (!sel && !cmp && panelOpen && typeof window.closeSidePanel === 'function') window.closeSidePanel();
+            return true;
+        }
+        if (sel) { sel = null; renderPanel(); redraw(); return true; }
+        if (panelOpen) { window.closeSidePanel(); return true; }
+        if (opt.quick) { opt.quick = false; saveOpt(); renderPanel(); return true; }
+        if (blk) { setBlock('', false); return true; }
+        return false;
+    }
+
+    // ───────────────────────── 왼쪽 레이어 창 ─────────────────────────
+    function setStatus(t, k) { statusMsg = t; statusKind = k || ''; const el = $('naStatus'); if (el) { el.textContent = t; el.className = 'na-status ' + statusKind; } }
+    function legendHtml() {
+        const sc = showingScen() && cmp;
+        return `<div class="na-legend">
+            <div><i class="na-arr"></i>물 방향 (검정 화살표)</div>
+            ${sc ? `<div><i class="na-arr red"></i><i class="na-ln" style="background:#DC2626"></i>방향이 바뀐 관로</div>
+            <div><i class="na-ln dash" style="border-color:#6B7280"></i>흐름이 멈춘 관로</div>
+            <div><i class="na-dot" style="background:${DROP_LO}"></i><i class="na-dot" style="background:${DROP_HI}"></i>수압 0.3 / 1 kgf/cm² 이상 떨어짐</div>` : ''}
+            ${opt.nodeCol === 'press' ? `<div class="na-lg-h">절점 예상 수압 (kgf/cm², 숫자는 줌 16 이상)</div>${P_BINS.slice().reverse().map(b => `<div class="na-sub"><i class="na-dot" style="background:${b.c}"></i>${b.t}</div>`).join('')}` : `<div><i class="na-dot" style="background:${NODE_COL}"></i>절점 (숫자 = 예상 수압 kgf/cm², 줌 16 이상)</div>`}
+            <div><i class="na-dot" style="background:#111827"></i>단수 (EPANET 이 수원과 끊겼다고 본 절점)</div>
+            <div><i class="na-ln" style="background:#111827;height:4px"></i>직접 닫은 관로 · <i class="na-ln" style="background:#16A34A;height:4px"></i>직접 연 관로</div>
+            <div><i class="na-ln dash" style="border-color:#111827"></i>모델에서 원래 닫힌 관로·밸브</div>
+            <div><i class="na-ln" style="background:${opt.pkc || PICK_COL};height:4px"></i>누른 대상 (오른쪽 정보창)</div>
+            ${sel ? `<div><i class="na-ln" style="background:${sel.kind === 'src' ? SEL_SRC : SEL_ZONE};height:4px"></i>${{ src: '급수원 선택', zone: '급수구역 선택', down: '하류만 선택' }[sel.kind]}</div>` : ''}
+            ${opt.mismatch ? `<div><i class="na-ln" style="background:#D946EF;height:4px"></i>GIS와 구경이 다른 관로</div><div><i class="na-ln dash" style="border-color:#64748B"></i>GIS에 없는 관로 (모델에만)</div>` : ''}
+            <div><i class="na-sq"></i>정수장·배수지</div>
         </div>`;
     }
     function gisHtml() {
         if (!G) return '';
         const st = G.gisStat;
-        return `<div class="na-gis">${st ? `모델 관로 ${fmt(st.mt + st.none, 0)}개 중 GIS 관로와 맞은 것 <b>${fmt(st.mt, 0)}</b>, 그중 구경 다른 것 <b style="color:#A21CAF">${fmt(st.diff, 0)}</b>, GIS에 없는 것 <b>${fmt(st.none, 0)}</b>` : 'GIS 관로와 맞추는 중…'}</div>`;
+        return `<div class="na-gis">${st ? `모델 관로 ${fmt(st.mt + st.none, 0)}개 중 GIS 관로와 맞은 것 <b>${fmt(st.mt, 0)}</b> (그중 구경이 같아 6~15m 떨어져도 맞춘 것 ${fmt(st.far, 0)}), 구경 다른 것 <b style="color:#A21CAF">${fmt(st.diff, 0)}</b>, GIS에 없는 것 <b>${fmt(st.none, 0)}</b>` : 'GIS 관로와 맞추는 중…'}</div>`;
     }
+    // 설명은 ⓘ 를 눌러야 펼쳐짐
+    const help = (txt) => `<details class="na-help"><summary title="설명 보기"><i class="fa-solid fa-circle-info"></i></summary><div class="na-help-body">${txt}</div></details>`;
     function renderPanel() {
         const box = $('naSection');
         if (!box) return;
         if (!on) { box.innerHTML = ''; return; }
+        const netOpen = document.body.classList.contains('nm-net-open');
+        const st = G && G.gisStat;
         box.innerHTML = `
             <div class="na-head">
-                <div class="na-model"><i class="fa-solid fa-diagram-project"></i> <b>관망해석</b> <small>${model ? `${esc(model.src)} · 절점 ${fmt(model.counts.JUNCTIONS, 0)} · 관로 ${fmt(model.counts.PIPES, 0)}` : 'EPANET 모델 (data/net_model.json)'}</small></div>
+                <div class="na-h"><b><i class="fa-solid fa-diagram-project" style="color:#0284C7"></i> 관망해석</b>${help(`${model ? `${esc(model.src)} · 절점 ${fmt(model.counts.JUNCTIONS, 0)} · 관로 ${fmt(model.counts.PIPES, 0)} · 모델 ${esc(model.at)}<br>` : ''}EPANET(epanet-js 0.9.0) 정상류 해석. 수압 = 수두 10m → 1 kgf/cm².<br>지도에서 관로·절점을 누르면 오른쪽 정보창에 정보와 [닫기/열기]·[급수원]·[급수구역]이 나옵니다. 바꾸면 바로 다시 해석해 물 방향이 바뀐 관로를 빨강으로 보여 줍니다.<br>Esc: 누른 대상 → 급수구역 선택 → 정보창 → 블록 순서로 하나씩 닫음.`)}</div>
                 <div id="naStatus" class="na-status ${statusKind}">${esc(statusMsg || '해석 실행을 누르세요')}</div>
                 <button type="button" class="na-btn primary" id="naRun" ${busy ? 'disabled' : ''}><i class="fa-solid ${busy ? 'fa-spinner fa-spin' : 'fa-play'}"></i> ${base ? '다시 해석' : '해석 실행'}</button>
             </div>
             <div class="na-blk">
-                <select id="naBlock" class="na-blk-sel" title="블록을 고르면 그 블록 안만 보여 줌"><option value="">김해 전체</option>${blocksAll().map(b => b.name).sort((a, c) => a.localeCompare(c, 'ko')).map(n => `<option ${blk && blk.name === n ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>
+                <select id="naBlock" class="na-blk-sel" title="블록을 고르면 그 블록 안만 보여 줌 (지도 빈 곳을 눌러도 됨)"><option value="">김해 전체</option>${blocksAll().map(b => b.name).sort((a, c) => a.localeCompare(c, 'ko')).map(n => `<option ${blk && blk.name === n ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>
                 ${blk ? `<button type="button" class="na-btn" id="naBlockClear" title="김해 전체 보기">전체</button>` : ''}
             </div>
-            <div class="na-blk-hint">${blk ? `${esc(blk.name)}: 절점 ${fmt(blk.nN, 0)} · 관로 ${fmt(blk.nL, 0)} · 지도의 빈 곳을 누르면 그 블록으로 바뀜` : '블록을 고르거나 지도의 빈 곳을 누르면 그 블록 안만 보여 줍니다.'}</div>
-            ${statsHtml()}
-            <div class="glc-section-heading">관로 열기·닫기 (물 방향 비교)</div>
+            <div class="glc-section-heading na-h">관로 열기·닫기${help('관로나 절점을 누르고 오른쪽 정보창의 [닫기]/[열기]를 누르면 바로 다시 해석합니다. [바로 열기·닫기]를 켜면 관로를 누르는 즉시 바뀝니다. 결과(방향 바뀐 관로·수압 변화·단수)는 오른쪽 정보창에 나옵니다.')}</div>
             <div class="na-close">
-                <label class="na-quick"><input type="checkbox" data-opt="quick" ${opt.quick ? 'checked' : ''}> 바로 열기·닫기 <small>(관로를 누르는 즉시 바꾸고 해석)</small></label>
-                ${overHtml()}
+                <label class="na-quick"><input type="checkbox" data-opt="quick" ${opt.quick ? 'checked' : ''}> 바로 열기·닫기</label>
+                ${over.size ? `<div class="na-row"><span class="na-cnt">${over.size}곳 바꿈</span><button type="button" class="na-btn" id="naShowInfo" title="오른쪽 정보창 열기"><i class="fa-solid fa-table-list"></i> 결과</button></div>
+                <div class="na-view"><button type="button" data-view="base" class="${opt.view === 'base' ? 'on' : ''}">기본 상태</button><button type="button" data-view="scen" class="${opt.view !== 'base' ? 'on' : ''}">변경 후</button></div>` : ''}
             </div>
-            ${cmpHtml()}
-            ${selHtml()}
-            <div class="glc-section-heading">표시</div>
+            <div class="glc-section-heading na-h">표시${help('화살표는 줌 14 이상, 절점 점은 줌 13 이상, 수압 숫자는 줌 16 이상에서 보입니다. 슬라이더는 두 번 누르면 100%로 돌아갑니다. [모델 관로 선]을 \'안 그림\'으로 두면 관망도(GIS) 관로 위에 화살표와 강조 선을 올립니다.')}</div>
             <div class="na-opts">
-                <label><input type="checkbox" data-opt="arrows" ${opt.arrows ? 'checked' : ''}> 물 방향 화살표 <small>(줌 14 이상)</small></label>
-                <label><input type="checkbox" data-opt="nodes" ${opt.nodes ? 'checked' : ''}> 절점 점 <small>(줌 13 이상)</small></label>
+                <label><input type="checkbox" data-opt="arrows" ${opt.arrows ? 'checked' : ''}> 물 방향 화살표</label>
+                <label><input type="checkbox" data-opt="nodes" ${opt.nodes ? 'checked' : ''}> 절점 점</label>
                 <label class="na-rng">절점 크기 <input type="range" id="naNs" min="0.5" max="3" step="0.1" value="${opt.ns || 1}"><em>${Math.round((opt.ns || 1) * 100)}%</em></label>
-                <label><input type="checkbox" data-opt="labels" ${opt.labels ? 'checked' : ''}> 절점 수압 숫자 <small>(줌 16 이상)</small></label>
+                <label><input type="checkbox" data-opt="labels" ${opt.labels ? 'checked' : ''}> 절점 수압 숫자</label>
                 <label class="na-rng">라벨 크기 <input type="range" id="naLs" min="0.6" max="2.2" step="0.05" value="${opt.ls || 1}"><em>${Math.round((opt.ls || 1) * 100)}%</em></label>
-                <label class="na-sel">절점 색 <select data-opt="nodeCol"><option value="one" ${opt.nodeCol === 'one' ? 'selected' : ''}>한 가지 색</option><option value="press" ${opt.nodeCol === 'press' ? 'selected' : ''}>수압 구간별 (기본)</option></select></label>
-                <label class="na-sel">모델 관로 선 <select data-opt="lines"><option value="none" ${opt.lines === 'none' ? 'selected' : ''}>안 그림 (GIS 관로)</option><option value="plain" ${opt.lines === 'plain' ? 'selected' : ''}>회색</option><option value="vel" ${opt.lines === 'vel' ? 'selected' : ''}>유속별 색</option><option value="gisdia" ${opt.lines === 'gisdia' ? 'selected' : ''}>GIS 구경별 색</option></select></label>
+                <label class="na-rng">선택 두께 <input type="range" id="naPkw" min="0.3" max="3" step="0.1" value="${opt.pkw || 1}"><em>${Math.round((opt.pkw || 1) * 100)}%</em></label>
+                <label class="na-sel">선택 색 <input type="color" id="naPkc" value="${esc(opt.pkc || PICK_COL)}" title="누른 관로·절점 강조 색"><button type="button" class="na-mini" id="naPkcReset" title="기본 색으로">기본</button></label>
+                <label class="na-sel">절점 색 <select data-opt="nodeCol"><option value="one" ${opt.nodeCol === 'one' ? 'selected' : ''}>한 가지 색</option><option value="press" ${opt.nodeCol === 'press' ? 'selected' : ''}>수압 구간별</option></select></label>
+                <label class="na-sel">모델 관로 선 <select data-opt="lines"><option value="none" ${opt.lines === 'none' ? 'selected' : ''}>안 그림</option><option value="plain" ${opt.lines === 'plain' ? 'selected' : ''}>회색</option><option value="vel" ${opt.lines === 'vel' ? 'selected' : ''}>유속별 색</option><option value="gisdia" ${opt.lines === 'gisdia' ? 'selected' : ''}>GIS 구경별 색</option></select></label>
                 <label><input type="checkbox" data-opt="dimGis" ${opt.dimGis ? 'checked' : ''}> GIS 관망 흐리게</label>
             </div>
-            ${legendHtml()}
-            <div class="glc-section-heading">모델 ↔ GIS 관망</div>
+            <details class="na-fold" ${opt.legendOpen === false ? '' : 'open'} id="naLegendFold"><summary class="glc-section-heading">범례</summary>${legendHtml()}</details>
+            <div class="glc-section-heading na-h">모델 ↔ GIS 관망${help(`모델(inp) 관로마다 가까운 관망도 관로를 찾아 구경·년도·관종을 붙입니다. 구경이 같은 관로를 먼저 찾습니다(같으면 15m, 다르면 6m 안). 해석은 모델 구경 그대로 합니다.${st ? `<br>모델 관로 ${fmt(st.mt + st.none, 0)}개 중 맞음 ${fmt(st.mt, 0)} (구경이 같아 6~15m 떨어져도 맞춘 것 ${fmt(st.far, 0)}) · 구경 다름 ${fmt(st.diff, 0)} · GIS에 없음 ${fmt(st.none, 0)}` : ''}`)}</div>
             <div class="na-opts">
-                <label><input type="checkbox" data-opt="mismatch" ${opt.mismatch ? 'checked' : ''}> 구경 다른 관로·GIS에 없는 관로 표시</label>
-                <label><input type="checkbox" data-opt="pipeLbl" ${opt.pipeLbl ? 'checked' : ''}> 관로 라벨: GIS 구경·년도·관종 <small>(줌 17 이상)</small></label>
-                ${gisHtml()}
+                <label><input type="checkbox" data-opt="mismatch" ${opt.mismatch ? 'checked' : ''}> 구경 다른·GIS에 없는 관로</label>
+                <label><input type="checkbox" data-opt="pipeLbl" ${opt.pipeLbl ? 'checked' : ''}> 관로 라벨 (GIS 구경·년도)</label>
             </div>
             ${base && (base.rpt || (scen && scen.rpt)) ? `<details class="na-rpt"><summary>엔진 메시지</summary><pre>${esc(base.rpt || '')}${scen && scen.rpt ? '\n--- 변경 후 ---\n' + esc(scen.rpt) : ''}</pre></details>` : ''}
-            <div class="na-foot">EPANET(epanet-js 0.9.0) 정상류 해석 · 수압 = 수두 10m → 1 kgf/cm² · 모델 ${model ? esc(model.at) : '-'} · 모델 관로를 6m 안의 GIS 관로와 맞춰 구경·년도를 붙임</div>`;
+            <button type="button" class="nm-layers-toggle na-netbtn ${netOpen ? 'on' : ''}" id="naNetToggle"><i class="fa-solid fa-layer-group"></i> 관망 레이어 ${netOpen ? '닫기' : '열기'} <i class="fa-solid fa-chevron-${netOpen ? 'left' : 'right'}"></i></button>`;
         bindPanel(box);
+        renderInfo();
     }
     function bindPanel(box) {
         const q = (s) => box.querySelector(s);
         if (q('#naRun')) q('#naRun').onclick = () => { base = null; scenKey = ''; run(); };
-        if (q('#naClear')) q('#naClear').onclick = () => { over.clear(); run(); };
-        box.querySelectorAll('[data-unover]').forEach(b => b.onclick = () => { over.delete(b.dataset.unover); run(); });
         box.querySelectorAll('input[type=checkbox][data-opt]').forEach(c => c.onchange = () => { opt[c.dataset.opt] = c.checked; saveOpt(); applyDim(); renderPanel(); redraw(); });
         box.querySelectorAll('select[data-opt]').forEach(c => c.onchange = () => { opt[c.dataset.opt] = c.value; saveOpt(); renderPanel(); redraw(); });
         // 슬라이더: 절점 크기(ns)·라벨 크기(ls), 두 번 누르면 100%
-        [['#naNs', 'ns'], ['#naLs', 'ls']].forEach(([sel, key]) => {
+        [['#naNs', 'ns'], ['#naLs', 'ls'], ['#naPkw', 'pkw']].forEach(([sel, key]) => {
             const r = q(sel);
             if (!r) return;
             r.oninput = () => { opt[key] = +r.value; r.nextElementSibling.textContent = Math.round(opt[key] * 100) + '%'; redraw(); };
@@ -1043,13 +1131,16 @@
             r.ondblclick = () => { opt[key] = 1; saveOpt(); renderPanel(); redraw(); };
         });
         box.querySelectorAll('[data-view]').forEach(b => b.onclick = () => { opt.view = b.dataset.view; recomputeSel(); renderPanel(); redraw(); });
-        box.querySelectorAll('[data-go]').forEach(b => b.onclick = () => goTo(b.dataset.go));
-        if (q('#naSelClear')) q('#naSelClear').onclick = () => { sel = null; renderPanel(); redraw(); };
-        if (q('#naSelFit')) q('#naSelFit').onclick = fitSel;
-        box.querySelectorAll('[data-selk]').forEach(b => b.onclick = () => select(b.dataset.selk, sel.from));
+        if (q('#naShowInfo')) q('#naShowInfo').onclick = () => { wantInfo = true; renderInfo(); };
+        const pc = q('#naPkc');
+        if (pc) { pc.oninput = () => { opt.pkc = pc.value; redraw(); }; pc.onchange = () => { saveOpt(); renderPanel(); }; }
+        if (q('#naPkcReset')) q('#naPkcReset').onclick = (e) => { e.preventDefault(); opt.pkc = PICK_COL; saveOpt(); renderPanel(); redraw(); };
+        const lf = q('#naLegendFold');
+        if (lf) lf.ontoggle = () => { opt.legendOpen = lf.open; saveOpt(); };
         const bs = q('#naBlock');
         if (bs) bs.onchange = () => setBlock(bs.value, true);
         if (q('#naBlockClear')) q('#naBlockClear').onclick = () => setBlock('', false);
+        if (q('#naNetToggle')) q('#naNetToggle').onclick = () => { if (window.NetManage && window.NetManage.toggleNetPanel) window.NetManage.toggleNetPanel(); setTimeout(renderPanel, 30); };
     }
     function goTo(kind) {
         const map = mapObj();
@@ -1074,8 +1165,15 @@
         if (want === on) { if (on) renderPanel(); return; }
         on = want;
         document.body.classList.toggle('na-mode', on);
-        if (!on) { const map = mapObj(); if (map) map.closePopup(); }
+        if (!on) {
+            const map = mapObj(); if (map) map.closePopup();
+            picked = null;
+            const c = $('facilityDetailContent');
+            if (c && c.dataset.owner === 'na') { c.dataset.owner = ''; c.innerHTML = ''; if (typeof window.closeSidePanel === 'function') window.closeSidePanel(); }
+            const t = $('sidePanelMainTitle'); if (t && t.dataset.naOld) { t.textContent = t.dataset.naOld; delete t.dataset.naOld; }
+        }
         applyDim();
+        if (window.NetManage && window.NetManage.syncNetPanel) window.NetManage.syncNetPanel();
         const title = document.querySelector('#gisLayerControlPanel .glc-title');
         if (title && on) title.textContent = '관망해석';
         else if (title && !document.body.classList.contains('survey-mode') && !document.body.classList.contains('manage-mode')) title.textContent = 'GIS 관망 레이어';
@@ -1093,6 +1191,8 @@
         toggle: (id) => { const i = G && G.linkIdx.get(id); if (i !== undefined) toggleLink(i); },
         select: (kind, t, i) => select(kind, { t, i }),
         setBlock: (name) => setBlock(name, true),
-        _state: () => ({ on, G, base, scen, cmp, over, opt, layer, model, sel, blk })
+        esc: escKey,
+        pick: (t, i) => showInfo({ t, i }),
+        _state: () => ({ on, G, base, scen, cmp, over, opt, layer, model, sel, blk, picked })
     };
 })();

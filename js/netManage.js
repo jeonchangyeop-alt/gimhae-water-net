@@ -181,10 +181,10 @@
     let placing = null;           // { mode:'pt'|'ln'|'pick', pts:[], group, ind, rubber }
     // 관망 레이어 창 열림 여부: 화면별 { manage, survey }
     const LS_NETOPEN = 'net_layers_open_v1';
-    let netOpen = { manage: false, survey: false };
+    let netOpen = { manage: false, survey: false, analysis: false };
     try { netOpen = Object.assign(netOpen, JSON.parse(localStorage.getItem(LS_NETOPEN) || 'null') || {}); } catch (e) {}
     try { if (localStorage.getItem(LS_SHOWLAYERS) === 'true') netOpen.manage = true; } catch (e) {}
-    function netMode() { return kind ? 'manage' : (document.body.classList.contains('survey-mode') ? 'survey' : null); }
+    function netMode() { return kind ? 'manage' : document.body.classList.contains('survey-mode') ? 'survey' : document.body.classList.contains('na-mode') ? 'analysis' : null; }
     let showLayers = false; // 지금 화면 기준 (버튼 표시용)
 
     // ───────────────────────── 레이어 켜고 끄기 (관리 종류·상태별) ─────────────────────────

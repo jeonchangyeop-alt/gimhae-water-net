@@ -6429,6 +6429,29 @@ function closeSidePanel(e) {
 }
 window.closeSidePanel = closeSidePanel;
 
+// Esc: 열린 것을 한 단계씩 닫음 (2026-12-03)
+//  떠 있는 창 → 지도 말풍선 → 관망해석(누른 대상·급수구역 선택·정보창·블록) → 오른쪽 정보창 → 지도 선택 표시
+//  그리기·선택 도구(현장 추가, 레이어 수정, 조사항목 선택, 관리 등록)는 각 도구가 Esc 를 따로 처리하므로 건드리지 않음
+document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || e.defaultPrevented) return;
+    const t = e.target;
+    if (t && (/INPUT|TEXTAREA|SELECT/.test(t.tagName || '') || t.isContentEditable)) { if (t.blur) t.blur(); return; }
+    if (window.__gisToolBusy && window.__gisToolBusy()) return;
+    const m = window.mapManager;
+    if (m && typeof m.hideContextMenu === 'function') m.hideContextMenu();
+    const modals = [...document.querySelectorAll('.svm-backdrop, .bs-pd-back')].filter(el => getComputedStyle(el).display !== 'none');
+    if (modals.length) { modals[modals.length - 1].remove(); return; }
+    if (m && m.map && m.map._popup && m.map.hasLayer(m.map._popup)) { m.map.closePopup(); return; }
+    if (window.NetAnalysis && window.NetAnalysis.isOn() && window.NetAnalysis.esc()) return;
+    const sp = document.getElementById('sidePanel');
+    if (sp && !sp.classList.contains('collapsed')) { closeSidePanel(); return; }
+    if (m) {
+        if (typeof m.clearMultiSelect === 'function') m.clearMultiSelect();
+        if (typeof m.clearGisSelection === 'function') m.clearGisSelection();
+        if (typeof m.clearBlockHighlight === 'function') m.clearBlockHighlight();
+    }
+});
+
 /**
  * 국토교통부 VWorld 지도 컨트롤 및 주소 검색·공간 확인(Geocoding) 이벤트 바인딩
  */
