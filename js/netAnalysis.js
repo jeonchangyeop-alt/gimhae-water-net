@@ -61,6 +61,7 @@
     let layer = null;
     let sel = null;                  // {kind:'src'|'zone', from:{t,i}, links:Uint8Array, nodes:Uint8Array, ...}
     let adj = null;
+    let blk = null;                  // 선택 블록 {name, poly(줌0 x,y), bb, nodeIn, linkIn}
 
     // ───────────────────────── 계산 작업자 ─────────────────────────
     function call(cmd, data) {
@@ -343,41 +344,74 @@
     }
 
     // ───────────────────────── 급수원·급수구역 선택 ─────────────────────────
-    // 지금 보이는 결과의 흐름 방향을 따라 위로(급수원) / 아래로(급수구역) 따라감
+    // 지금 보이는 결과의 물 방향 기준
+    //  - src  급수원: 거슬러 올라가 정수장·배수지까지
+    //  - zone 급수구역: 고른 곳의 급수원(정수장·배수지)을 찾은 뒤, 그 급수원에서 물이 가는 전체 구역
+    //                   (다른 배수지를 만나면 거기서 멈춤 - 그 배수지 구역은 따로)
+    //  - down 하류만: 고른 곳에서 아래쪽만
     function trace(kind, from) {
         const R = shown();
         if (!R) return null;
         if (!adj) buildAdj();
-        const links = new Uint8Array(G.nL), nodes = new Uint8Array(G.nN);
-        const st = [];
         const up = (l) => (R.flow[l] >= 0 ? G.n1[l] : G.n2[l]);
         const dn = (l) => (R.flow[l] >= 0 ? G.n2[l] : G.n1[l]);
         const flowing = (l) => Math.abs(R.flow[l]) >= Q_EPS && live(R, l);
-        if (from.t === 'node') { nodes[from.i] = 1; st.push(from.i); }
-        else {
+        const startNodes = (dirUp) => {
+            if (from.t === 'node') return [from.i];
             const l = from.i;
-            links[l] = 1;
-            const n = kind === 'src' ? up(l) : dn(l);
-            if (n >= 0 && flowing(l)) { nodes[n] = 1; st.push(n); }
-            else { [G.n1[l], G.n2[l]].forEach(x => { if (x >= 0) nodes[x] = 1; }); }
-        }
-        const sources = new Set();
-        while (st.length) {
-            const n = st.pop();
-            if (kind === 'src' && !isJ(n)) { sources.add(n); continue; }   // 정수장·배수지에서 멈춤
-            for (let k = adj.start[n]; k < adj.start[n + 1]; k++) {
-                const l = adj.lk[k];
-                if (links[l] || !flowing(l)) continue;
-                if (kind === 'src' ? dn(l) !== n : up(l) !== n) continue;
-                links[l] = 1;
-                const o = kind === 'src' ? up(l) : dn(l);
-                if (o >= 0 && !nodes[o]) { nodes[o] = 1; st.push(o); }
+            if (flowing(l)) { const n = dirUp ? up(l) : dn(l); return n >= 0 ? [n] : []; }
+            return [G.n1[l], G.n2[l]].filter(x => x >= 0);
+        };
+        const goUp = (links, nodes, st) => {
+            const src = new Set();
+            st.forEach(n => { nodes[n] = 1; });
+            while (st.length) {
+                const n = st.pop();
+                if (!isJ(n)) { src.add(n); continue; }
+                for (let k = adj.start[n]; k < adj.start[n + 1]; k++) {
+                    const l = adj.lk[k];
+                    if (links[l] || !flowing(l) || dn(l) !== n) continue;
+                    links[l] = 1;
+                    const o = up(l);
+                    if (o >= 0 && !nodes[o]) { nodes[o] = 1; st.push(o); }
+                }
             }
+            return src;
+        };
+        const goDown = (links, nodes, st, starts) => {
+            st.forEach(n => { nodes[n] = 1; });
+            while (st.length) {
+                const n = st.pop();
+                if (!isJ(n) && !starts.has(n)) continue;          // 다른 배수지·정수장에서 멈춤
+                for (let k = adj.start[n]; k < adj.start[n + 1]; k++) {
+                    const l = adj.lk[k];
+                    if (links[l] || !flowing(l) || up(l) !== n) continue;
+                    links[l] = 1;
+                    const o = dn(l);
+                    if (o >= 0 && !nodes[o]) { nodes[o] = 1; st.push(o); }
+                }
+            }
+        };
+        let links = new Uint8Array(G.nL), nodes = new Uint8Array(G.nN), sources = [];
+        if (kind === 'src') {
+            if (from.t === 'link') links[from.i] = 1;
+            sources = [...goUp(links, nodes, startNodes(true))];
+        } else if (kind === 'down') {
+            if (from.t === 'link') links[from.i] = 1;
+            const st = startNodes(false);
+            goDown(links, nodes, st, new Set(st));
+        } else {
+            const tl = new Uint8Array(G.nL), tn = new Uint8Array(G.nN);
+            const src = from.t === 'node' && !isJ(from.i) ? new Set([from.i]) : goUp(tl, tn, startNodes(true));
+            sources = [...src];
+            if (src.size) goDown(links, nodes, [...src], src);
+            else { const st = startNodes(false); goDown(links, nodes, st, new Set(st)); }
+            if (from.t === 'link') links[from.i] = 1; else nodes[from.i] = 1;
         }
         let nL = 0, nN = 0, dem = 0, len = 0;
         for (let i = 0; i < G.nL; i++) if (links[i]) { nL++; len += linkLenM(i); }
         for (let i = 0; i < G.nN; i++) if (nodes[i]) { nN++; if (isJ(i) && R.demand[i] > 0) dem += R.demand[i]; }
-        return { kind, from, links, nodes, nL, nN, dem, len, sources: [...sources].map(i => G.nodeIds[i]) };
+        return { kind, from, links, nodes, nL, nN, dem, len, sources: sources.map(i => G.nodeIds[i]) };
     }
     function linkLenM(i) {
         let s = 0;
@@ -401,8 +435,62 @@
         for (let i = 0; i < G.nL; i++) if (sel.links[i]) { const b = i * 4; x0 = Math.min(x0, G.bb[b]); y0 = Math.min(y0, G.bb[b + 1]); x1 = Math.max(x1, G.bb[b + 2]); y1 = Math.max(y1, G.bb[b + 3]); }
         if (!isFinite(x0)) return;
         const a = L.CRS.EPSG3857.pointToLatLng(L.point(x0, y0), 0), b = L.CRS.EPSG3857.pointToLatLng(L.point(x1, y1), 0);
-        map.fitBounds(L.latLngBounds(a, b), { padding: [50, 50], maxZoom: 17 });
+        map.fitBounds(L.latLngBounds(a, b), Object.assign(fitPad(50), { maxZoom: 17 }));
     }
+
+    // ───────────────────────── 블록 선택 ─────────────────────────
+    function blocksAll() { return ((mm() && mm().gisData && mm().gisData.blocks) || []).filter(b => b.coordinates && b.coordinates.length >= 3); }
+    function inPoly(x, y, P) {
+        let ins = false;
+        for (let i = 0, j = P.length - 2; i < P.length; j = i, i += 2) {
+            const xi = P[i], yi = P[i + 1], xj = P[j], yj = P[j + 1];
+            if (((yi > y) !== (yj > y)) && (x < (xj - xi) * (y - yi) / (yj - yi) + xi)) ins = !ins;
+        }
+        return ins;
+    }
+    function setBlock(name, fit) {
+        if (!name) { blk = null; renderPanel(); redraw(); return; }
+        const b = blocksAll().find(o => o.name === name);
+        if (!b || !G) return;
+        const crs = L.CRS.EPSG3857;
+        const P = new Float64Array(b.coordinates.length * 2);
+        let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+        b.coordinates.forEach((c, k) => { const pt = crs.latLngToPoint(L.latLng(c[0], c[1]), 0); P[k * 2] = pt.x; P[k * 2 + 1] = pt.y; if (pt.x < x0) x0 = pt.x; if (pt.x > x1) x1 = pt.x; if (pt.y < y0) y0 = pt.y; if (pt.y > y1) y1 = pt.y; });
+        const nodeIn = new Uint8Array(G.nN), linkIn = new Uint8Array(G.nL);
+        for (let i = 0; i < G.nN; i++) {
+            if (!G.nHas[i]) continue;
+            const x = G.nx[i], y = G.ny[i];
+            if (x < x0 || x > x1 || y < y0 || y > y1) continue;
+            if (inPoly(x, y, P)) nodeIn[i] = 1;
+        }
+        let nN = 0, nL = 0;
+        for (let i = 0; i < G.nL; i++) {
+            const a = G.n1[i], c = G.n2[i];
+            let inside = (a >= 0 && nodeIn[a]) || (c >= 0 && nodeIn[c]);
+            if (!inside) {
+                const bq = i * 4;
+                if (G.bb[bq + 2] < x0 || G.bb[bq] > x1 || G.bb[bq + 3] < y0 || G.bb[bq + 1] > y1) continue;
+                const m = G.off[i] + Math.floor((G.off[i + 1] - G.off[i] - 1) / 2);
+                if (G.off[i + 1] - G.off[i] >= 2) inside = inPoly((G.px[m] + G.px[m + 1]) / 2, (G.py[m] + G.py[m + 1]) / 2, P);
+            }
+            if (inside) { linkIn[i] = 1; nL++; }
+        }
+        for (let i = 0; i < G.nN; i++) if (nodeIn[i]) nN++;
+        blk = { name: b.name, poly: P, bb: [x0, y0, x1, y1], nodeIn, linkIn, nN, nL };
+        renderPanel(); redraw();
+        if (fit) {
+            const map = mapObj();
+            if (map) map.fitBounds(L.latLngBounds(b.coordinates), Object.assign(fitPad(40), { animate: false }));
+        }
+    }
+    // 지도 맞춤 여백: 왼쪽 레이어 창(--glc-edge)만큼 비킴
+    function fitPad(p) {
+        let edge = 0;
+        try { edge = parseFloat(getComputedStyle(document.querySelector('.main-content')).getPropertyValue('--glc-edge')) || 0; } catch (e) {}
+        return { paddingTopLeft: [edge + p, p], paddingBottomRight: [p, p] };
+    }
+    const inBlkL = (i) => !blk || blk.linkIn[i];
+    const inBlkN = (i) => !blk || blk.nodeIn[i];
 
     // ───────────────────────── 지도 그리기 (캔버스) ─────────────────────────
     const PAD = 0.25;
@@ -454,13 +542,31 @@
         const detail = z >= 15;
         const lw = z >= 18 ? 3 : z >= 16 ? 2.2 : z >= 14 ? 1.6 : 1.1;
 
-        // 보이는 링크
-        const vis = [];
+        // 보이는 링크 (allVis: 블록과 상관없이, vis: 선택 블록 안만)
+        const allVis = [], vis = [];
         for (let i = 0; i < G.nL; i++) {
             const b = i * 4;
             if (G.bb[b + 2] < vx0 || G.bb[b] > vx1 || G.bb[b + 3] < vy0 || G.bb[b + 1] > vy1) continue;
             if (G.off[i + 1] - G.off[i] < 2) continue;
-            vis.push(i);
+            allVis.push(i);
+            if (inBlkL(i)) vis.push(i);
+        }
+        // 블록을 고르면 블록 밖을 어둡게 가리고 경계를 굵게
+        if (blk) {
+            const P = blk.poly;
+            ctx.beginPath();
+            ctx.rect(0, 0, w, h);
+            ctx.moveTo(P[0] * s - ox, P[1] * s - oy);
+            for (let k = 2; k < P.length; k += 2) ctx.lineTo(P[k] * s - ox, P[k + 1] * s - oy);
+            ctx.closePath();
+            ctx.fillStyle = 'rgba(15, 23, 42, 0.38)';
+            ctx.fill('evenodd');
+            ctx.beginPath();
+            ctx.moveTo(P[0] * s - ox, P[1] * s - oy);
+            for (let k = 2; k < P.length; k += 2) ctx.lineTo(P[k] * s - ox, P[k + 1] * s - oy);
+            ctx.closePath();
+            ctx.strokeStyle = '#FFFFFF'; ctx.lineWidth = 5; ctx.stroke();
+            ctx.strokeStyle = '#111827'; ctx.lineWidth = 2.5; ctx.setLineDash([10, 6]); ctx.stroke(); ctx.setLineDash([]);
         }
         const path = (list) => {
             ctx.beginPath();
@@ -508,7 +614,7 @@
         }
         // 4) 선택 (급수원·급수구역)
         if (sel) {
-            const list = vis.filter(i => sel.links[i]);
+            const list = allVis.filter(i => sel.links[i]);   // 급수원·급수구역은 블록 밖까지 다 보여 줌
             stroke(list, '#FFFFFF', Math.max(lw * 4.2, 7), 0.9);
             stroke(list, sel.kind === 'src' ? SEL_SRC : SEL_ZONE, Math.max(lw * 2.6, 4.5), 0.95);
         }
@@ -562,7 +668,7 @@
             const byColor = new Map();
             const labels = [];
             for (let i = 0; i < G.nN; i++) {
-                if (!G.nHas[i] || !isJ(i)) continue;
+                if (!G.nHas[i] || !isJ(i) || !inBlkN(i)) continue;
                 const x0 = G.nx[i], y0 = G.ny[i];
                 if (x0 < vx0 || x0 > vx1 || y0 < vy0 || y0 > vy1) continue;
                 let col = NODE_COL;
@@ -726,8 +832,15 @@
             return true;
         }
         const hit = pickAt(e.latlng);
-        if (hit) showInfo(hit, e.latlng);
-        else { const map = mapObj(); if (map) map.closePopup(); }
+        if (hit) { showInfo(hit, e.latlng); return true; }
+        const map = mapObj();
+        if (map) map.closePopup();
+        // 빈 곳: 그 지점의 블록을 고름 (지도는 움직이지 않음)
+        if (mm() && typeof mm().findContainingBlock === 'function') {
+            const b = mm().findContainingBlock(e.latlng.lat, e.latlng.lng);
+            const name = b && (typeof b === 'string' ? b : b.name);
+            if (name && (!blk || blk.name !== name)) setBlock(name, false);
+        }
         return true;
     }
 
@@ -783,7 +896,7 @@
             }
             btns += `<button type="button" class="na-pop-btn ${isOpen(i) ? '' : 'open'}" data-tog="${i}">${isOpen(i) ? '닫기 (차단)' : '열기 (개방)'}</button>`;
         }
-        btns += `<button type="button" class="na-pop-btn sub" data-sel="src">급수원 선택</button><button type="button" class="na-pop-btn sub" data-sel="zone">급수구역 선택</button>`;
+        btns += `<button type="button" class="na-pop-btn sub" data-sel="src">급수원 선택</button><button type="button" class="na-pop-btn sub" data-sel="zone">급수구역 선택</button><button type="button" class="na-pop-btn sub" data-sel="down" title="이 지점에서 아래쪽으로 물이 가는 곳만">하류만</button>`;
         const html = `<div class="na-pop"><b>${esc(title)}</b><table>${rows.map(r => `<tr><th>${r[0]}</th><td>${r[1]}</td></tr>`).join('')}</table><div class="na-pop-btns">${btns}</div></div>`;
         const pop = L.popup({ maxWidth: 340, className: 'na-popup' }).setLatLng(latlng).setContent(html).openOn(map);
         const el = pop.getElement();
@@ -805,7 +918,7 @@
             <div><i class="na-dot" style="background:#111827"></i>단수 (수원과 끊긴 절점)</div>
             <div><i class="na-ln" style="background:#111827;height:4px"></i>직접 닫은 관로 · <i class="na-ln" style="background:#16A34A;height:4px"></i>직접 연 관로</div>
             <div><i class="na-ln dash" style="border-color:#111827"></i>모델에서 원래 닫힌 관로·밸브</div>
-            ${sel ? `<div><i class="na-ln" style="background:${sel.kind === 'src' ? SEL_SRC : SEL_ZONE};height:4px"></i>${sel.kind === 'src' ? '급수원 선택' : '급수구역 선택'}</div>` : ''}
+            ${sel ? `<div><i class="na-ln" style="background:${sel.kind === 'src' ? SEL_SRC : SEL_ZONE};height:4px"></i>${{ src: '급수원 선택', zone: '급수구역 선택', down: '하류만 선택' }[sel.kind]}</div>` : ''}
             ${opt.mismatch ? `<div><i class="na-ln" style="background:#D946EF;height:4px"></i>GIS와 구경이 다른 관로</div><div><i class="na-ln dash" style="border-color:#64748B"></i>GIS에 없는 관로 (모델에만)</div>` : ''}
             <div><i class="na-sq"></i>정수장·배수지</div>
         </div>`;
@@ -815,13 +928,13 @@
         const R = shown();
         let n = 0, sum = 0, low = 0, dry = 0, hi = 0;
         for (let i = 0; i < G.nN; i++) {
-            if (!isJ(i)) continue;
+            if (!isJ(i) || !inBlkN(i)) continue;
             if (!R.ok[i]) { dry++; continue; }
             const p = R.pressure[i] * KGF;
             n++; sum += p;
             if (p <= 0) dry++; else if (p < 1.5) low++; else if (p >= 7.1) hi++;
         }
-        return `<div class="na-stats" title="${showingScen() ? '변경 후' : '기본 상태'} 결과">
+        return `${blk ? `<div class="na-blk-cap">${esc(blk.name)} 안 절점 기준</div>` : ''}<div class="na-stats" title="${showingScen() ? '변경 후' : '기본 상태'} 결과">
             <div><span>절점</span><b>${fmt(n + dry, 0)}</b></div>
             <div><span>평균 수압</span><b>${fmt(sum / (n || 1), 2)}</b></div>
             <div class="${low ? 'warn' : ''}"><span>1.5 미만</span><b>${fmt(low, 0)}</b></div>
@@ -836,14 +949,18 @@
     }
     function cmpHtml() {
         if (!cmp || !scen) return '';
-        return `<div class="na-cmp">
+        const cL = (arr) => (blk ? arr.filter(i => blk.linkIn[i]).length : arr.length);
+        let isoN = 0;
+        if (blk) { for (let i = 0; i < G.nN; i++) if (cmp.isoArr[i] && blk.nodeIn[i]) isoN++; } else isoN = cmp.iso;
+        const dropN = blk ? cmp.drops.filter(([i]) => blk.nodeIn[i]).length : cmp.drops.length;
+        return `<div class="na-cmp">${blk ? `<div class="na-blk-cap">${esc(blk.name)} 안 개수 (블록 밖 변화는 <b>김해 전체</b>로 보기)</div>` : ''}
             <div class="na-view"><button type="button" data-view="base" class="${opt.view === 'base' ? 'on' : ''}">기본 상태</button><button type="button" data-view="scen" class="${opt.view !== 'base' ? 'on' : ''}">변경 후</button></div>
-            <div class="na-cmp-row"><span><i class="na-ln" style="background:#DC2626"></i>방향 바뀐 관로</span><b>${fmt(cmp.reversed.length, 0)}</b><button type="button" class="na-go" data-go="rev" title="보이게 이동"><i class="fa-solid fa-location-crosshairs"></i></button></div>
-            <div class="na-cmp-row"><span><i class="na-ln dash" style="border-color:#6B7280"></i>흐름 멈춘 관로</span><b>${fmt(cmp.stopped.length, 0)}</b><button type="button" class="na-go" data-go="stop"><i class="fa-solid fa-location-crosshairs"></i></button></div>
-            <div class="na-cmp-row"><span>새로 흐르기 시작한 관로</span><b>${fmt(cmp.started.length, 0)}</b></div>
-            <div class="na-cmp-row"><span><i class="na-dot" style="background:${DROP_HI}"></i>수압 0.3 이상 떨어진 절점</span><b>${fmt(cmp.drops.length, 0)}</b><button type="button" class="na-go" data-go="drop"><i class="fa-solid fa-location-crosshairs"></i></button></div>
+            <div class="na-cmp-row"><span><i class="na-ln" style="background:#DC2626"></i>방향 바뀐 관로</span><b>${fmt(cL(cmp.reversed), 0)}</b><button type="button" class="na-go" data-go="rev" title="보이게 이동"><i class="fa-solid fa-location-crosshairs"></i></button></div>
+            <div class="na-cmp-row"><span><i class="na-ln dash" style="border-color:#6B7280"></i>흐름 멈춘 관로</span><b>${fmt(cL(cmp.stopped), 0)}</b><button type="button" class="na-go" data-go="stop"><i class="fa-solid fa-location-crosshairs"></i></button></div>
+            <div class="na-cmp-row"><span>새로 흐르기 시작한 관로</span><b>${fmt(cL(cmp.started), 0)}</b></div>
+            <div class="na-cmp-row"><span><i class="na-dot" style="background:${DROP_HI}"></i>수압 0.3 이상 떨어진 절점</span><b>${fmt(dropN, 0)}</b><button type="button" class="na-go" data-go="drop"><i class="fa-solid fa-location-crosshairs"></i></button></div>
             <div class="na-cmp-row ${cmp.low ? 'warn' : ''}"><span>새로 1.5 미만이 된 절점</span><b>${fmt(cmp.low, 0)}</b></div>
-            <div class="na-cmp-row ${cmp.iso ? 'bad' : ''}"><span><i class="na-dot" style="background:#111827"></i>단수 절점 (수원과 끊김)</span><b>${fmt(cmp.iso, 0)}</b><button type="button" class="na-go" data-go="iso"><i class="fa-solid fa-location-crosshairs"></i></button></div>
+            <div class="na-cmp-row ${cmp.iso ? 'bad' : ''}"><span><i class="na-dot" style="background:#111827"></i>단수 절점 (수원과 끊김)</span><b>${fmt(isoN, 0)}</b><button type="button" class="na-go" data-go="iso"><i class="fa-solid fa-location-crosshairs"></i></button></div>
             ${scen.miss && scen.miss.length ? `<div class="na-warn">모델에서 못 찾은 링크: ${esc(scen.miss.join(', '))}</div>` : ''}
         </div>`;
     }
@@ -851,11 +968,13 @@
         if (!sel) return '';
         const nm = sel.from.t === 'node' ? `절점 ${G.nodeIds[sel.from.i]}` : `${linkKind(sel.from.i)} ${G.linkIds[sel.from.i]}`;
         return `<div class="na-selbox ${sel.kind}">
-            <div class="na-sel-h"><b>${sel.kind === 'src' ? '급수원 선택' : '급수구역 선택'}</b> <small>${esc(nm)} 기준</small><button type="button" id="naSelClear" title="선택 해제">✕</button></div>
+            <div class="na-sel-h"><b>${{ src: '급수원 선택', zone: '급수구역 선택', down: '하류만 선택' }[sel.kind]}</b> <small>${esc(nm)} 기준</small><button type="button" id="naSelClear" title="선택 해제">✕</button></div>
             <div class="na-sel-g"><span>관로</span><b>${fmt(sel.nL, 0)}개 · ${fmt(sel.len / 1000, 2)}km</b><span>절점</span><b>${fmt(sel.nN, 0)}개</b>
-            ${sel.kind === 'zone' ? `<span>수요량 합</span><b>${fmt(sel.dem, 0)} m³/일</b>` : `<span>급수원</span><b>${sel.sources.length ? esc(sel.sources.join(', ')) : '찾지 못함'}</b>`}</div>
-            <div class="na-row"><button type="button" class="na-btn" id="naSelFit"><i class="fa-solid fa-location-crosshairs"></i> 보이게 이동</button><button type="button" class="na-btn" id="naSelSwap">${sel.kind === 'src' ? '급수구역으로' : '급수원으로'}</button></div>
-            <div class="na-hint">${sel.kind === 'src' ? '고른 곳까지 물이 흘러오는 관로를 거슬러 올라가 정수장·배수지까지 표시합니다.' : '고른 곳에서 물이 흘러가는 아래쪽 관로·절점을 모두 표시합니다.'} 지금 보이는 결과(${showingScen() ? '변경 후' : '기본 상태'})의 물 방향 기준입니다.</div>
+            ${sel.kind !== 'src' ? `<span>수요량 합</span><b>${fmt(sel.dem, 0)} m³/일</b>` : ''}
+            ${sel.kind !== 'down' ? `<span>급수원</span><b>${sel.sources.length ? esc(sel.sources.join(', ')) : '찾지 못함'}</b>` : ''}</div>
+            <div class="na-view na-sel-kinds">${['src', 'zone', 'down'].map(k => `<button type="button" data-selk="${k}" class="${sel.kind === k ? 'on' : ''}">${{ src: '급수원', zone: '급수구역(전체)', down: '하류만' }[k]}</button>`).join('')}</div>
+            <div class="na-row"><button type="button" class="na-btn" id="naSelFit"><i class="fa-solid fa-location-crosshairs"></i> 보이게 이동</button></div>
+            <div class="na-hint">${{ src: '고른 곳까지 물이 흘러오는 관로를 거슬러 올라가 정수장·배수지까지 표시합니다.', zone: '고른 곳에 물을 대는 정수장·배수지를 찾아, 그곳에서 물이 가는 전체 구역을 표시합니다 (다른 배수지를 만나면 거기서 멈춤).', down: '고른 곳에서 아래쪽으로 물이 가는 관로·절점만 표시합니다.' }[sel.kind]} 지금 보이는 결과(${showingScen() ? '변경 후' : '기본 상태'})의 물 방향 기준입니다.</div>
         </div>`;
     }
     function gisHtml() {
@@ -873,6 +992,11 @@
                 <div id="naStatus" class="na-status ${statusKind}">${esc(statusMsg || '해석 실행을 누르세요')}</div>
                 <button type="button" class="na-btn primary" id="naRun" ${busy ? 'disabled' : ''}><i class="fa-solid ${busy ? 'fa-spinner fa-spin' : 'fa-play'}"></i> ${base ? '다시 해석' : '해석 실행'}</button>
             </div>
+            <div class="na-blk">
+                <select id="naBlock" class="na-blk-sel" title="블록을 고르면 그 블록 안만 보여 줌"><option value="">김해 전체</option>${blocksAll().map(b => b.name).sort((a, c) => a.localeCompare(c, 'ko')).map(n => `<option ${blk && blk.name === n ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>
+                ${blk ? `<button type="button" class="na-btn" id="naBlockClear" title="김해 전체 보기">전체</button>` : ''}
+            </div>
+            <div class="na-blk-hint">${blk ? `${esc(blk.name)}: 절점 ${fmt(blk.nN, 0)} · 관로 ${fmt(blk.nL, 0)} · 지도의 빈 곳을 누르면 그 블록으로 바뀜` : '블록을 고르거나 지도의 빈 곳을 누르면 그 블록 안만 보여 줍니다.'}</div>
             ${statsHtml()}
             <div class="glc-section-heading">관로 열기·닫기 (물 방향 비교)</div>
             <div class="na-close">
@@ -922,7 +1046,10 @@
         box.querySelectorAll('[data-go]').forEach(b => b.onclick = () => goTo(b.dataset.go));
         if (q('#naSelClear')) q('#naSelClear').onclick = () => { sel = null; renderPanel(); redraw(); };
         if (q('#naSelFit')) q('#naSelFit').onclick = fitSel;
-        if (q('#naSelSwap')) q('#naSelSwap').onclick = () => select(sel.kind === 'src' ? 'zone' : 'src', sel.from);
+        box.querySelectorAll('[data-selk]').forEach(b => b.onclick = () => select(b.dataset.selk, sel.from));
+        const bs = q('#naBlock');
+        if (bs) bs.onchange = () => setBlock(bs.value, true);
+        if (q('#naBlockClear')) q('#naBlockClear').onclick = () => setBlock('', false);
     }
     function goTo(kind) {
         const map = mapObj();
@@ -930,14 +1057,14 @@
         let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
         const addL = (i) => { const b = i * 4; x0 = Math.min(x0, G.bb[b]); y0 = Math.min(y0, G.bb[b + 1]); x1 = Math.max(x1, G.bb[b + 2]); y1 = Math.max(y1, G.bb[b + 3]); };
         const addN = (i) => { x0 = Math.min(x0, G.nx[i]); y0 = Math.min(y0, G.ny[i]); x1 = Math.max(x1, G.nx[i]); y1 = Math.max(y1, G.ny[i]); };
-        if (kind === 'rev') cmp.reversed.forEach(addL);
-        else if (kind === 'stop') cmp.stopped.forEach(addL);
-        else if (kind === 'iso') { for (let i = 0; i < G.nN; i++) if (cmp.isoArr[i]) addN(i); }
-        else cmp.drops.forEach(([i]) => addN(i));
+        if (kind === 'rev') cmp.reversed.forEach(i => { if (inBlkL(i)) addL(i); });
+        else if (kind === 'stop') cmp.stopped.forEach(i => { if (inBlkL(i)) addL(i); });
+        else if (kind === 'iso') { for (let i = 0; i < G.nN; i++) if (cmp.isoArr[i] && inBlkN(i)) addN(i); }
+        else cmp.drops.forEach(([i]) => { if (inBlkN(i)) addN(i); });
         over.forEach((v, id) => { const i = G.linkIdx.get(id); if (i !== undefined) addL(i); });
         if (!isFinite(x0)) return;
         const a = L.CRS.EPSG3857.pointToLatLng(L.point(x0, y0), 0), b = L.CRS.EPSG3857.pointToLatLng(L.point(x1, y1), 0);
-        map.fitBounds(L.latLngBounds(a, b), { padding: [60, 60], maxZoom: 18 });
+        map.fitBounds(L.latLngBounds(a, b), Object.assign(fitPad(60), { maxZoom: 18 }));
     }
     function applyDim() { document.body.classList.toggle('na-dim-gis', on && !!opt.dimGis); }
 
@@ -965,6 +1092,7 @@
         isOn: () => on,
         toggle: (id) => { const i = G && G.linkIdx.get(id); if (i !== undefined) toggleLink(i); },
         select: (kind, t, i) => select(kind, { t, i }),
-        _state: () => ({ on, G, base, scen, cmp, over, opt, layer, model, sel })
+        setBlock: (name) => setBlock(name, true),
+        _state: () => ({ on, G, base, scen, cmp, over, opt, layer, model, sel, blk })
     };
 })();
