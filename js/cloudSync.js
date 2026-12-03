@@ -84,6 +84,19 @@ const GAP_FILL_MAX_DAYS = 31;   // 이보다 긴 결측은 나누지 않음
 let SUPPLY_GAP_FILL = {};        // {날짜: {계측명: {v, n, total, from, to, orig, nb}}}
 let SUPPLY_GAP_FILL_LOG = [];
 let GAP_FILL_OFF = false;        // true 면 나눠 채우기 전 값으로 계산 (보정 내역의 '기존' 값)
+let SUPPLY_EXTRA = null;         // data/supply_extra.json (계측 자료에 없는 외부 자료, 예: 매리1·2배수지 유출량)
+(function loadSupplyExtra() {
+    if (typeof fetch !== 'function' || location.protocol === 'file:') return;
+    fetch('data/supply_extra.json?v=20261203A').then(r => (r.ok ? r.json() : null)).then(j => {
+        if (!j || !j.data) return;
+        SUPPLY_EXTRA = j;
+        const sd = window.GlobalWaterData && window.GlobalWaterData.supplyData;
+        if (sd && Object.keys(sd).length > 2) {
+            try { computeSupplyGapFill(); } catch (e) { console.warn('[CloudSync] 외부 자료 반영 생략:', e); }
+            if (typeof window.onCloudDataRefreshed === 'function') { try { window.onCloudDataRefreshed(); } catch (e) {} }
+        }
+    }).catch(() => {});
+})();
 
 function computeSupplyGapFill() {
     const t0 = (typeof performance !== 'undefined') ? performance.now() : 0;
@@ -126,6 +139,25 @@ function computeSupplyGapFill() {
                 i++;
             }
         }
+        // (가-2) 음수·양수 짝: 이웃한 두 날 중 하루가 마이너스, 다른 날이 크게 플러스이고 두 날 합이 '정상 이틀치'에 가까우면
+        //       합을 반씩 나눔 (2026-12-03 사용자 요청, 감독 엑셀과 같은 방식. 예: 구산4 2025-06-09/10)
+        for (let i = 0; i + 1 < cal.length; i++) {
+            const a = tot[i], b = tot[i + 1];
+            if (a === null || b === null || !((a < 0 && b > 0) || (a > 0 && b < 0))) continue;
+            const sum = a + b;
+            if (sum <= 0) continue;
+            const nb = nbMedian(i - 1, i + 2);
+            if (!nb || nb <= 0 || Math.abs(sum / 2 - nb) / nb > GAP_FILL_TOL) continue;
+            const per = sum / 2;
+            const info = { v: Math.round(per), kind: 'fill', pair: true, n: 2, total: sum, from: cal[i - 1] || cal[i], to: cal[i + 1], nb: Math.round(nb) };
+            for (const k of [i, i + 1]) {
+                (SUPPLY_GAP_FILL[cal[k]] = SUPPLY_GAP_FILL[cal[k]] || {})[m] = Object.assign({ orig: tot[k] }, info);
+                tot[k] = per; aS[k] = null;
+            }
+            aE[i] = null;
+            SUPPLY_GAP_FILL_LOG.push({ meter: m, kind: 'fill', pair: true, from: cal[i], to: cal[i + 1], n: 2, total: sum, per: Math.round(per), nb: Math.round(nb), orig: b });
+            i++;
+        }
         // (나) 그날 기록이 앞뒤가 안 맞으면(마이너스, 적산 끝 < 적산 시작) '그날 적산 끝 − 전날 적산 끝'으로 바로잡음
         //     앞뒤 날(각 7일)의 같은 차이 중앙값 ±35% 안일 때만. 예: 덕산정수장(상동라인) 2026-04~ 시작값이 다른 칸에서 와서 매일 −111만
         const d1 = cal.map((_, i) => (i > 0 && aE[i] !== null && aE[i - 1] !== null && aE[i - 1] > 0 && aE[i] > 0 && aE[i] >= aE[i - 1]) ? aE[i] - aE[i - 1] : null);
@@ -157,9 +189,13 @@ function computeSupplyGapFill() {
             SUPPLY_GAP_FILL_LOG.push({ meter: m, kind: 'fill', from: cal[last + 1], to: cal[j], n, total, per: Math.round(per), nb: Math.round(nb), orig: tot[j] });
             return true;
         };
-        let last = -1;   // 마지막으로 값이 들어온 날
+        let last = -1;   // 마지막으로 값이 들어온 날 (적산 끝값을 믿을 수 있는 날)
         for (let i = 0; i < cal.length; i++) {
-            const has = tot[i] !== null || aE[i] !== null;
+            // 결측으로 보는 날: 기록 없음 / 공급량 0 인데 적산값이 안 움직임(계량기 멈춤) / 적산 끝값 0·마이너스 공급량(깨진 기록)
+            //  (예: 구산4 2025-11-27~30 0, 12-01 9,602 몰림 → 11-25 끝값부터 12-01 끝값까지 6일로 나눔)
+            const stuck = tot[i] === 0 && aE[i] !== null && last >= 0 && aE[last] !== null && aE[i] === aE[last];
+            const broken = (aE[i] !== null && aE[i] <= 0 && tot[i] !== null && tot[i] < 0) || (tot[i] !== null && tot[i] < 0 && aE[i] === null);
+            const has = !stuck && !broken && (tot[i] !== null || aE[i] !== null);
             if (!has) continue;
             const gap = last >= 0 ? i - last - 1 : 0;
             const resetStart = aE[i] !== null && aE[i] > 0 && aS[i] !== null && aS[i] === 0 && last >= 0 && aE[last] !== null && aE[last] > 0;
@@ -184,6 +220,20 @@ function computeSupplyGapFill() {
             }
             last = i;
         }
+    });
+    // (라) 계측 자료에 없는 날의 외부 자료 (data/supply_extra.json): 매리1·2배수지(= 상동1·2배수지) 유출량 2025-03-16~11-26
+    //     상동1 = 블록 유량계 + 매리1·2 배수지 유출량 (감독 엑셀 '(참고)' 규칙). 상동1 블록 값이 있는 날만 더함
+    const ext = (SUPPLY_EXTRA && SUPPLY_EXTRA.data) || {};
+    Object.keys(ext).forEach(d => {
+        if (!sd[d]) return;
+        Object.keys(ext[d]).forEach(m => {
+            const cur = sd[d][m] ? num(sd[d][m].totalSupply) : null;
+            if (cur !== null || (SUPPLY_GAP_FILL[d] && SUPPLY_GAP_FILL[d][m])) return;
+            const host = m === '상동1배수지' || m === '상동2배수지' ? '상동1' : null;
+            if (host && !(sd[d][host] && num(sd[d][host].totalSupply) !== null)) return;
+            (SUPPLY_GAP_FILL[d] = SUPPLY_GAP_FILL[d] || {})[m] = { v: ext[d][m], kind: 'ext', orig: null, src: SUPPLY_EXTRA.src || '' };
+            SUPPLY_GAP_FILL_LOG.push({ meter: m, kind: 'ext', from: d, to: d, per: ext[d][m] });
+        });
     });
     window.SUPPLY_GAP_FILL = SUPPLY_GAP_FILL;
     window.SUPPLY_GAP_FILL_LOG = SUPPLY_GAP_FILL_LOG;
@@ -325,6 +375,8 @@ function getNetFlow(dateKey, blockName, field = 'totalSupply', includeAll = fals
  * @param {string} blockName - 블록명
  * @returns {object} { usage, avg } 합산된 부과량
  */
+// 부과량을 더해야 하는 블록 (2026-12-03 사용자 확인: 진영1 = 진영1 + 테크노산단, 망천직결 = 망천직결 + 신천산단)
+const CHARGE_DEPS_FIXED = { '진영1': ['테크노산단'], '망천직결': ['신천산단'] };
 function getEffectiveCharge(monthKey, blockName) {
     if (blockName === '대동5+6') {
         const r5 = getEffectiveCharge(monthKey, '대동5');
@@ -339,7 +391,9 @@ function getEffectiveCharge(monthKey, blockName) {
     const chargeDeps = window.GlobalWaterData?.chargeDeps || {};
 
     const original = chargeData[monthKey]?.[blockName] || { usage: 0, avg: 0 };
-    const children = chargeDeps[blockName] || [];
+    // 클라우드 chargeDeps 에 진영1·망천직결 항목은 있으나 하위 이름이 비어 있음(2026-12-03 확인) → 이름이 빈 것은 빼고 고정 규칙을 더함
+    const children = (chargeDeps[blockName] || []).filter(c => (typeof c === 'string' ? c : c && c.name));
+    (CHARGE_DEPS_FIXED[blockName] || []).forEach(n => { if (!children.some(c => (typeof c === 'string' ? c : c.name) === n)) children.push(n); });
 
     let totalUsage = (typeof original === 'object' ? original.usage : original) || 0;
     let totalAvg = (typeof original === 'object' ? original.avg : (original / 30)) || 0;

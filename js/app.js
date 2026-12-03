@@ -2531,13 +2531,13 @@ async function loadConsumerChargeData() {
 async function renderDashboardCharge() {
     const tbody = document.getElementById('chargeConsumerTbody');
     if (!consumerChargeData && tbody) {
-        tbody.innerHTML = `<tr><td colspan="5" style="padding:40px; text-align:center; color:#64748B;"><i class="fa-solid fa-spinner fa-spin" style="margin-right:8px; font-size:18px; color:#2563EB;"></i> 부과량 및 수용가 데이터를 불러오는 중입니다...</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="6" style="padding:40px; text-align:center; color:#64748B;"><i class="fa-solid fa-spinner fa-spin" style="margin-right:8px; font-size:18px; color:#2563EB;"></i> 부과량 및 수용가 데이터를 불러오는 중입니다...</td></tr>`;
     }
 
     // 1. 데이터 로드 대기
     const data = await loadConsumerChargeData();
     if (!data || !data.blocks) {
-        if (tbody) tbody.innerHTML = `<tr><td colspan="5" style="padding:40px; text-align:center; color:#DC2626;">부과량 데이터를 로드하지 못했습니다. (data/consumer_charge_data.js 확인 필요)</td></tr>`;
+        if (tbody) tbody.innerHTML = `<tr><td colspan="6" style="padding:40px; text-align:center; color:#DC2626;">부과량 데이터를 로드하지 못했습니다. (data/consumer_charge_data.js 확인 필요)</td></tr>`;
         return;
     }
 
@@ -3036,6 +3036,25 @@ function updateChargeSummaryKPI() {
  * 좌측: 수용가별 검침 데이터 테이블 렌더링
  * - 열 구성: 수용가번호, 수용가명, 구경, 최근 3개월 일사용량, 진단 및 상태검토
  */
+// 수용가번호 → 주소 (GIS 부과 수용가 자료 billingConsumers 의 cno·addr·oaddr, 처음 한 번만 색인)
+let _consumerAddrIdx = null;
+function escapeHtmlAttr(t) { return String(t).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch])); }
+function consumerAddrOf(cNo) {
+    if (!_consumerAddrIdx) {
+        const g = window.GIMHAE_GIS_DATA || (window.mapManager && window.mapManager.gisData);
+        const bc = g && g.billingConsumers;
+        if (!Array.isArray(bc)) return null;
+        _consumerAddrIdx = new Map();
+        bc.forEach(b => { if (b && b.cno && (b.addr || b.oaddr)) _consumerAddrIdx.set(String(b.cno), b); });
+    }
+    const b = _consumerAddrIdx.get(String(cNo));
+    if (!b) return null;
+    const strip = (t) => String(t || '').replace(/^경상남도\s*/, '').replace(/^김해시\s*/, '');
+    const road = strip(b.addr), parcel = strip(b.oaddr);
+    return { road: road || parcel, parcel: parcel && parcel !== road ? parcel : '' };
+}
+window.consumerAddrOf = consumerAddrOf;
+
 function renderChargeConsumerTable() {
     if (!consumerChargeData) return;
 
@@ -3092,7 +3111,8 @@ function renderChargeConsumerTable() {
         filtered = filtered.filter(c => 
             c.cNo.toLowerCase().includes(chargeSearchKeyword) || 
             c.name.toLowerCase().includes(chargeSearchKeyword) ||
-            (c.block && c.block.toLowerCase().includes(chargeSearchKeyword))
+            (c.block && c.block.toLowerCase().includes(chargeSearchKeyword)) ||
+            (() => { const a = consumerAddrOf(c.cNo); return !!a && (a.road + ' ' + a.parcel).toLowerCase().includes(chargeSearchKeyword); })()
         );
     }
 
@@ -3102,7 +3122,7 @@ function renderChargeConsumerTable() {
     }
 
     if (filtered.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="5" style="padding:40px; text-align:center; color:#94A3B8;">조건에 해당하는 수용가 데이터가 없습니다.</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="6" style="padding:40px; text-align:center; color:#94A3B8;">조건에 해당하는 수용가 데이터가 없습니다.</td></tr>`;
         return;
     }
 
@@ -3186,6 +3206,7 @@ function renderChargeConsumerTable() {
                     <b>${c.name}</b>${tagsHtml}
                     <div style="font-size:10.5px; color:#64748B; margin-top:2px;">업종: ${c.type}</div>
                 </td>
+                <td class="charge-addr">${(() => { const a = consumerAddrOf(c.cNo); if (!a) return '<span style="color:#94A3B8;">-</span>'; return `${a.road ? escapeHtmlAttr(a.road) : ''}${a.parcel ? `<div style="font-size:10.5px; color:#64748B; margin-top:2px;">${escapeHtmlAttr(a.parcel)}</div>` : ''}`; })()}</td>
                 <td style="text-align:center; font-weight:700;">${c.caliber} mm</td>
                 <td style="text-align:center;">${monthlyStripHtml}</td>
                 <td style="text-align:center;">${badgesHtml.join(' ')}</td>
@@ -3194,7 +3215,7 @@ function renderChargeConsumerTable() {
     });
 
     if (filtered.length > 300) {
-        html += `<tr><td colspan="5" style="padding:12px; text-align:center; color:#64748B; background:#F8FAFC;">(검색 결과 중 상위 300건을 표시 중입니다. 정밀 검색을 원하시면 검색창을 활용해 주세요.)</td></tr>`;
+        html += `<tr><td colspan="6" style="padding:12px; text-align:center; color:#64748B; background:#F8FAFC;">(검색 결과 중 상위 300건을 표시 중입니다. 정밀 검색을 원하시면 검색창을 활용해 주세요.)</td></tr>`;
     }
 
     tbody.innerHTML = html;
