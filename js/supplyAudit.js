@@ -78,7 +78,7 @@
         const isSpecial = /배수지|정수장/.test(block);
         const kids = children(block);
         const rows = [];
-        const reason = { none: 0, zero: 0, neg: 0, big: 0 };
+        const reason = { none: 0, zero: 0, neg: 0, big: 0, fill: 0 };
         let sSum = 0, sN = 0, nSum = 0, nN = 0;
         const run = () => ds.forEach(d => {
             const raw = rawOf(d, block, 'totalSupply');
@@ -98,7 +98,11 @@
             else if (netN <= 0) whyN = '0 이하';
             else if (netN >= MNF_MAX) whyN = `${MNF_MAX.toLocaleString()} 이상`;
             else { useN = true; nSum += netN; nN++; }
-            rows.push({ d, raw, kids: kidVals, net, use, why, rawN, netN, useN, whyN });
+            const fill = window.supplyFillInfo ? window.supplyFillInfo(d, block) : null;   // 빠진 날 나눠 채운 값
+            if (fill && use) reason.fill++;
+            // 나눠 채우기 전 순공급량 (기존)
+            const netOrig = fill && window.getNetFlowOriginal ? window.getNetFlowOriginal(d, block, 'totalSupply', true, 'net') : undefined;
+            rows.push({ d, raw, kids: kidVals, net, netOrig, use, why, rawN, netN, useN, whyN, fill });
         });
         if (opts.inCache || !window.runWithNetFlowCache) run(); else window.runWithNetFlowCache(run);
         return {
@@ -175,7 +179,8 @@
             r.none ? `<span class="sa-chip">자료 없음 ${r.none}일</span>` : '',
             r.zero ? `<span class="sa-chip">0 (계측 없음) ${r.zero}일</span>` : '',
             r.neg ? `<span class="sa-chip">차감 후 0 이하 ${r.neg}일</span>` : '',
-            r.big ? `<span class="sa-chip warn">튀는 값 ${r.big}일</span>` : ''
+            r.big ? `<span class="sa-chip warn">튀는 값 ${r.big}일</span>` : '',
+            r.fill ? `<span class="sa-chip fill" title="계측이 빠졌다가 몰려 들어온 값을 일수로 나눠 채움">나눠 채움 ${r.fill}일</span>` : ''
         ].join('');
         const srcTxt = range ? (a.used ? '선택 기간 일자료 (공급량 분석 표와 같은 값)' : '선택 기간에 쓸 수 있는 자료 없음')
             : a.source === 'daily' ? '클라우드 일자료로 계산' : a.source === 'verified' ? '클라우드 일자료가 없어 검증된 엑셀 계산값(verifiedYieldData) 사용' : '자료 없음';
@@ -199,13 +204,13 @@
                 <div class="sa-chips">${chips}</div>
                 ${kidsTxt ? `<div class="svm-note">하루 공급량 = ${esc(block)} 계측값 ${esc(kidsTxt)} (계통 종속 차감)</div>` : ''}
                 <div class="sa-table-wrap"><table class="nm-tbl sa-table">
-                    <thead><tr><th>날짜</th><th>계측 공급량</th>${a.kids.length ? '<th>하위 블록</th>' : ''}<th>순공급량</th><th>공급량</th><th>야간최소</th><th>야간최소</th></tr></thead>
+                    <thead><tr><th>날짜</th><th>계측 공급량</th>${a.kids.length ? '<th>하위 블록</th>' : ''}<th>순공급량<br><small>(기존/적용)</small></th><th>공급량</th><th>야간최소</th><th>야간최소</th></tr></thead>
                     <tbody>${a.rows.map(x => `<tr class="${x.use ? '' : 'sa-ex'}">
                         <td>${esc(x.d.slice(5))}</td>
                         <td>${fmt(x.raw)}</td>
                         ${a.kids.length ? `<td class="sa-kids">${x.kids.map(k => `${esc(k.name)} ${fmt(k.v)}`).join('<br>')}</td>` : ''}
-                        <td><b>${fmt(x.net)}</b></td>
-                        <td>${x.use ? '<span class="sa-ok">사용</span>' : `<span class="sa-no">제외</span> <small>${esc(x.why)}</small>`}</td>
+                        <td>${x.fill ? `<span class="sa-old" title="나눠 채우기 전 값">기존 ${has(x.netOrig) ? fmt(x.netOrig) : '없음'}</span><br><b class="sa-fill">적용 ${fmt(x.net)}</b>` : `<b>${fmt(x.net)}</b>`}</td>
+                        <td>${x.use ? (x.fill ? `<span class="sa-fill" title="${esc(x.fill.meter)}: ${esc(x.fill.from)} 다음 날 ~ ${esc(x.fill.to)} ${x.fill.n}일치 ${fmt(x.fill.total)} m³ ÷ ${x.fill.n} = ${fmt(x.fill.v)} (앞뒤 정상일 중앙값 ${fmt(x.fill.nb)})">사용 · 나눠 채움</span> <small>${x.fill.n}일 ÷</small>` : '<span class="sa-ok">사용</span>') : `<span class="sa-no">제외</span> <small>${esc(x.why)}</small>`}</td>
                         <td>${fmt(x.netN, 1)}</td>
                         <td>${x.useN ? '<span class="sa-ok">사용</span>' : `<span class="sa-no">제외</span> <small>${esc(x.whyN)}</small>`}</td></tr>`).join('')}</tbody>
                 </table></div>
@@ -215,6 +220,7 @@
                     <li>빼는 날: 자료 없음 · 0 이하 · ${SUP_MAX.toLocaleString()} m³ 이상 (배수지·정수장은 상한 없음)</li>
                     <li>야간최소: 엑셀을 올릴 때 시간별 순시유량 중 0 초과 ${MNF_MAX.toLocaleString()} 미만의 최솟값, 월값은 0 초과 ${MNF_MAX.toLocaleString()} 미만인 날의 평균</li>
                     <li>클라우드 일자료로 계산이 안 되는 달은 검증된 엑셀 계산값을 씀</li>
+                    <li>나눠 채움: 계측이 며칠 빠졌다가 다음 날 값이 몰려 들어오면(적산 시작값 0), 실제 사용량 = 그날 적산 끝값 − 마지막 정상일 적산 끝값을 '빠진 날 + 그날' 일수로 나눠 채움. 나눈 값이 앞뒤 정상일 중앙값의 ±35% 안일 때만 (아니면 지금처럼 제외)</li>
                 </ul></details>
             </div>
             <div class="svm-foot"><button type="button" class="svm-btn" id="saXlsx"><i class="fa-solid fa-file-excel"></i> 엑셀</button><button type="button" class="svm-btn primary" data-x>닫기</button></div></div>`;
@@ -228,8 +234,8 @@
         if ($('saBack')) $('saBack').onclick = () => { close(); range.onBack(); };
         $('saXlsx').onclick = () => {
             if (typeof XLSX === 'undefined') return;
-            const head = ['날짜', '계측 공급량', ...(a.kids.length ? ['하위 블록'] : []), '순공급량', '공급량 사용', '제외 사유', '야간최소', '야간최소 사용', '제외 사유'];
-            const aoa = [[`${block} ${a.label || label} 공급량 보정 내역`], [srcTxt], head, ...a.rows.map(x => [x.d, x.raw, ...(a.kids.length ? [x.kids.map(k => `${k.name} ${has(k.v) ? Math.round(k.v) : '-'}`).join(', ')] : []), has(x.net) ? Math.round(x.net) : '', x.use ? '사용' : '제외', x.why, has(x.netN) ? x.netN : '', x.useN ? '사용' : '제외', x.whyN]),
+            const head = ['날짜', '계측 공급량', ...(a.kids.length ? ['하위 블록'] : []), '순공급량(적용)', '나눠 채우기 전(기존)', '공급량 사용', '제외 사유', '야간최소', '야간최소 사용', '제외 사유'];
+            const aoa = [[`${block} ${a.label || label} 공급량 보정 내역`], [srcTxt], head, ...a.rows.map(x => [x.d, x.raw, ...(a.kids.length ? [x.kids.map(k => `${k.name} ${has(k.v) ? Math.round(k.v) : '-'}`).join(', ')] : []), has(x.net) ? Math.round(x.net) : '', x.fill ? (has(x.netOrig) ? Math.round(x.netOrig) : '없음') : '', x.use ? (x.fill ? `사용(나눠 채움 ${x.fill.n}일)` : '사용') : '제외', x.why, has(x.netN) ? x.netN : '', x.useN ? '사용' : '제외', x.whyN]),
                 [], ['사용 일수', a.used, '평균', a.supplyAvg ? Math.round(a.supplyAvg) : '']];
             const wb = XLSX.utils.book_new();
             XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), '보정내역');
@@ -341,6 +347,7 @@
             const cells1 = tr1.querySelectorAll('td.date-col'), cells2 = tr2 ? tr2.querySelectorAll('td.date-col') : [];
             a.rows.forEach((x, i) => {
                 if (!x.use && cells1[i]) { cells1[i].classList.add('sa-xday'); cells1[i].title = `${b} ${x.d}: 월 평균에서 제외 (${x.why})`; }
+                else if (x.fill && cells1[i]) { cells1[i].classList.add('sa-fillday'); cells1[i].title = `${b} ${x.d}: 계측이 빠졌다가 몰려 들어온 값을 나눠 채움 · 기존 ${has(x.netOrig) ? fmt(x.netOrig) : '없음'} → 적용 ${fmt(x.net)} (${x.fill.n}일치 ${fmt(x.fill.total)} m³ ÷ ${x.fill.n})`; }
                 if (!x.useN && cells2[i]) { cells2[i].classList.add('sa-xday'); cells2[i].title = `${b} ${x.d}: 야간최소 평균에서 제외 (${x.whyN})`; }
             });
         });

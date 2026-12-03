@@ -13440,3 +13440,10 @@ body.dark-mode .na-info .na-card { background: #1E293B; border-color: #334155; c
 
 /* 야간최소가 늘어났다고 판단한 날 (js/mnfWatch.js) */
 #supplyDailyTbody td.date-col.mw-day { background-color: #FDE047 !important; box-shadow: inset 0 0 0 1px #EAB308; }
+
+/* 빠진 날 나눠 채움 (cloudSync computeSupplyGapFill) */
+.sa-chip.fill { background: #DBEAFE; color: #1D4ED8; }
+.sa-fill { color: #1D4ED8; font-weight: 800; }
+#supplyDailyTbody td.sa-fillday { background-image: linear-gradient(225deg, #3B82F6 0 7px, transparent 7px); }
+
+.sa-old { color: #94A3B8; font-size: 11px; text-decoration: line-through; }

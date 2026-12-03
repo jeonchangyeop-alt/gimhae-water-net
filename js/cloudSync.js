@@ -69,6 +69,127 @@ function getNormalizedBlockName(name, sheetName = '') {
     return cleanName;
 }
 
+/**
+ * 빠진 날 나눠 채우기 (2026-12-03)
+ *  계측이 며칠 안 들어오다가 다음 날 값이 크게 들어오면(그날 적산 시작값이 0 이라 '적산 끝값 전체'가 하루 공급량으로 들어옴),
+ *  실제 그 동안의 공급량 = 그날 적산 끝값 − 마지막으로 들어온 날의 적산 끝값 을 '빠진 날 + 그날' 일수로 나눔.
+ *  나눈 값이 앞뒤 정상일(최대 7일씩) 공급량 중앙값의 ±35% 안이면 그 값으로 빠진 날과 그날을 모두 채움.
+ *  적산값이 없는 자료는 그날 값 자체를 일수로 나눠 같은 방법으로 봄.
+ *  - 원본 supplyData 는 건드리지 않음 (관리자 '기초자료 배포'로 채운 값이 클라우드에 올라가지 않게) → 겹쳐 보는 표 SUPPLY_GAP_FILL
+ *  - getNetFlow 의 totalSupply 가 이 표를 먼저 봄 → 유수율 리포트·공급량 분석·현대화관리·블록 정보 모두 같은 값
+ *  - 예: 2025-12-05~07 전 계측 결측, 12-08 한림직결5 = 14,180,139(적산 끝값) → (14,180,139 − 14,146,482) ÷ 4 = 8,414 m³/일
+ */
+const GAP_FILL_TOL = 0.35;      // 앞뒤 정상일 중앙값과의 차이 허용 비율
+const GAP_FILL_MAX_DAYS = 31;   // 이보다 긴 결측은 나누지 않음
+let SUPPLY_GAP_FILL = {};        // {날짜: {계측명: {v, n, total, from, to, orig, nb}}}
+let SUPPLY_GAP_FILL_LOG = [];
+let GAP_FILL_OFF = false;        // true 면 나눠 채우기 전 값으로 계산 (보정 내역의 '기존' 값)
+
+function computeSupplyGapFill() {
+    const t0 = (typeof performance !== 'undefined') ? performance.now() : 0;
+    const sd = (window.GlobalWaterData && window.GlobalWaterData.supplyData) || {};
+    const days = Object.keys(sd).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort();
+    SUPPLY_GAP_FILL = {};
+    SUPPLY_GAP_FILL_LOG = [];
+    if (days.length < 3) { window.SUPPLY_GAP_FILL = SUPPLY_GAP_FILL; return; }
+    // 달력 (처음~마지막 날)
+    const cal = [];
+    const toKey = (dt) => `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+    const p = days[0].split('-').map(Number), q = days[days.length - 1].split('-').map(Number);
+    for (let dt = new Date(p[0], p[1] - 1, p[2]); dt <= new Date(q[0], q[1] - 1, q[2]); dt.setDate(dt.getDate() + 1)) cal.push(toKey(dt));
+    const meters = new Set();
+    days.forEach(d => Object.keys(sd[d] || {}).forEach(m => meters.add(m)));
+    const num = (v) => (typeof v === 'number' && isFinite(v) ? v : (typeof v === 'string' && v !== '' && !isNaN(+v) ? +v : null));
+    const median = (a) => { if (!a.length) return null; const s = a.slice().sort((x, y) => x - y), h = s.length >> 1; return s.length % 2 ? s[h] : (s[h - 1] + s[h]) / 2; };
+    meters.forEach(m => {
+        const rec = cal.map(d => (sd[d] && sd[d][m]) || null);
+        const tot = rec.map(r => (r ? num(r.totalSupply) : null));
+        const aS = rec.map(r => (r ? num(r.accStart) : null));
+        const aE = rec.map(r => (r ? num(r.accEnd) : null));
+        // 정상일: 값이 있고, 적산값이 있으면 시작값도 들어온 날
+        const normal = (i) => tot[i] !== null && tot[i] > 0 && (aE[i] === null || (aS[i] !== null && aS[i] > 0));
+        const nbMedian = (i0, i1) => {
+            const v = [];
+            for (let i = i0, c = 0; i >= 0 && c < 7; i--) if (normal(i)) { v.push(tot[i]); c++; }
+            for (let i = i1, c = 0; i < cal.length && c < 7; i++) if (normal(i)) { v.push(tot[i]); c++; }
+            return v.length >= 3 ? median(v) : null;
+        };
+        const off = (i, nb) => tot[i] === null || Math.abs(tot[i] - nb) / nb > GAP_FILL_TOL;   // 그날 값이 이상함(0·크게 다름)
+        const tryFill = (last, j, nb) => {
+            let total = null;
+            if (aE[j] !== null && aE[last] !== null && aE[last] > 0 && aE[j] >= aE[last]) total = aE[j] - aE[last];
+            else if (j - last - 1 > 0 && tot[j] !== null && tot[j] > 0) {
+                // 적산값을 못 쓰는 경우(계량기 교체·초기화로 끝값이 앞보다 작음): 그날 값 + 사이에 일부 들어온 값
+                total = tot[j];
+                for (let k = last + 1; k < j; k++) if (tot[k] !== null && tot[k] > 0) total += tot[k];
+            }
+            if (total === null) return false;
+            const n = j - last, per = total / n;
+            if (Math.abs(per - nb) / nb > GAP_FILL_TOL) return false;
+            const info = { v: Math.round(per), n, total, from: cal[last], to: cal[j], nb: Math.round(nb) };
+            for (let k = last + 1; k <= j; k++) (SUPPLY_GAP_FILL[cal[k]] = SUPPLY_GAP_FILL[cal[k]] || {})[m] = Object.assign({ orig: tot[k] }, info);
+            SUPPLY_GAP_FILL_LOG.push({ meter: m, from: cal[last + 1], to: cal[j], n, total, per: Math.round(per), nb: Math.round(nb), orig: tot[j] });
+            return true;
+        };
+        let last = -1;   // 마지막으로 값이 들어온 날
+        for (let i = 0; i < cal.length; i++) {
+            const has = tot[i] !== null || aE[i] !== null;
+            if (!has) continue;
+            const gap = last >= 0 ? i - last - 1 : 0;
+            const resetStart = aE[i] !== null && aE[i] > 0 && aS[i] !== null && aS[i] === 0 && last >= 0 && aE[last] !== null && aE[last] > 0;
+            if (last >= 0 && (gap > 0 || resetStart) && gap < GAP_FILL_MAX_DAYS) {
+                const nb = nbMedian(last, i + 1);
+                if (nb && nb > 0 && (gap > 0 || off(i, nb))) {
+                    // 결측 바로 앞에도 이상한 날(0·크게 다름)이 있으면 그날부터 함께 나눔 (최대 3일, 적산값이 있는 날까지)
+                    let Lb = last;
+                    for (let b = 0; b < 3 && Lb > 0 && off(Lb, nb) && aE[Lb - 1] !== null && aE[Lb - 1] > 0; b++) Lb--;
+                    const starts = Lb !== last ? [Lb, last] : [last];
+                    let done = false;
+                    for (const L of starts) {
+                        if (tryFill(L, i, nb)) { done = true; break; }
+                        // 계측이 하루 이틀 늦게 따라잡는 경우(다음 날 0, 그다음 날 몰림): 뒤의 이상한 날까지 넓혀 봄 (최대 3일)
+                        for (let j = i + 1; j <= i + 3 && j < cal.length; j++) {
+                            if (!off(j, nb)) break;
+                            if (tryFill(L, j, nb)) { done = true; i = j; break; }
+                        }
+                        if (done) break;
+                    }
+                }
+            }
+            last = i;
+        }
+    });
+    window.SUPPLY_GAP_FILL = SUPPLY_GAP_FILL;
+    window.SUPPLY_GAP_FILL_LOG = SUPPLY_GAP_FILL_LOG;
+    console.log(`[CloudSync] 빠진 날 나눠 채움 ${SUPPLY_GAP_FILL_LOG.length}건 (${Object.keys(SUPPLY_GAP_FILL).length}일)${t0 ? ` · ${Math.round(performance.now() - t0)}ms` : ''}`);
+}
+
+// 보정 내역 표시용: 이 블록(별칭·하위 블록 포함)의 그날 값이 나눠 채운 값인지
+function supplyFillInfo(dateKey, blockName, depth) {
+    depth = depth || 0;
+    if (depth > 6 || !SUPPLY_GAP_FILL[dateKey]) return null;
+    if (blockName === '대동5+6') return supplyFillInfo(dateKey, '대동5', depth + 1) || supplyFillInfo(dateKey, '대동6', depth + 1);
+    if (blockName === '진례(직결)') blockName = '진례직결';
+    else if (blockName === '명동산단(중블록)') blockName = '명동산단';
+    else if (/^한림([1-5])$/.test(blockName)) blockName = '한림직결' + RegExp.$1;
+    if (SUPPLY_GAP_FILL[dateKey][blockName]) return Object.assign({ meter: blockName }, SUPPLY_GAP_FILL[dateKey][blockName]);
+    const ch = (window.GlobalWaterData.supplyDeps || {})[blockName] || [];
+    for (const c of ch) {
+        const r = supplyFillInfo(dateKey, typeof c === 'string' ? c : c.name, depth + 1);
+        if (r) return r;
+    }
+    return null;
+}
+window.computeSupplyGapFill = computeSupplyGapFill;
+// 나눠 채우기 전(원래 자료 그대로)의 순유량
+function getNetFlowOriginal(dateKey, blockName, field, includeAll, mode) {
+    const prev = GAP_FILL_OFF;
+    GAP_FILL_OFF = true;
+    try { return getNetFlow(dateKey, blockName, field, includeAll, mode); } finally { GAP_FILL_OFF = prev; }
+}
+window.getNetFlowOriginal = getNetFlowOriginal;
+window.supplyFillInfo = supplyFillInfo;
+
 let activeNetFlowCache = null;
 
 /**
@@ -105,12 +226,15 @@ function getNetFlow(dateKey, blockName, field = 'totalSupply', includeAll = fals
     if (blockName === '명동산단(중블록)') return getNetFlow(dateKey, '명동산단', field, includeAll, mode);
     if (/^한림([1-5])$/.test(blockName)) return getNetFlow(dateKey, '한림직결' + RegExp.$1, field, includeAll, mode);
 
-    const cacheKey = activeNetFlowCache ? `${dateKey}|${blockName}|${field}|${includeAll}|${mode}` : null;
+    const cacheKey = activeNetFlowCache ? `${GAP_FILL_OFF ? 'o|' : ''}${dateKey}|${blockName}|${field}|${includeAll}|${mode}` : null;
     if (cacheKey && activeNetFlowCache.has(cacheKey)) {
         return activeNetFlowCache.get(cacheKey);
     }
 
-    const originVal = window.GlobalWaterData.supplyData[dateKey]?.[blockName]?.[field];
+    let originVal = window.GlobalWaterData.supplyData[dateKey]?.[blockName]?.[field];
+    // 빠진 날 나눠 채운 값이 있으면 그것을 씀 (computeSupplyGapFill)
+    const filled = !GAP_FILL_OFF && field === 'totalSupply' && SUPPLY_GAP_FILL[dateKey] && SUPPLY_GAP_FILL[dateKey][blockName];
+    if (filled) originVal = filled.v;
     const children = window.GlobalWaterData.supplyDeps[blockName] || [];
 
     if (field === 'minPress' || field === 'maxPress') {
@@ -120,6 +244,7 @@ function getNetFlow(dateKey, blockName, field = 'totalSupply', includeAll = fals
 
     let totalVal = typeof originVal === 'number' ? originVal : 0;
     let hasValidData = typeof originVal === 'number';
+    let missingChild = false;
 
     if (children.length > 0) {
         children.forEach(child => {
@@ -141,12 +266,15 @@ function getNetFlow(dateKey, blockName, field = 'totalSupply', includeAll = fals
                 if (typeof childSourceVal === 'number') {
                     hasValidData = true;
                     totalVal -= childSourceVal;
+                } else if (filled) {
+                    // 나눠 채운 날인데 하위 블록 값이 없으면 순유량을 알 수 없음 (하위를 0 으로 보면 너무 커짐)
+                    missingChild = true;
                 }
             }
         });
     }
 
-    if (!hasValidData) {
+    if (!hasValidData || missingChild) {
         if (cacheKey && activeNetFlowCache) activeNetFlowCache.set(cacheKey, undefined);
         return undefined;
     }
@@ -344,6 +472,9 @@ async function downloadDataFromCloud(isAuto = false) {
         updateCloudStatusUI('success', `동기화 완료: ${metadata.updatedAt || '최신'}`);
 
         console.log(`[CloudSync] 성공! 공급량 ${supplyCount}일분, 부과량 ${chargeCount}개월분 로드 완료.`);
+
+        // 빠진 날 나눠 채우기 (원본은 그대로, 계산용 겹쳐 보기 표만 만듦)
+        try { computeSupplyGapFill(); } catch (e) { console.warn('[CloudSync] 나눠 채우기 생략:', e); }
 
         // 5. 대시보드 및 계통도 갱신 콜백 호출
         if (typeof window.onCloudDataRefreshed === 'function') {
@@ -592,6 +723,7 @@ async function parseSupplyExcelFiles(files) {
         Object.keys(window.GlobalWaterData.supplyData[d] || {}).forEach(b => blockSet.add(b));
     });
     window.GlobalWaterData.blocks = Array.from(blockSet);
+    try { computeSupplyGapFill(); } catch (e) { console.warn('[CloudSync] 나눠 채우기 생략:', e); }
 
     updateCloudInspectorUI();
     return loadedDays;
@@ -730,6 +862,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             if (resp.ok) {
                 const localState = await resp.json();
                 Object.assign(window.GlobalWaterData, localState);
+                try { computeSupplyGapFill(); } catch (e) { console.warn('[CloudSync] 나눠 채우기 생략:', e); }
                 console.log(`[CloudSync] 로컬 초기 시드 로드 완료: 공급량 ${Object.keys(localState.supplyData || {}).length}일분, 부과량 ${Object.keys(localState.chargeData || {}).length}개월분, ${localState.blocks?.length || 0}개 블록`);
                 if (typeof window.onCloudDataRefreshed === 'function') {
                     window.onCloudDataRefreshed();
