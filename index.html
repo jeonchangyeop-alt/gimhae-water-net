@@ -23,7 +23,7 @@
     <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0"></script>
     <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.0.1"></script>
     <!-- 커스텀 스타일 -->
-    <link rel="stylesheet" href="css/style.css?v=20261203O">
+    <link rel="stylesheet" href="css/style.css?v=20261203Q">
 </head>
 <body>
 
@@ -438,6 +438,7 @@
                                         <input type="date" id="supplyEndDate" class="dash-input-sm" style="width:125px;">
                                         <button id="btnApplySupplyFilter" class="dash-btn-sm primary" style="padding:4px 10px;">조회</button>
                                         <button type="button" id="btnSupplyAudit" class="dash-btn-sm sa-btn" title="선택 기간에 유수율 리포트 월 평균에서 빠지는 날(자료 없음·0·튀는 값)이 있는 블록 보기" onclick="window.SupplyAudit &amp;&amp; window.SupplyAudit.openSupplyList()"><i class="fa-solid fa-triangle-exclamation"></i> 보정 내역 <span id="btnSupplyAuditN" class="sa-btn-n"></span></button>
+                                        <button type="button" id="btnMnfWatch" class="dash-btn-sm mw-btn" title="조회 기간에 야간최소유량이 늘어난 뒤 최근까지 유지되고 일공급량도 늘어난 블록 (탐사·관리 후보)" onclick="window.MnfWatch &amp;&amp; window.MnfWatch.open()"><i class="fa-solid fa-arrow-trend-up"></i> 야간최소 증가 <span id="btnMnfWatchN" class="sa-btn-n mw-n"></span></button>
                                     </div>
                                 </div>
                                 <div class="supply-filter-row">
@@ -459,6 +460,10 @@
                                         <label class="custom-chk-label" title="미수리 누수가 존재하는 블록만 필터링합니다">
                                             <input type="checkbox" id="chkFilterUnrepairedOnly">
                                             <span style="color:#DC2626; font-weight:600;">미수리</span>
+                                        </label>
+                                        <label class="custom-chk-label" title="조회 기간에 야간최소유량이 늘어난 뒤 유지되고 일공급량도 늘어난 블록만 (기준은 [야간최소 증가] 창)">
+                                            <input type="checkbox" id="chkFilterMnfUp">
+                                            <span style="color:#B91C1C; font-weight:600;">야간최소 증가</span>
                                         </label>
                                     </div>
                                 </div>
@@ -3323,9 +3328,10 @@
 <script src="js/surveyTargets.js?v=20261202D"></script>
 <script src="js/modernManage.js?v=20261202G"></script>
 <script src="js/supplyAudit.js?v=20261203A"></script>
+<script src="js/mnfWatch.js?v=20261203E"></script>
 <script src="js/blockSheet.js?v=20261202U"></script>
 <script src="js/netAnalysis.js?v=20261203N"></script>
-<script src="js/app.js?v=20261203E"></script>
+<script src="js/app.js?v=20261203G"></script>
 
 <script>
     // 카카오톡 인앱 브라우저 감지 시 안내 및 크롬 전환

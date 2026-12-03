@@ -13408,3 +13408,35 @@ body.dark-mode .na-info .na-card { background: #1E293B; border-color: #334155; c
 .glc-width-resizer:hover, .glc-width-resizer.resizing { background: rgba(2, 132, 199, 0.35); }
 .panel-width-resizer { touch-action: none; }
 @media (max-width: 768px) { .glc-width-resizer { display: none; } }
+
+/* 1.공급량 분석: 야간최소 증가 블록 (js/mnfWatch.js, 2026-12-03) */
+.mw-btn { background: #FEF2F2 !important; border: 1px solid #F87171 !important; color: #B91C1C !important; font-weight: 700; padding: 4px 10px; display: inline-flex; align-items: center; gap: 5px; }
+.mw-btn:hover { background: #FEE2E2 !important; }
+.mw-n { background: #DC2626; }
+#supplyDailyTbody td.sticky-col-1.mw-flag { box-shadow: inset 4px 0 0 #DC2626; }
+#supplyDailyTbody td.sticky-col-1.mw-flag::after { content: '▲ 야간최소'; display: block; font-size: 10px; font-weight: 800; color: #DC2626; margin-top: 2px; }
+.mw-card { width: 880px !important; max-width: calc(100vw - 24px) !important; }
+.mw-top { display: flex; align-items: flex-start; gap: 8px; flex-wrap: wrap; }
+.mw-regions { display: flex; gap: 4px; flex-wrap: wrap; }
+.mw-regions button { border: 1px solid #CBD5E1; background: #FFFFFF; border-radius: 999px; padding: 4px 12px; font-size: 12.5px; font-weight: 700; cursor: pointer; color: #334155; }
+.mw-regions button span { background: #E2E8F0; color: #334155; border-radius: 999px; padding: 0 6px; font-size: 11px; margin-left: 3px; }
+.mw-regions button.on { background: #DC2626; border-color: #B91C1C; color: #FFFFFF; }
+.mw-regions button.on span { background: rgba(255,255,255,0.25); color: #FFFFFF; }
+.mw-help { margin-left: auto; max-width: 100%; }
+.mw-help[open] { flex-basis: 100%; }
+.mw-opts { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12.5px; color: #334155; align-items: center; }
+.mw-opts input[type=number] { width: 58px; padding: 2px 4px; border: 1px solid #CBD5E1; border-radius: 5px; }
+.mw-table tbody tr { cursor: pointer; }
+.mw-table tbody tr:hover td { background: #FEF2F2; }
+.mw-table td { vertical-align: middle; font-size: 12px; }
+.mw-table tr.mw-mnf td:first-child b { color: #B45309; }
+.mw-table tr.mw-up td:first-child b { color: #B91C1C; }
+.mw-table tr.mw-back td { color: #64748B; }
+.mw-delta { color: #DC2626; font-weight: 800; }
+.mw-spark { display: block; }
+.mw-none { text-align: center; padding: 18px !important; color: #64748B; }
+.mw-more > summary { cursor: pointer; font-weight: 700; font-size: 12.5px; color: #475569; margin: 6px 0; }
+.mw-more > summary small { font-weight: 500; color: #94A3B8; }
+
+/* 야간최소가 늘어났다고 판단한 날 (js/mnfWatch.js) */
+#supplyDailyTbody td.date-col.mw-day { background-color: #FDE047 !important; box-shadow: inset 0 0 0 1px #EAB308; }

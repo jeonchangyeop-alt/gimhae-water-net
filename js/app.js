@@ -1757,6 +1757,12 @@ function renderDashboardSupply() {
         blocks = blocks.filter(b => (window.GlobalWaterData.unrepairedData[b] || 0) > 0);
     }
 
+    // 야간최소 증가(늘어난 뒤 유지 + 일공급량 증가) 블록만 필터 (js/mnfWatch.js)
+    const chkMnfUp = document.getElementById('chkFilterMnfUp');
+    if (chkMnfUp && chkMnfUp.checked && window.MnfWatch && window.MnfWatch.flaggedSet) {
+        try { const fs = window.MnfWatch.flaggedSet(); blocks = blocks.filter(b => fs.has(b)); } catch (e) { console.warn('[MnfWatch]', e); }
+    }
+
     // 카운트 뱃지 갱신
     const countBadge = document.getElementById('supplyTableCountBadge');
     if (countBadge) {
@@ -1831,6 +1837,7 @@ function renderDashboardSupply() {
 
             tbody.innerHTML = html;
             if (window.SupplyAudit && window.SupplyAudit.decorateSupplyTable) { try { window.SupplyAudit.decorateSupplyTable(); } catch (e) { console.warn('[SupplyAudit]', e); } }
+            if (window.MnfWatch && window.MnfWatch.refreshBadge) { try { window.MnfWatch.refreshBadge(); } catch (e) { console.warn('[MnfWatch]', e); } }
         }
     }
 
@@ -6220,6 +6227,13 @@ function initUIEvents() {
     const chkUnrepairedOnly = document.getElementById('chkFilterUnrepairedOnly');
     if (chkUnrepairedOnly) {
         chkUnrepairedOnly.addEventListener('change', () => {
+            renderDashboardSupply();
+        });
+    }
+
+    const chkMnfUpOnly = document.getElementById('chkFilterMnfUp');
+    if (chkMnfUpOnly) {
+        chkMnfUpOnly.addEventListener('change', () => {
             renderDashboardSupply();
         });
     }
