@@ -3588,9 +3588,11 @@ function getYieldBlockSeries(blockName) {
                 const finalYield = [];
                 const finalMnf = [];
                 for (let i = 0; i < 18; i++) {
-                    finalSupply.push(dynamicSeries.supply[i] !== null ? dynamicSeries.supply[i] : cachedSeries.supply[i]);
+                    // 그 달에 일자료가 있었는데 모두 걸러졌으면(되돌아간 값 등) 예전 검증값으로 대신하지 않음 - 검증값도 같은 오류를 품고 있을 수 있음
+                    const hadDaily = dynamicSeries.covered && dynamicSeries.covered[i] > 0;
+                    finalSupply.push(dynamicSeries.supply[i] !== null ? dynamicSeries.supply[i] : (hadDaily ? null : cachedSeries.supply[i]));
                     finalBilled.push(dynamicSeries.billed[i] !== null ? dynamicSeries.billed[i] : cachedSeries.billed[i]);
-                    finalYield.push(dynamicSeries.yield[i] !== null ? dynamicSeries.yield[i] : cachedSeries.yield[i]);
+                    finalYield.push(dynamicSeries.yield[i] !== null ? dynamicSeries.yield[i] : (hadDaily && dynamicSeries.supply[i] === null ? null : cachedSeries.yield[i]));
                     finalMnf.push(dynamicSeries.mnf[i] !== null ? dynamicSeries.mnf[i] : cachedSeries.mnf[i]);
                 }
                 return {
@@ -3633,12 +3635,13 @@ function computeDynamicYieldSeries(blockName) {
     const billed = [];
     const yields = [];
     const mnf = [];
+    const covered = [];   // 그 달에 일자료(0·마이너스 포함)가 있었던 날 수 - 0 이면 검증값으로 대신함
 
     const calculateAll = () => {
         YIELD_REPORT_MONTHS.forEach(m => {
             const mMatch = m.label.match(/(\d+)년\s+(\d+)월/);
             if (!mMatch) {
-                supply.push(null); billed.push(null); yields.push(null); mnf.push(null);
+                supply.push(null); billed.push(null); yields.push(null); mnf.push(null); covered.push(0);
                 return;
             }
             const yy = parseInt(mMatch[1]);
@@ -3662,11 +3665,15 @@ function computeDynamicYieldSeries(blockName) {
             // 1. 공급량 및 야간최소유량 계산
             let sSum = 0, sCount = 0;
             let nmfSum = 0, nmfCount = 0;
+            let cov = 0;
 
             if (window.getNetFlow) {
                 dateArray.forEach(d => {
                     const val = window.getNetFlow(d, blockName, 'totalSupply', true, 'net');
-                    if (typeof val === 'number' && val > 0) {
+                    if (typeof val === 'number' || (window.supplyFillInfo && window.supplyFillInfo(d, blockName))) cov++;
+                    // 확인 필요(애매한 날)는 담당자가 [적용]을 체크하기 전까지 뺌 (js/supplyReview.js)
+                    const rvOut = window.SupplyReview ? window.SupplyReview.excluded(blockName, d) : false;
+                    if (!rvOut && typeof val === 'number' && val > 0) {
                         if (isSpecial || val < 20000) {
                             sSum += val;
                             sCount++;
@@ -3702,6 +3709,7 @@ function computeDynamicYieldSeries(blockName) {
             billed.push(billVal);
             yields.push(yieldVal);
             mnf.push(nmfVal);
+            covered.push(cov);
         });
     };
 
@@ -3711,7 +3719,7 @@ function computeDynamicYieldSeries(blockName) {
         calculateAll();
     }
 
-    return { supply, billed, yield: yields, mnf };
+    return { supply, billed, yield: yields, mnf, covered };
 }
 
 /**

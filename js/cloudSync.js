@@ -114,6 +114,32 @@ function computeSupplyGapFill() {
             for (let i = i1, c = 0; i < cal.length && c < 7; i++) if (normal(i)) { v.push(tot[i]); c++; }
             return v.length >= 3 ? median(v) : null;
         };
+        // (가) 되돌아간 값: 하루 튀고 다음 날 같은 크기만큼 마이너스(적산이 갔다가 그대로 돌아옴) → 두 날 모두 '자료 없음'
+        //     (예: 내외4 2026-02-21 15,687 / 02-22 −15,687). 앞뒤 적산값으로 나눠 채울 수 있으면 아래 (다)에서 다시 채움
+        for (let i = 0; i + 1 < cal.length; i++) {
+            if (tot[i] !== null && tot[i] > 0 && tot[i + 1] !== null && tot[i + 1] < 0 && Math.abs(tot[i] + tot[i + 1]) <= Math.max(1, tot[i] * 0.02)) {
+                for (const k of [i, i + 1]) {
+                    (SUPPLY_GAP_FILL[cal[k]] = SUPPLY_GAP_FILL[cal[k]] || {})[m] = { v: null, kind: 'cancel', orig: tot[k] };
+                    tot[k] = null; aS[k] = null; aE[k] = null;
+                }
+                SUPPLY_GAP_FILL_LOG.push({ meter: m, kind: 'cancel', from: cal[i], to: cal[i + 1], orig: SUPPLY_GAP_FILL[cal[i]][m].orig });
+                i++;
+            }
+        }
+        // (나) 그날 기록이 앞뒤가 안 맞으면(마이너스, 적산 끝 < 적산 시작) '그날 적산 끝 − 전날 적산 끝'으로 바로잡음
+        //     앞뒤 날(각 7일)의 같은 차이 중앙값 ±35% 안일 때만. 예: 덕산정수장(상동라인) 2026-04~ 시작값이 다른 칸에서 와서 매일 −111만
+        const d1 = cal.map((_, i) => (i > 0 && aE[i] !== null && aE[i - 1] !== null && aE[i - 1] > 0 && aE[i] > 0 && aE[i] >= aE[i - 1]) ? aE[i] - aE[i - 1] : null);
+        for (let i = 1; i < cal.length; i++) {
+            const bad = tot[i] !== null && (tot[i] < 0 || (aS[i] !== null && aS[i] > 0 && aE[i] !== null && aE[i] > 0 && aE[i] < aS[i]));
+            if (!bad || d1[i] === null || d1[i] <= 0) continue;
+            const ref = [];
+            for (let k = Math.max(1, i - 7); k <= Math.min(cal.length - 1, i + 7); k++) if (k !== i && d1[k] !== null && d1[k] > 0) ref.push(d1[k]);
+            const r = ref.length >= 3 ? median(ref) : null;
+            if (!r || Math.abs(d1[i] - r) / r > GAP_FILL_TOL) continue;
+            (SUPPLY_GAP_FILL[cal[i]] = SUPPLY_GAP_FILL[cal[i]] || {})[m] = { v: Math.round(d1[i]), kind: 'acc', orig: tot[i], nb: Math.round(r) };
+            SUPPLY_GAP_FILL_LOG.push({ meter: m, kind: 'acc', from: cal[i], to: cal[i], orig: tot[i], per: Math.round(d1[i]), nb: Math.round(r) });
+            tot[i] = d1[i];
+        }
         const off = (i, nb) => tot[i] === null || Math.abs(tot[i] - nb) / nb > GAP_FILL_TOL;   // 그날 값이 이상함(0·크게 다름)
         const tryFill = (last, j, nb) => {
             let total = null;
@@ -126,9 +152,9 @@ function computeSupplyGapFill() {
             if (total === null) return false;
             const n = j - last, per = total / n;
             if (Math.abs(per - nb) / nb > GAP_FILL_TOL) return false;
-            const info = { v: Math.round(per), n, total, from: cal[last], to: cal[j], nb: Math.round(nb) };
+            const info = { v: Math.round(per), kind: 'fill', n, total, from: cal[last], to: cal[j], nb: Math.round(nb) };
             for (let k = last + 1; k <= j; k++) (SUPPLY_GAP_FILL[cal[k]] = SUPPLY_GAP_FILL[cal[k]] || {})[m] = Object.assign({ orig: tot[k] }, info);
-            SUPPLY_GAP_FILL_LOG.push({ meter: m, from: cal[last + 1], to: cal[j], n, total, per: Math.round(per), nb: Math.round(nb), orig: tot[j] });
+            SUPPLY_GAP_FILL_LOG.push({ meter: m, kind: 'fill', from: cal[last + 1], to: cal[j], n, total, per: Math.round(per), nb: Math.round(nb), orig: tot[j] });
             return true;
         };
         let last = -1;   // 마지막으로 값이 들어온 날
@@ -161,6 +187,7 @@ function computeSupplyGapFill() {
     });
     window.SUPPLY_GAP_FILL = SUPPLY_GAP_FILL;
     window.SUPPLY_GAP_FILL_LOG = SUPPLY_GAP_FILL_LOG;
+    window.__supplyDataVer = (window.__supplyDataVer || 0) + 1;
     console.log(`[CloudSync] 빠진 날 나눠 채움 ${SUPPLY_GAP_FILL_LOG.length}건 (${Object.keys(SUPPLY_GAP_FILL).length}일)${t0 ? ` · ${Math.round(performance.now() - t0)}ms` : ''}`);
 }
 
@@ -181,6 +208,14 @@ function supplyFillInfo(dateKey, blockName, depth) {
     return null;
 }
 window.computeSupplyGapFill = computeSupplyGapFill;
+// 리포트 이름 → 계측 이름 (한림5 → 한림직결5 등, getNetFlow 와 같은 규칙)
+function canonSupplyName(b) {
+    if (b === '진례(직결)') return '진례직결';
+    if (b === '명동산단(중블록)') return '명동산단';
+    if (/^한림([1-5])$/.test(b)) return '한림직결' + RegExp.$1;
+    return b;
+}
+window.canonSupplyName = canonSupplyName;
 // 나눠 채우기 전(원래 자료 그대로)의 순유량
 function getNetFlowOriginal(dateKey, blockName, field, includeAll, mode) {
     const prev = GAP_FILL_OFF;

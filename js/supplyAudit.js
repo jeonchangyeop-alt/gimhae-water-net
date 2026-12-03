@@ -57,6 +57,7 @@
         const i = months().findIndex(m => m.label === label);
         let shown = null, source = 'none';
         if (a.used > 0) source = 'daily';
+        else if (a.rows.some(x => has(x.net) || x.fill)) source = 'excluded';   // 일자료는 있었지만 모두 걸러짐 → 검증값으로 대신하지 않음
         else {
             const V = window.VERIFIED_YIELD_DATA || {};
             const vs = V[block] || (typeof normalizeTopologySubBlockName === 'function' ? V[normalizeTopologySubBlockName(block)] : null);
@@ -78,7 +79,7 @@
         const isSpecial = /배수지|정수장/.test(block);
         const kids = children(block);
         const rows = [];
-        const reason = { none: 0, zero: 0, neg: 0, big: 0, fill: 0 };
+        const reason = { none: 0, zero: 0, neg: 0, big: 0, fill: 0, fix: 0, review: 0, partial: 0, leak: 0, cancel: 0 };
         let sSum = 0, sN = 0, nSum = 0, nN = 0;
         const run = () => ds.forEach(d => {
             const raw = rawOf(d, block, 'totalSupply');
@@ -92,17 +93,27 @@
                 if (has(raw) && raw > 0 && kids.length) { why = '하위 블록 차감 후 0 이하'; reason.neg++; }
                 else { why = '0 (계측 없음)'; reason.zero++; }
             } else if (!isSpecial && net >= SUP_MAX) { why = `${SUP_MAX.toLocaleString()} 이상 (튀는 값)`; reason.big++; }
-            else { use = true; sSum += net; sN++; }
+            else { use = true; }
+            // 확인 필요 판별(js/supplyReview.js): 애매한 날은 [적용] 체크 전까지 제외
+            const rv = window.SupplyReview ? window.SupplyReview.status(block, d) : null;
+            if (rv && use && window.SupplyReview.excluded(block, d)) {
+                use = false;
+                if (rv.dec) why = `담당자 제외${rv.dec.by ? ' (' + rv.dec.by + ')' : ''}`;
+                else if (rv.auto === 'exclude') { why = '일부만 들어옴 (자동 제외)'; reason.partial++; }
+                else { why = `확인 필요: ${window.SupplyReview.KIND_TEXT[rv.kind] || ''}`; reason.review++; }
+            } else if (rv && rv.kind === 'leak' && use) reason.leak++;
+            if (use) { sSum += net; sN++; }
             let useN = false, whyN = '';
             if (!has(netN)) whyN = '자료 없음';
             else if (netN <= 0) whyN = '0 이하';
             else if (netN >= MNF_MAX) whyN = `${MNF_MAX.toLocaleString()} 이상`;
             else { useN = true; nSum += netN; nN++; }
-            const fill = window.supplyFillInfo ? window.supplyFillInfo(d, block) : null;   // 빠진 날 나눠 채운 값
-            if (fill && use) reason.fill++;
+            const fill = window.supplyFillInfo ? window.supplyFillInfo(d, block) : null;   // 자동 보정 (나눠 채움·적산 차이·되돌아간 값)
+            if (fill && fill.kind === 'cancel') { reason.cancel++; if (!use) why = '되돌아간 값 (자동 제외)'; }
+            else if (fill && use) { if (fill.kind === 'acc') reason.fix++; else reason.fill++; }
             // 나눠 채우기 전 순공급량 (기존)
             const netOrig = fill && window.getNetFlowOriginal ? window.getNetFlowOriginal(d, block, 'totalSupply', true, 'net') : undefined;
-            rows.push({ d, raw, kids: kidVals, net, netOrig, use, why, rawN, netN, useN, whyN, fill });
+            rows.push({ d, raw, kids: kidVals, net, netOrig, use, why, rawN, netN, useN, whyN, fill, rv });
         });
         if (opts.inCache || !window.runWithNetFlowCache) run(); else window.runWithNetFlowCache(run);
         return {
@@ -136,6 +147,10 @@
                     td.classList.add('sa-verified');
                     td.title = `${block} ${label}: 클라우드 일자료가 없어 검증된 엑셀 계산값 사용 · 누르면 내역`;
                     marked++;
+                } else if (a.source === 'daily' && a.reason.review > 0) {
+                    td.classList.add('sa-fixed', 'sa-review-cell');
+                    td.title = `${block} ${label}: 확인 필요 ${r.review}일 빼고 계산 · 누르면 내역에서 [적용] 체크`;
+                    marked++;
                 } else if (a.source === 'daily' && a.excluded > 0) {
                     td.classList.add('sa-fixed');
                     const parts = [];
@@ -157,6 +172,36 @@
             openModal(td.dataset.saBlock, td.dataset.saMonth);
         };
         console.debug(`[SupplyAudit] 보정 표시 ${marked}칸, ${Math.round(performance.now() - t0)}ms`);
+        setTimeout(() => updateReviewBadges(), 0);
+    }
+
+    // 공급량 '사용/제외' 칸: 자동 보정 종류 · 확인 필요는 [적용] 체크 (체크하면 유수율에 넣음)
+    function fillText(f) {
+        if (!f) return '';
+        if (f.kind === 'acc') return `<span class="sa-fill" title="${esc(f.meter)}: 그날 기록이 앞뒤가 안 맞아(원래 ${fmt(f.orig)}) '적산 끝 − 전날 적산 끝' = ${fmt(f.v)} 으로 바로잡음 (앞뒤 중앙값 ${fmt(f.nb)})">사용 · 적산 차이로 바로잡음</span>`;
+        if (f.kind === 'fill') return `<span class="sa-fill" title="${esc(f.meter)}: ${esc(f.from)} 다음 날 ~ ${esc(f.to)} ${f.n}일치 ${fmt(f.total)} m³ ÷ ${f.n} = ${fmt(f.v)} (앞뒤 정상일 중앙값 ${fmt(f.nb)})">사용 · 나눠 채움</span> <small>${f.n}일 ÷</small>`;
+        return '';
+    }
+    function useCell(x, block) {
+        const rv = x.rv;
+        const chk = (on, label) => `<label class="sa-rv-chk" title="체크하면 유수율 계산에 넣고, 끄면 뺍니다 (판단은 모두에게 저장)"><input type="checkbox" data-rv-d="${esc(x.d)}" data-rv-b="${esc(block)}" ${on ? 'checked' : ''}> ${label}</label>`;
+        const decBy = rv && rv.dec ? `<small class="sa-rv-by">${esc(rv.dec.by || '')} ${esc((rv.dec.at || '').slice(5, 10))}</small>` : '';
+        if (rv && rv.kind !== 'manual') {
+            const k = (window.SupplyReview && window.SupplyReview.KIND_TEXT[rv.kind]) || '';
+            const info = `<small class="sa-rv-info" title="주변 정상일 중앙값 ${fmt(rv.nb)} · 그날/주변 ${rv.ratio}배 · 야간최소 ${has(rv.m) ? fmt(rv.m, 1) : '-'} (주변 ${has(rv.mnb) ? fmt(rv.mnb, 1) : '-'})">${esc(k)} · 주변의 ${rv.ratio}배</small>`;
+            if (rv.kind === 'leak') return `${x.use ? '<span class="sa-ok">사용</span>' : '<span class="sa-no">제외</span>'} ${info}<br>${chk(x.use, '적용')} ${decBy}`;
+            return `${x.use ? '<span class="sa-ok">사용 (담당자 적용)</span>' : `<span class="sa-rv">${rv.auto === 'exclude' ? '자동 제외' : '확인 필요'}</span>`} ${info}<br>${chk(x.use, '적용')} ${decBy}`;
+        }
+        if (x.use) return fillText(x.fill) || '<span class="sa-ok">사용</span>';
+        if (rv && rv.dec) return `<span class="sa-no">제외</span> <small>${esc(x.why)}</small><br>${chk(false, '적용')} ${decBy}`;
+        return `<span class="sa-no">제외</span> <small>${esc(x.why)}</small>`;
+    }
+    function bindReviewChecks(root, after) {
+        root.querySelectorAll('input[data-rv-d]').forEach(c => c.onchange = async () => {
+            c.disabled = true;
+            await window.SupplyReview.decide(c.dataset.rvB, c.dataset.rvD, c.checked);
+            if (after) setTimeout(after, 250);
+        });
     }
 
     // ───────────────────────── 내역 창 ─────────────────────────
@@ -180,10 +225,15 @@
             r.zero ? `<span class="sa-chip">0 (계측 없음) ${r.zero}일</span>` : '',
             r.neg ? `<span class="sa-chip">차감 후 0 이하 ${r.neg}일</span>` : '',
             r.big ? `<span class="sa-chip warn">튀는 값 ${r.big}일</span>` : '',
-            r.fill ? `<span class="sa-chip fill" title="계측이 빠졌다가 몰려 들어온 값을 일수로 나눠 채움">나눠 채움 ${r.fill}일</span>` : ''
+            r.fill ? `<span class="sa-chip fill" title="계측이 빠졌다가 몰려 들어온 값을 일수로 나눠 채움">나눠 채움 ${r.fill}일</span>` : '',
+            r.fix ? `<span class="sa-chip fill" title="그날 기록이 앞뒤가 안 맞아 '적산 끝 − 전날 적산 끝'으로 바로잡음">적산 차이로 바로잡음 ${r.fix}일</span>` : '',
+            r.cancel ? `<span class="sa-chip" title="하루 튀고 다음 날 그만큼 마이너스로 돌아간 값">되돌아간 값 ${r.cancel}일</span>` : '',
+            r.partial ? `<span class="sa-chip" title="일공급량 &lt; 야간최소×24×0.7 (물리적으로 불가) - [적용]을 체크하면 사용">일부만 들어옴 ${r.partial}일</span>` : '',
+            r.review ? `<span class="sa-chip review" title="급증·급감이 하루·이틀만, 야간최소 변화 없음 - [적용]을 체크하면 사용">확인 필요 ${r.review}일</span>` : '',
+            r.leak ? `<span class="sa-chip leak" title="급증하면서 야간최소도 함께 오름 - 그대로 사용">누수 의심 ${r.leak}일</span>` : ''
         ].join('');
         const srcTxt = range ? (a.used ? '선택 기간 일자료 (공급량 분석 표와 같은 값)' : '선택 기간에 쓸 수 있는 자료 없음')
-            : a.source === 'daily' ? '클라우드 일자료로 계산' : a.source === 'verified' ? '클라우드 일자료가 없어 검증된 엑셀 계산값(verifiedYieldData) 사용' : '자료 없음';
+            : a.source === 'daily' ? '클라우드 일자료로 계산' : a.source === 'excluded' ? '일자료는 있지만 모두 걸러져 이 달 공급량은 비움 (예전 검증값도 같은 오류가 있어 쓰지 않음)' : a.source === 'verified' ? '클라우드 일자료가 없어 검증된 엑셀 계산값(verifiedYieldData) 사용' : '자료 없음';
         w.innerHTML = `<div class="svm-card sa-card" role="dialog">
             <div class="svm-head"><b><i class="fa-solid fa-magnifying-glass-chart" style="color:#D97706"></i> 공급량 보정 내역</b><button type="button" class="svm-x" title="닫기"><i class="fa-solid fa-xmark"></i></button></div>
             <div class="svm-body">
@@ -209,8 +259,8 @@
                         <td>${esc(x.d.slice(5))}</td>
                         <td>${fmt(x.raw)}</td>
                         ${a.kids.length ? `<td class="sa-kids">${x.kids.map(k => `${esc(k.name)} ${fmt(k.v)}`).join('<br>')}</td>` : ''}
-                        <td>${x.fill ? `<span class="sa-old" title="나눠 채우기 전 값">기존 ${has(x.netOrig) ? fmt(x.netOrig) : '없음'}</span><br><b class="sa-fill">적용 ${fmt(x.net)}</b>` : `<b>${fmt(x.net)}</b>`}</td>
-                        <td>${x.use ? (x.fill ? `<span class="sa-fill" title="${esc(x.fill.meter)}: ${esc(x.fill.from)} 다음 날 ~ ${esc(x.fill.to)} ${x.fill.n}일치 ${fmt(x.fill.total)} m³ ÷ ${x.fill.n} = ${fmt(x.fill.v)} (앞뒤 정상일 중앙값 ${fmt(x.fill.nb)})">사용 · 나눠 채움</span> <small>${x.fill.n}일 ÷</small>` : '<span class="sa-ok">사용</span>') : `<span class="sa-no">제외</span> <small>${esc(x.why)}</small>`}</td>
+                        <td>${x.fill ? `<span class="sa-old" title="자동 보정 전 값">기존 ${has(x.netOrig) ? fmt(x.netOrig) : '없음'}</span><br><b class="sa-fill">적용 ${has(x.net) ? fmt(x.net) : '없음'}</b>` : `<b>${fmt(x.net)}</b>`}</td>
+                        <td>${useCell(x, block)}</td>
                         <td>${fmt(x.netN, 1)}</td>
                         <td>${x.useN ? '<span class="sa-ok">사용</span>' : `<span class="sa-no">제외</span> <small>${esc(x.whyN)}</small>`}</td></tr>`).join('')}</tbody>
                 </table></div>
@@ -220,6 +270,8 @@
                     <li>빼는 날: 자료 없음 · 0 이하 · ${SUP_MAX.toLocaleString()} m³ 이상 (배수지·정수장은 상한 없음)</li>
                     <li>야간최소: 엑셀을 올릴 때 시간별 순시유량 중 0 초과 ${MNF_MAX.toLocaleString()} 미만의 최솟값, 월값은 0 초과 ${MNF_MAX.toLocaleString()} 미만인 날의 평균</li>
                     <li>클라우드 일자료로 계산이 안 되는 달은 검증된 엑셀 계산값을 씀</li>
+                    <li>자동 보정: ① 되돌아간 값(하루 튀고 다음 날 그만큼 마이너스) 두 날 제외 ② 그날 기록이 앞뒤가 안 맞으면(마이너스·적산 끝 &lt; 시작) '적산 끝 − 전날 적산 끝'으로 바로잡음(앞뒤 ±35% 안일 때) ③ 아래 나눠 채움</li>
+                    <li>확인 필요(우선 제외, [적용] 체크 시 사용): 하루·이틀만 주변의 2.5배 넘게 늘었는데 야간최소는 그대로 / 0.4배 미만으로 줄었음. 일공급량 &lt; 야간최소×24×0.7 인 날은 '일부만 들어옴'으로 자동 제외. 야간최소도 함께 오른 급증은 '누수 의심'으로 그대로 사용, 3일 이상 이어진 변화(블록화·구역 변경)도 그대로 사용</li>
                     <li>나눠 채움: 계측이 며칠 빠졌다가 다음 날 값이 몰려 들어오면(적산 시작값 0), 실제 사용량 = 그날 적산 끝값 − 마지막 정상일 적산 끝값을 '빠진 날 + 그날' 일수로 나눠 채움. 나눈 값이 앞뒤 정상일 중앙값의 ±35% 안일 때만 (아니면 지금처럼 제외)</li>
                 </ul></details>
             </div>
@@ -229,13 +281,14 @@
         w.querySelector('.svm-x').onclick = close;
         w.querySelector('[data-x]').onclick = close;
         w.addEventListener('click', (e) => { if (e.target === w) close(); });
+        bindReviewChecks(w, () => { const sc = w.querySelector('.sa-table-wrap'); const top = sc ? sc.scrollTop : 0; openModal(block, label, range); const n = $('saModal'); const sc2 = n && n.querySelector('.sa-table-wrap'); if (sc2) sc2.scrollTop = top; });
         $('saBlock').onchange = (e) => openModal(e.target.value, range ? null : $('saMonth').value, range);
         if ($('saMonth')) $('saMonth').onchange = (e) => openModal($('saBlock').value, e.target.value);
         if ($('saBack')) $('saBack').onclick = () => { close(); range.onBack(); };
         $('saXlsx').onclick = () => {
             if (typeof XLSX === 'undefined') return;
             const head = ['날짜', '계측 공급량', ...(a.kids.length ? ['하위 블록'] : []), '순공급량(적용)', '나눠 채우기 전(기존)', '공급량 사용', '제외 사유', '야간최소', '야간최소 사용', '제외 사유'];
-            const aoa = [[`${block} ${a.label || label} 공급량 보정 내역`], [srcTxt], head, ...a.rows.map(x => [x.d, x.raw, ...(a.kids.length ? [x.kids.map(k => `${k.name} ${has(k.v) ? Math.round(k.v) : '-'}`).join(', ')] : []), has(x.net) ? Math.round(x.net) : '', x.fill ? (has(x.netOrig) ? Math.round(x.netOrig) : '없음') : '', x.use ? (x.fill ? `사용(나눠 채움 ${x.fill.n}일)` : '사용') : '제외', x.why, has(x.netN) ? x.netN : '', x.useN ? '사용' : '제외', x.whyN]),
+            const aoa = [[`${block} ${a.label || label} 공급량 보정 내역`], [srcTxt], head, ...a.rows.map(x => [x.d, x.raw, ...(a.kids.length ? [x.kids.map(k => `${k.name} ${has(k.v) ? Math.round(k.v) : '-'}`).join(', ')] : []), has(x.net) ? Math.round(x.net) : '', x.fill ? (has(x.netOrig) ? Math.round(x.netOrig) : '없음') : '', x.use ? (x.fill ? (x.fill.kind === 'acc' ? '사용(적산 차이로 바로잡음)' : `사용(나눠 채움 ${x.fill.n || ''}일)`) : (x.rv && x.rv.dec ? '사용(담당자 적용)' : '사용')) : '제외', x.why + (x.rv && x.rv.kind !== 'manual' ? ` [${(window.SupplyReview.KIND_TEXT[x.rv.kind] || '')} · 주변의 ${x.rv.ratio}배]` : ''), has(x.netN) ? x.netN : '', x.useN ? '사용' : '제외', x.whyN]),
                 [], ['사용 일수', a.used, '평균', a.supplyAvg ? Math.round(a.supplyAvg) : '']];
             const wb = XLSX.utils.book_new();
             XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), '보정내역');
@@ -347,6 +400,8 @@
             const cells1 = tr1.querySelectorAll('td.date-col'), cells2 = tr2 ? tr2.querySelectorAll('td.date-col') : [];
             a.rows.forEach((x, i) => {
                 if (!x.use && cells1[i]) { cells1[i].classList.add('sa-xday'); cells1[i].title = `${b} ${x.d}: 월 평균에서 제외 (${x.why})`; }
+                else if (x.rv && x.rv.kind === 'leak' && cells1[i]) { cells1[i].classList.add('sa-leakday'); cells1[i].title = `${b} ${x.d}: 급증 + 야간최소 동반 (누수 의심) · 주변의 ${x.rv.ratio}배`; }
+                if (x.rv && !x.use && x.rv.kind !== 'manual' && cells1[i]) { cells1[i].classList.remove('sa-xday'); cells1[i].classList.add('sa-rvday'); cells1[i].title = `${b} ${x.d}: ${x.why} · 주변 중앙값 ${fmt(x.rv.nb)} (그날 ${x.rv.ratio}배) · [보정 내역]에서 [적용] 체크하면 사용`; }
                 else if (x.fill && cells1[i]) { cells1[i].classList.add('sa-fillday'); cells1[i].title = `${b} ${x.d}: 계측이 빠졌다가 몰려 들어온 값을 나눠 채움 · 기존 ${has(x.netOrig) ? fmt(x.netOrig) : '없음'} → 적용 ${fmt(x.net)} (${x.fill.n}일치 ${fmt(x.fill.total)} m³ ÷ ${x.fill.n})`; }
                 if (!x.useN && cells2[i]) { cells2[i].classList.add('sa-xday'); cells2[i].title = `${b} ${x.d}: 야간최소 평균에서 제외 (${x.whyN})`; }
             });
@@ -361,7 +416,85 @@
             btnN.classList.toggle('zero', !n);
         }
         console.debug(`[SupplyAudit] 공급량 표 제외일 표시 ${Math.round(performance.now() - t0)}ms`);
+        setTimeout(() => updateReviewBadges(), 0);
     }
 
-    window.SupplyAudit = { auditMonth, auditDates, decorateMatrix, openModal, openSupplyList, decorateSupplyTable };
+    // ───────────────────────── 확인 필요 목록 (유수율 리포트 기간 전체 · 모든 블록) ─────────────────────────
+    function openReviewList(opts) {
+        opts = opts || {};
+        if (!window.SupplyReview) return;
+        const t0 = performance.now();
+        const blocks = (typeof getAllYieldReportBlocks === 'function') ? getAllYieldReportBlocks() : (window.SUPPLY_BLOCKS_94 || []);
+        const ms = months();
+        const from = ms.length ? periodOf(ms[0].label)[0] : '', to = ms.length ? periodOf(ms[ms.length - 1].label).slice(-1)[0] : '';
+        const items = [];
+        const run = () => blocks.forEach(b => {
+            window.SupplyReview.analyze(b).forEach((r, d) => {
+                if (d < from || d > to) return;
+                const dec = window.SupplyReview.decision(b, d);
+                const net = window.getNetFlow(d, b, 'totalSupply', true, 'net');
+                const mo = ms.find(m => { const ps = periodOf(m.label); return d >= ps[0] && d <= ps[ps.length - 1]; });
+                items.push({ b, d, r, dec, net, month: mo ? mo.label : '' });
+            });
+        });
+        if (window.runWithNetFlowCache) window.runWithNetFlowCache(run); else run();
+        const show = opts.kind || 'pending';
+        const sel = items.filter(it => show === 'all' ? true : show === 'leak' ? it.r.kind === 'leak' : show === 'done' ? !!it.dec : (it.r.auto !== 'use' && !it.dec));
+        sel.sort((x, y) => (x.b === y.b ? y.d.localeCompare(x.d) : x.b.localeCompare(y.b, 'ko')));
+        const cnt = (f) => items.filter(f).length;
+        // 자주 생기는 블록
+        const byBlock = {};
+        items.filter(it => it.r.auto !== 'use').forEach(it => { byBlock[it.b] = (byBlock[it.b] || 0) + 1; });
+        const freq = Object.entries(byBlock).sort((a, c) => c[1] - a[1]).slice(0, 8);
+        let w = $('saRvModal');
+        if (w) w.remove();
+        w = document.createElement('div');
+        w.id = 'saRvModal';
+        w.className = 'svm-backdrop';
+        w.innerHTML = `<div class="svm-card sa-card mw-card" role="dialog">
+            <div class="svm-head"><b><i class="fa-solid fa-list-check" style="color:#7C3AED"></i> 공급량 확인 필요 <small>${esc(from)} ~ ${esc(to)}</small></b><button type="button" class="svm-x" title="닫기 (Esc)"><i class="fa-solid fa-xmark"></i></button></div>
+            <div class="svm-body">
+                <div class="mw-regions">${[['pending', '미결정', cnt(it => it.r.auto !== 'use' && !it.dec)], ['done', '판단함', cnt(it => !!it.dec)], ['leak', '누수 의심(사용 중)', cnt(it => it.r.kind === 'leak')], ['all', '전체', items.length]].map(([k, t, n]) => `<button type="button" data-k="${k}" class="${show === k ? 'on' : ''}">${t} <span>${n}</span></button>`).join('')}</div>
+                <div class="svm-note">자동 보정으로 해결이 안 된 애매한 날입니다. <b>[적용]을 체크하면 유수율 계산에 넣고</b>, 체크하지 않으면 뺀 채로 계산합니다. 판단은 모두에게 저장됩니다.${freq.length ? `<br>자주 생기는 블록: ${freq.map(([b, n]) => `${esc(b)} ${n}`).join(' · ')}` : ''}</div>
+                <div class="sa-table-wrap"><table class="nm-tbl sa-table sa-list sa-rv-list">
+                    <thead><tr><th>블록</th><th>날짜 (월)</th><th>원본 순공급량</th><th>주변 중앙값</th><th>야간최소 (주변)</th><th>판별</th><th>적용</th></tr></thead>
+                    <tbody>${sel.length ? sel.map(it => `<tr data-b="${esc(it.b)}" data-m="${esc(it.month)}">
+                        <td><b>${esc(it.b)}</b></td><td>${esc(it.d)}<br><small>${esc(it.month)}</small></td>
+                        <td><b>${fmt(it.net)}</b></td><td>${fmt(it.r.nb)} <small>(${it.r.ratio}배)</small></td>
+                        <td>${has(it.r.m) ? fmt(it.r.m, 1) : '-'} <small>(${has(it.r.mnb) ? fmt(it.r.mnb, 1) : '-'})</small></td>
+                        <td class="sa-why">${esc(window.SupplyReview.KIND_TEXT[it.r.kind] || '')}${it.r.auto === 'exclude' ? ' · 자동 제외' : ''}</td>
+                        <td><label class="sa-rv-chk"><input type="checkbox" data-rv-d="${esc(it.d)}" data-rv-b="${esc(it.b)}" ${(it.dec ? it.dec.use : it.r.auto === 'use') ? 'checked' : ''}> 적용</label>${it.dec ? `<br><small class="sa-rv-by">${esc(it.dec.by || '')} ${esc((it.dec.at || '').slice(5, 10))}</small>` : ''}</td></tr>`).join('') : '<tr><td colspan="7" style="text-align:center;padding:20px;color:#64748B">해당하는 날이 없습니다.</td></tr>'}</tbody>
+                </table></div>
+            </div>
+            <div class="svm-foot"><span class="sa-ms">${Math.round(performance.now() - t0)}ms · 블록·날짜를 누르면 그 달 내역</span><button type="button" class="svm-btn primary" data-x>닫기</button></div></div>`;
+        document.body.appendChild(w);
+        const close = () => w.remove();
+        w.querySelector('.svm-x').onclick = close;
+        w.querySelector('[data-x]').onclick = close;
+        w.addEventListener('click', (e) => { if (e.target === w) close(); });
+        w.querySelectorAll('.mw-regions [data-k]').forEach(b => b.onclick = () => openReviewList({ kind: b.dataset.k }));
+        bindReviewChecks(w, () => { const sc = w.querySelector('.sa-table-wrap'); const top = sc ? sc.scrollTop : 0; openReviewList({ kind: show }); const n = $('saRvModal'); const sc2 = n && n.querySelector('.sa-table-wrap'); if (sc2) sc2.scrollTop = top; });
+        w.querySelectorAll('tbody tr[data-b] td:not(:last-child)').forEach(td => td.onclick = () => {
+            const tr = td.parentElement;
+            close();
+            openModal(tr.dataset.b, tr.dataset.m);
+        });
+        updateReviewBadges(items);
+    }
+    function updateReviewBadges(items) {
+        let n = 0;
+        if (items) n = items.filter(it => it.r.auto !== 'use' && !it.dec).length;
+        else {
+            const blocks = (typeof getAllYieldReportBlocks === 'function') ? getAllYieldReportBlocks() : [];
+            const ms = months();
+            if (!ms.length || !window.SupplyReview) return;
+            const from = periodOf(ms[0].label)[0], to = periodOf(ms[ms.length - 1].label).slice(-1)[0];
+            const run = () => blocks.forEach(b => window.SupplyReview.analyze(b).forEach((r, d) => { if (d >= from && d <= to && r.auto !== 'use' && !window.SupplyReview.decision(b, d)) n++; }));
+            if (window.runWithNetFlowCache) window.runWithNetFlowCache(run); else run();
+        }
+        document.querySelectorAll('.sa-rv-n').forEach(el => { el.textContent = n ? `${n}일` : '없음'; el.classList.toggle('zero', !n); });
+    }
+    document.addEventListener('supply-review-changed', () => setTimeout(() => updateReviewBadges(), 300));
+
+    window.SupplyAudit = { auditMonth, auditDates, decorateMatrix, openModal, openSupplyList, decorateSupplyTable, openReviewList, updateReviewBadges };
 })();

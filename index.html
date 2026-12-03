@@ -23,7 +23,7 @@
     <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0"></script>
     <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.0.1"></script>
     <!-- 커스텀 스타일 -->
-    <link rel="stylesheet" href="css/style.css?v=20261203S">
+    <link rel="stylesheet" href="css/style.css?v=20261203T">
 </head>
 <body>
 
@@ -438,6 +438,7 @@
                                         <input type="date" id="supplyEndDate" class="dash-input-sm" style="width:125px;">
                                         <button id="btnApplySupplyFilter" class="dash-btn-sm primary" style="padding:4px 10px;">조회</button>
                                         <button type="button" id="btnSupplyAudit" class="dash-btn-sm sa-btn" title="선택 기간에 유수율 리포트 월 평균에서 빠지는 날(자료 없음·0·튀는 값)이 있는 블록 보기" onclick="window.SupplyAudit &amp;&amp; window.SupplyAudit.openSupplyList()"><i class="fa-solid fa-triangle-exclamation"></i> 보정 내역 <span id="btnSupplyAuditN" class="sa-btn-n"></span></button>
+                                        <button type="button" class="dash-btn-sm rv-btn" title="자동 보정으로 해결이 안 된 애매한 날 (우선 유수율에서 제외, [적용] 체크 시 사용)" onclick="window.SupplyAudit &amp;&amp; window.SupplyAudit.openReviewList()"><i class="fa-solid fa-list-check"></i> 확인 필요 <span class="sa-btn-n sa-rv-n"></span></button>
                                         <button type="button" id="btnMnfWatch" class="dash-btn-sm mw-btn" title="조회 기간에 야간최소유량이 늘어난 뒤 최근까지 유지되고 일공급량도 늘어난 블록 (탐사·관리 후보)" onclick="window.MnfWatch &amp;&amp; window.MnfWatch.open()"><i class="fa-solid fa-arrow-trend-up"></i> 야간최소 증가 <span id="btnMnfWatchN" class="sa-btn-n mw-n"></span></button>
                                     </div>
                                 </div>
@@ -829,6 +830,7 @@
                                             <button type="button" id="btnSupplyAudit" class="btn-yield-action" onclick="window.SupplyAudit && window.SupplyAudit.openModal()" title="공급량을 어떤 날로 계산했는지(뺀 날·사유) 보기">
                                                 <i class="fa-solid fa-magnifying-glass-chart"></i> 보정 내역
                                             </button>
+                                        <button type="button" class="btn-yield-action rv-btn2" onclick="window.SupplyAudit && window.SupplyAudit.openReviewList()" title="자동 보정으로 해결이 안 된 애매한 날 ([적용] 체크 시 유수율에 넣음)"><i class="fa-solid fa-list-check"></i> 확인 필요 <span class="sa-btn-n sa-rv-n"></span></button>
                                             <button type="button" id="btnExportYieldExcelNew" class="btn-yield-action success">
                                                 <i class="fa-solid fa-file-excel"></i> 엑셀 내보내기
                                             </button>
@@ -3303,7 +3305,7 @@
 <script src="js/topologyData.js?v=20261112f"></script>
 <script src="js/topologyCanvas.js?v=20261117C"></script>
 <script src="js/sampleData.js?v=20261112f"></script>
-<script src="js/cloudSync.js?v=20261203F"></script>
+<script src="js/cloudSync.js?v=20261203G"></script>
 <script src="js/imageCompressor.js?v=20261112f"></script>
 <script src="js/offlineStore.js?v=20261112f"></script>
 <!-- 김해시 실제 관망 GIS 공간데이터셋 (WGS84 변환) -->
@@ -3327,11 +3329,12 @@
 <script src="js/netManage.js?v=20261203A"></script>
 <script src="js/surveyTargets.js?v=20261202D"></script>
 <script src="js/modernManage.js?v=20261202G"></script>
-<script src="js/supplyAudit.js?v=20261203C"></script>
+<script src="js/supplyAudit.js?v=20261203F"></script>
+<script src="js/supplyReview.js?v=20261203A"></script>
 <script src="js/mnfWatch.js?v=20261203E"></script>
 <script src="js/blockSheet.js?v=20261202U"></script>
 <script src="js/netAnalysis.js?v=20261203N"></script>
-<script src="js/app.js?v=20261203G"></script>
+<script src="js/app.js?v=20261203I"></script>
 
 <script>
     // 카카오톡 인앱 브라우저 감지 시 안내 및 크롬 전환
