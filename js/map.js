@@ -2897,6 +2897,8 @@ class WaterMapManager {
 
             // 5.관망관리 화면: 관리 기록(누수·불용관·보완)을 누르면 그 기록 상세
             if (window.NetManage && window.NetManage.onMapClick(e)) return;
+            // 6.관망해석 화면: 모델 절점·관로 정보 / 차단 선택
+            if (window.NetAnalysis && window.NetAnalysis.onMapClick(e)) return;
 
             // 시설물(현장 추가·조사항목·수용가·밸브·관로)을 화면 픽셀 기준으로 정확히 누른 경우만 선택
             const hit = this.pickFacilityAt(e.latlng);

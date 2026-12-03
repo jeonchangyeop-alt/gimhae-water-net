@@ -13261,3 +13261,102 @@ body.theme-navy .blk-sec::after { background: #334155; }
 .sa-list tr.sa-clean td { color: #94A3B8; }
 .sa-list td.sa-why { text-align: left; font-size: 12px; }
 .sa-ms { margin-right: auto; font-size: 11px; color: #94A3B8; }
+
+/* ===================== 6. 관망해석 (js/netAnalysis.js, body.na-mode) 2026-12-03 ===================== */
+.na-section { display: none; }
+body.na-mode .na-section { display: block; }
+body.na-mode .glc-network-section, body.na-mode #btnGlcExportGeoJson, body.na-mode #btnGlcToggleAll { display: none !important; }
+body.na-dim-gis .leaflet-gis-canvas-layer { opacity: 0.25; }
+body.na-picking .leaflet-container { cursor: crosshair !important; }
+.na-head { display: flex; flex-direction: column; gap: 6px; padding: 4px 2px 8px; border-bottom: 1px solid #E2E8F0; }
+.na-model { font-size: 13px; color: #0F172A; }
+.na-model i { color: #0284C7; }
+.na-model small { display: block; color: #64748B; font-size: 11px; margin-top: 2px; }
+.na-status { font-size: 11.5px; padding: 4px 8px; border-radius: 6px; background: #F1F5F9; color: #475569; }
+.na-status.busy { background: #E0F2FE; color: #0369A1; }
+.na-status.ok { background: #DCFCE7; color: #166534; }
+.na-status.warn { background: #FEF3C7; color: #92400E; }
+.na-status.err { background: #FEE2E2; color: #B91C1C; }
+.na-btn { border: 1px solid #CBD5E1; background: #FFFFFF; color: #1E293B; border-radius: 7px; padding: 6px 10px; font-size: 12.5px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.na-btn.primary { background: #0284C7; border-color: #0369A1; color: #FFFFFF; }
+.na-btn.on { background: #FEF3C7; border-color: #F59E0B; color: #92400E; }
+.na-btn:disabled { opacity: 0.6; cursor: default; }
+.na-stats { display: grid; grid-template-columns: repeat(5, 1fr); gap: 3px; margin: 8px 0; }
+.na-stats > div { background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 6px; padding: 3px 2px; text-align: center; }
+.na-stats span { display: block; font-size: 10px; color: #64748B; }
+.na-stats b { font-size: 12.5px; color: #0F172A; }
+.na-stats .warn b { color: #D97706; }
+.na-stats .bad b { color: #DC2626; }
+.na-opts { display: flex; flex-direction: column; gap: 3px; font-size: 12.5px; color: #334155; padding: 2px 2px 6px; }
+.na-opts label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+.na-opts small { color: #94A3B8; font-size: 10.5px; }
+.na-opts select { margin-left: auto; padding: 2px 4px; border: 1px solid #CBD5E1; border-radius: 5px; font-size: 12px; }
+.na-view { display: flex; gap: 0; margin-top: 4px; }
+.na-view button { flex: 1; border: 1px solid #CBD5E1; background: #FFFFFF; padding: 4px 0; font-size: 12px; cursor: pointer; }
+.na-view button:first-child { border-radius: 6px 0 0 6px; }
+.na-view button:last-child { border-radius: 0 6px 6px 0; }
+.na-view button.on { background: #0284C7; color: #FFFFFF; border-color: #0369A1; font-weight: 700; }
+.na-legend { display: flex; flex-direction: column; gap: 2px; font-size: 11.5px; color: #334155; background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 8px; padding: 6px 8px; margin-bottom: 6px; }
+.na-legend > div { display: flex; align-items: center; gap: 7px; }
+.na-lg-h { font-weight: 800; color: #0F172A; margin-top: 3px; }
+.na-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; border: 1px solid #FFFFFF; box-shadow: 0 0 0 1px rgba(0,0,0,0.15); flex: 0 0 auto; }
+.na-ln { display: inline-block; width: 18px; height: 3px; border-radius: 2px; flex: 0 0 auto; }
+.na-ln.dash { height: 0; border-top: 3px dashed; background: none !important; }
+.na-sq { display: inline-block; width: 11px; height: 11px; background: #0369A1; border: 2px solid #FFFFFF; box-shadow: 0 0 0 1px #0369A1; flex: 0 0 auto; }
+.na-close { display: flex; flex-direction: column; gap: 6px; padding: 2px 0 6px; }
+.na-hint { font-size: 11.5px; color: #64748B; line-height: 1.5; background: #F8FAFC; border-radius: 6px; padding: 6px 8px; }
+.na-closed { display: flex; flex-wrap: wrap; gap: 4px; }
+.na-chip { display: inline-flex; align-items: center; gap: 4px; background: #111827; color: #FFFFFF; border-radius: 999px; padding: 2px 4px 2px 9px; font-size: 11.5px; }
+.na-chip button { border: none; background: rgba(255,255,255,0.2); color: #FFFFFF; border-radius: 50%; width: 17px; height: 17px; font-size: 10px; cursor: pointer; line-height: 1; }
+.na-row { display: flex; gap: 6px; }
+.na-row .na-btn { flex: 1; }
+.na-cmp { border: 1px solid #FED7AA; background: #FFF7ED; border-radius: 8px; padding: 6px 8px; display: flex; flex-direction: column; gap: 3px; font-size: 12px; }
+.na-cmp-row { display: flex; align-items: center; gap: 6px; }
+.na-cmp-row span { flex: 1; display: flex; align-items: center; gap: 6px; color: #334155; }
+.na-cmp-row b { color: #0F172A; }
+.na-cmp-row.warn b { color: #D97706; }
+.na-cmp-row.bad b { color: #DC2626; }
+.na-go { border: none; background: transparent; color: #0284C7; cursor: pointer; padding: 0 2px; }
+.na-warn { font-size: 11px; color: #B45309; }
+.na-top summary { cursor: pointer; font-weight: 700; color: #9A3412; margin-top: 3px; }
+.na-top-it { display: block; width: 100%; text-align: left; border: none; background: transparent; padding: 3px 2px; font-size: 11.5px; cursor: pointer; border-bottom: 1px dashed #FED7AA; }
+.na-top-it:hover { background: #FFEDD5; }
+.na-top-it b { color: #DC2626; }
+.na-top-it small { color: #64748B; }
+.na-rpt summary { cursor: pointer; font-size: 11.5px; color: #64748B; margin-top: 6px; }
+.na-rpt pre { white-space: pre-wrap; font-size: 10.5px; max-height: 160px; overflow: auto; background: #F8FAFC; padding: 6px; border-radius: 6px; }
+.na-foot { font-size: 10.5px; color: #94A3B8; margin-top: 8px; line-height: 1.45; }
+.na-popup .leaflet-popup-content { margin: 10px 12px; }
+.na-pop b { font-size: 13px; color: #0F172A; }
+.na-pop table { border-collapse: collapse; margin-top: 6px; font-size: 12px; }
+.na-pop th { text-align: left; color: #64748B; font-weight: 600; padding: 2px 10px 2px 0; white-space: nowrap; vertical-align: top; }
+.na-pop td { padding: 2px 0; color: #0F172A; }
+.na-pop-btn { margin-top: 4px; border: 1px solid #111827; background: #111827; color: #FFFFFF; border-radius: 6px; padding: 4px 10px; font-size: 12px; cursor: pointer; }
+
+/* 6. 관망해석 2차 (2026-12-03): 화살표 범례·절점 크기·급수원/급수구역·GIS 대조 */
+.na-arr { display: inline-block; width: 0; height: 0; border-top: 5px solid transparent; border-bottom: 5px solid transparent; border-left: 9px solid #111827; flex: 0 0 auto; margin: 0 4px 0 5px; }
+.na-arr.red { border-left-color: #DC2626; }
+.na-legend .na-sub { padding-left: 14px; font-size: 11px; color: #475569; }
+.na-quick { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: #334155; cursor: pointer; }
+.na-quick small { color: #94A3B8; font-size: 10.5px; }
+.na-rng input[type=range] { flex: 1 1 auto; min-width: 70px; }
+.na-rng em { font-style: normal; font-size: 11px; color: #64748B; min-width: 36px; text-align: right; }
+.na-chip.open { background: #16A34A; }
+.na-selbox { border: 1px solid #A5F3FC; background: #ECFEFF; border-radius: 8px; padding: 6px 8px; margin-top: 6px; display: flex; flex-direction: column; gap: 5px; font-size: 12px; }
+.na-selbox.zone { border-color: #A7F3D0; background: #ECFDF5; }
+.na-sel-h { display: flex; align-items: center; gap: 6px; }
+.na-sel-h small { color: #64748B; flex: 1; }
+.na-sel-h button { border: none; background: transparent; cursor: pointer; color: #64748B; }
+.na-sel-g { display: grid; grid-template-columns: auto 1fr; gap: 2px 8px; }
+.na-sel-g span { color: #64748B; }
+.na-sel-g b { color: #0F172A; word-break: keep-all; }
+.na-gis { font-size: 11.5px; color: #475569; background: #FAF5FF; border: 1px solid #E9D5FF; border-radius: 6px; padding: 5px 7px; line-height: 1.5; }
+.na-pop-btns { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.na-pop-btn { margin-top: 0 !important; }
+.na-pop-btn.open { background: #16A34A !important; border-color: #15803D !important; }
+.na-pop-btn.sub { background: #FFFFFF !important; color: #0F172A !important; border-color: #CBD5E1 !important; }
+
+.na-att { display: flex; align-items: center; gap: 4px; padding: 1px 0; white-space: nowrap; }
+.na-att small { color: #64748B; }
+.na-att-btn { margin-left: auto; border: 1px solid #111827; background: #111827; color: #FFFFFF; border-radius: 5px; padding: 1px 7px; font-size: 11px; cursor: pointer; }
+.na-att-btn.open { background: #16A34A; border-color: #15803D; }

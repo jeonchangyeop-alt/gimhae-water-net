@@ -125,6 +125,10 @@ function switchMainView(viewType, subTab = 'dash-overview') {
     if (window.NetManage && typeof window.NetManage.setView === 'function') {
         window.NetManage.setView(viewType);
     }
+    // 6. 관망해석 = 같은 지도 화면 + 해석 결과 (js/netAnalysis.js)
+    if (window.NetAnalysis && typeof window.NetAnalysis.setView === 'function') {
+        window.NetAnalysis.setView(viewType);
+    }
 
     const containers = {
         'TOPOLOGY': document.getElementById('topologyViewContainer'),
@@ -135,6 +139,7 @@ function switchMainView(viewType, subTab = 'dash-overview') {
         'LEAK_MGMT': document.getElementById('mapViewContainer'),
         'UNUSED_PIPE': document.getElementById('mapViewContainer'),
         'NET_FIX': document.getElementById('mapViewContainer'),
+        'NET_ANALYSIS': document.getElementById('mapViewContainer'),
         'AGING_PIPE': document.getElementById('agingPipeViewContainer'),
         'BLOCK_MAP': document.getElementById('blockMapViewContainer'),
         'SCHEDULE': document.getElementById('scheduleViewContainer'),
@@ -152,6 +157,7 @@ function switchMainView(viewType, subTab = 'dash-overview') {
         'UNUSED_PIPE': document.getElementById('btnMenuNetMgmt'),
         'NET_FIX': document.getElementById('btnMenuNetMgmt'),
         'AGING_PIPE': document.getElementById('btnMenuNetMgmt'),
+        'NET_ANALYSIS': document.getElementById('btnMenuNetAnalysis'),
         'BLOCK_MAP': document.getElementById('btnMenuBlockMap'),
         'SCHEDULE': document.getElementById('btnMenuSchedule'),
         'ADMIN_MODE': document.getElementById('btnMenuAdmin'),
@@ -200,10 +206,14 @@ function switchMainView(viewType, subTab = 'dash-overview') {
         }
 
         switchDashboardTab(subTab);
-    } else if (viewType === 'MAP' || viewType === 'SURVEY' || MANAGE_VIEWS.includes(viewType)) {
+    } else if (viewType === 'MAP' || viewType === 'SURVEY' || viewType === 'NET_ANALYSIS' || MANAGE_VIEWS.includes(viewType)) {
         if (badge) {
             const workText = document.getElementById('workModeText')?.textContent?.replace('작업 모드: ', '');
-            if (MANAGE_VIEWS.includes(viewType)) {
+            if (viewType === 'NET_ANALYSIS') {
+                badge.textContent = '6. 관망해석';
+                badge.style.background = 'rgba(14, 165, 233, 0.16)';
+                badge.style.color = '#0369A1';
+            } else if (MANAGE_VIEWS.includes(viewType)) {
                 badge.textContent = { LEAK_MGMT: '5. 관망관리 · 누수관리', UNUSED_PIPE: '5. 관망관리 · 불용관관리', NET_FIX: '5. 관망관리 · 관망도보완' }[viewType];
                 badge.style.background = 'rgba(124, 58, 237, 0.16)';
                 badge.style.color = '#7C3AED';
@@ -218,7 +228,7 @@ function switchMainView(viewType, subTab = 'dash-overview') {
             }
         }
         // 관망도 ↔ 현장조사 사이 이동은 같은 지도이므로 보던 위치를 그대로 유지
-        const sameMap = prevMainView === 'MAP' || prevMainView === 'SURVEY' || MANAGE_VIEWS.includes(prevMainView);
+        const sameMap = prevMainView === 'MAP' || prevMainView === 'SURVEY' || prevMainView === 'NET_ANALYSIS' || MANAGE_VIEWS.includes(prevMainView);
 
         // 지도가 전체 화면을 차지하도록 초기 상태 보장 (사용자 요구사항 반영)
         if (typeof closeSidePanel === 'function') {
@@ -255,13 +265,13 @@ function switchMainView(viewType, subTab = 'dash-overview') {
     } else if (viewType === 'BLOCK_MAP') {
         if (window.BlockSheet) setTimeout(() => window.BlockSheet.onShow(), 50);
         if (badge) {
-            badge.textContent = '6. 블록현황도 모드';
+            badge.textContent = '7. 블록현황도 모드';
             badge.style.background = 'rgba(2, 132, 199, 0.18)';
             badge.style.color = '#0284C7';
         }
     } else if (viewType === 'SCHEDULE') {
         if (badge) {
-            badge.textContent = '7. 일정표 모드';
+            badge.textContent = '8. 일정표 모드';
             badge.style.background = 'rgba(139, 92, 246, 0.18)';
             badge.style.color = '#7C3AED';
         }
@@ -273,7 +283,7 @@ function switchMainView(viewType, subTab = 'dash-overview') {
         }
     } else if (viewType === 'STANDARDS') {
         if (badge) {
-            badge.textContent = '8. 기준 및 근거 (AI)';
+            badge.textContent = '9. 기준 및 근거 (AI)';
             badge.style.background = 'rgba(2, 132, 199, 0.18)';
             badge.style.color = '#0284C7';
         }
@@ -5757,7 +5767,15 @@ function initUIEvents() {
     // [대메뉴 5: 관망관리] 누르면 하위 목록(누수관리·불용관관리·관망도보완·노후관선별)을 버튼 아래에 펼침
     initNetMgmtMenu();
 
-    // [대메뉴 6: 블록현황도] 직접 클릭 시 6.블록현황도 화면으로 전환
+    // [대메뉴 6: 관망해석] 관망도와 같은 지도에서 EPANET 해석 결과
+    const btnMenuNetAnalysis = document.getElementById('btnMenuNetAnalysis');
+    if (btnMenuNetAnalysis) {
+        btnMenuNetAnalysis.addEventListener('click', () => {
+            switchMainView('NET_ANALYSIS');
+        });
+    }
+
+    // [대메뉴 7: 블록현황도] 직접 클릭 시 7.블록현황도 화면으로 전환
     const btnMenuBlockMap = document.getElementById('btnMenuBlockMap');
     if (btnMenuBlockMap) {
         btnMenuBlockMap.addEventListener('click', () => {
@@ -5765,7 +5783,7 @@ function initUIEvents() {
         });
     }
 
-    // [대메뉴 7: 일정표] 직접 클릭 시 7.일정표 화면으로 전환
+    // [대메뉴 8: 일정표] 직접 클릭 시 8.일정표 화면으로 전환
     const btnMenuSchedule = document.getElementById('btnMenuSchedule');
     if (btnMenuSchedule) {
         btnMenuSchedule.addEventListener('click', () => {
@@ -5781,7 +5799,7 @@ function initUIEvents() {
         });
     }
 
-    // [대메뉴 8: 기준 및 근거] 직접 클릭 시 기준 및 근거 화면으로 전환
+    // [대메뉴 9: 기준 및 근거] 직접 클릭 시 기준 및 근거 화면으로 전환
     const btnMenuStandards = document.getElementById('btnMenuStandards');
     if (btnMenuStandards) {
         btnMenuStandards.addEventListener('click', () => {

@@ -23,7 +23,7 @@
     <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0"></script>
     <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.0.1"></script>
     <!-- 커스텀 스타일 -->
-    <link rel="stylesheet" href="css/style.css?v=20261203A">
+    <link rel="stylesheet" href="css/style.css?v=20261203E">
 </head>
 <body>
 
@@ -82,22 +82,28 @@
                 <span class="nav-num">5. </span><span>관망관리</span>
             </button>
 
-            <!-- 대메뉴 6: 블록현황도 -->
+            <!-- 대메뉴 6: 관망해석 (EPANET, js/netAnalysis.js) -->
+            <button class="nav-single-btn" id="btnMenuNetAnalysis" title="관망해석: 물 방향·절점 예상 수압·밸브 차단 비교">
+                <i class="fa-solid fa-diagram-project"></i>
+                <span class="nav-num">6. </span><span>관망해석</span>
+            </button>
+
+            <!-- 대메뉴 7: 블록현황도 -->
             <button class="nav-single-btn" id="btnMenuBlockMap" title="김해시 블록 현황도">
                 <i class="fa-solid fa-cubes"></i>
-                <span class="nav-num">6. </span><span>블록현황도</span>
+                <span class="nav-num">7. </span><span>블록현황도</span>
             </button>
 
-            <!-- 대메뉴 7: 일정표 -->
+            <!-- 대메뉴 8: 일정표 -->
             <button class="nav-single-btn" id="btnMenuSchedule" title="현장 조사 및 정비 일정표">
                 <i class="fa-regular fa-calendar-days"></i>
-                <span class="nav-num">7. </span><span>일정표</span>
+                <span class="nav-num">8. </span><span>일정표</span>
             </button>
 
-            <!-- 대메뉴 8: 기준 및 근거 (노트북LM AI) -->
+            <!-- 대메뉴 9: 기준 및 근거 (노트북LM AI) -->
             <button class="nav-single-btn" id="btnMenuStandards" title="기준 및 근거 AI 어시스턴트 (노트북LM 방식)">
                 <i class="fa-solid fa-book-bookmark"></i>
-                <span class="nav-num">8. </span><span>기준 및 근거</span>
+                <span class="nav-num">9. </span><span>기준 및 근거</span>
             </button>
         </div>
 
@@ -1288,6 +1294,8 @@
                 <div class="glc-body" id="glcBody">
                     <!-- 5.관망관리 화면 (body.manage-mode): 관리 종류·기록 목록 (js/netManage.js) -->
                     <div class="nm-section" id="nmSection"></div>
+                    <!-- 6.관망해석 화면 (body.na-mode): 해석 실행·표시·밸브 차단 비교 (js/netAnalysis.js) -->
+                    <div class="na-section" id="naSection"></div>
                     <div class="sv-task-section" id="svTaskSection">
                         <div class="glc-section-heading">조사 작업 <small>(켜고 끄기로 작업 구분)</small></div>
                         <div class="sv-task-actions">
@@ -2535,13 +2543,13 @@
     </div>
 
     <!-- ============================================================= -->
-    <!-- 뷰 6: [6. 블록현황도] 메인 뷰 섹션                               -->
+    <!-- 뷰 7: [7. 블록현황도] 메인 뷰 섹션                               -->
     <!-- ============================================================= -->
     <div id="blockMapViewContainer" class="main-viewport-container" style="display:none;">
-        <!-- 6. 블록현황도: 블록별 A3 현황도 (js/blockSheet.js) -->
+        <!-- 7. 블록현황도: 블록별 A3 현황도 (js/blockSheet.js) -->
         <div class="bs-wrap">
             <div class="bs-toolbar">
-                <b class="bs-tb-title"><i class="fa-solid fa-cubes" style="color:#0284C7;"></i> 6. 블록현황도</b>
+                <b class="bs-tb-title"><i class="fa-solid fa-cubes" style="color:#0284C7;"></i> 7. 블록현황도</b>
                 <select id="bsBlock" class="bs-tb-sel" title="블록 선택"></select>
                 <select id="bsBase" class="bs-tb-sel" title="배경지도">
                     <option value="base">배경: 일반지도 (흐리게)</option>
@@ -2563,7 +2571,7 @@
     </div>
 
     <!-- ============================================================= -->
-    <!-- 뷰 7: [7. 일정표] 메인 뷰 섹션                                   -->
+    <!-- 뷰 8: [8. 일정표] 메인 뷰 섹션                                   -->
     <!-- ============================================================= -->
     <div id="scheduleViewContainer" class="main-viewport-container" style="display:none;">
         <div class="module-view-wrapper">
@@ -2830,7 +2838,7 @@
                     <div class="nhb-left">
                         <div class="nhb-title">
                             <i class="fa-solid fa-book-bookmark" style="color:#2563EB;"></i>
-                            <h2>8. 기준 및 근거 AI 어시스턴트</h2>
+                            <h2>9. 기준 및 근거 AI 어시스턴트</h2>
                             <span class="nhb-pill"><i class="fa-solid fa-bolt"></i> 노트북LM 방식</span>
                         </div>
                         <span class="nhb-sub">등록된 관망 기준 문서에 명시된 원문 구절만을 근거로 신뢰도 100% 답변을 제공합니다.</span>
@@ -3295,7 +3303,7 @@
 <script src="js/offlineStore.js?v=20261112f"></script>
 <!-- 김해시 실제 관망 GIS 공간데이터셋 (WGS84 변환) -->
 <script src="data/gimhae_gis_dataset.js?v=20261201C"></script>
-<script src="js/map.js?v=20261202L"></script>
+<script src="js/map.js?v=20261203A"></script>
 <!-- 수용가 부과량 데이터 (file:// 환경 CORS 차단 방지 및 고속 로드) -->
 <script defer src="data/consumer_charge_data.js"></script>
 <!-- 1. 유량 및 유수율 관리(수정작업) 100% 검증 기준 데이터셋 -->
@@ -3316,7 +3324,8 @@
 <script src="js/modernManage.js?v=20261202G"></script>
 <script src="js/supplyAudit.js?v=20261203A"></script>
 <script src="js/blockSheet.js?v=20261202U"></script>
-<script src="js/app.js?v=20261203A"></script>
+<script src="js/netAnalysis.js?v=20261203I"></script>
+<script src="js/app.js?v=20261203B"></script>
 
 <script>
     // 카카오톡 인앱 브라우저 감지 시 안내 및 크롬 전환
