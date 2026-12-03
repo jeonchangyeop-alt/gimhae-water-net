@@ -66,6 +66,7 @@
     let adj = null;
     let blk = null;                  // 선택 블록 {name, poly(줌0 x,y), bb, nodeIn, linkIn}
     let picked = null;               // 지도에서 누른 대상 {t:'node'|'link', i}  → 오른쪽 정보창
+    let multi = [];                  // Shift+클릭으로 고른 여러 관로 (링크 번호) → 한 번에 열기·닫기
     let wantInfo = false;            // 다음 그리기 때 오른쪽 정보창을 열지
 
     // ───────────────────────── 계산 작업자 ─────────────────────────
@@ -353,6 +354,24 @@
         wantInfo = true;
         renderPanel(); redraw();
         run();
+    }
+    // 여러 관로를 한 번에: want 0 닫음 / 1 엶 / null 원래대로 → 해석은 한 번만
+    function setLinks(list, want) {
+        let changed = 0;
+        for (const i of list) {
+            const id = G.linkIds[i];
+            const baseOpen = base ? base.status[i] > 0 : true;
+            const had = over.has(id) ? over.get(id) : undefined;
+            if (want === null || (want === 1) === baseOpen) over.delete(id); else over.set(id, want);
+            if ((over.has(id) ? over.get(id) : undefined) !== had) changed++;
+        }
+        wantInfo = true;
+        renderPanel(); redraw();
+        if (changed) run(); else renderInfo();
+    }
+    function toggleMulti(i) {
+        const k = multi.indexOf(i);
+        if (k >= 0) multi.splice(k, 1); else multi.push(i);
     }
 
     // ───────────────────────── 급수원·급수구역 선택 ─────────────────────────
@@ -658,6 +677,13 @@
             stroke([picked.i], '#111827', (lw * 2.2 + 2) * pw, 0.45);
             stroke([picked.i], opt.pkc || PICK_COL, lw * 1.6 * pw, 1);
         }
+        // 6-2) Shift+클릭으로 고른 여러 관로: 노란 굵은 선 + 번호
+        if (multi.length) {
+            const pw = (opt.pkw || 1);
+            const ml = multi.filter(i => G.off[i + 1] - G.off[i] >= 2);
+            stroke(ml, '#111827', (lw * 2.2 + 2) * pw, 0.45);
+            stroke(ml, opt.pkc || PICK_COL, lw * 1.6 * pw, 1);
+        }
         // 7) 물 방향 화살표: 검정, 방향이 바뀐 관로는 빨강
         if (opt.arrows && R && z >= 14) {
             const minLen = z >= 18 ? 24 : z >= 17 ? 30 : z >= 16 ? 38 : z >= 15 ? 46 : 60;
@@ -793,6 +819,17 @@
                 ctx.fillStyle = '#FFFFFF'; ctx.fillText(name, x + 13, y);
             }
         }
+        // 11) Shift+클릭으로 고른 관로 번호 (맨 위에)
+        if (multi.length) {
+            ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+            multi.forEach((i, k) => {
+                const m = midPoint(i, s, ox, oy); if (!m) return;
+                ctx.fillStyle = '#111827'; ctx.beginPath(); ctx.arc(m[0], m[1] - 13, 9, 0, Math.PI * 2); ctx.fill();
+                ctx.strokeStyle = opt.pkc || PICK_COL; ctx.lineWidth = 2; ctx.stroke();
+                ctx.fillStyle = '#FFFFFF'; ctx.fillText(String(k + 1), m[0], m[1] - 12.5);
+            });
+            ctx.textAlign = 'start';
+        }
     }
     const pCol = (p) => (p <= 0 ? P_BINS[0].c : (P_BINS.find(b => p < b.max) || P_BINS[P_BINS.length - 1]).c);
     function midPoint(i, s, ox, oy) {
@@ -861,6 +898,16 @@
     function onMapClick(e) {
         if (!on) return false;
         if (!G) return true;
+        if (e.originalEvent && e.originalEvent.shiftKey) {   // Shift+클릭: 여러 관로 고르기 (다시 누르면 뺌)
+            const hit = pickAt(e.latlng, true);
+            if (hit) {
+                if (!multi.length && picked && picked.t === 'link' && picked.i !== hit.i) multi.push(picked.i);
+                toggleMulti(hit.i);
+                picked = null;
+                wantInfo = true; renderInfo(); redraw();
+            }
+            return true;
+        }
         if (opt.quick) {                              // 바로 열기·닫기 모드
             const hit = pickAt(e.latlng, true);
             if (hit) toggleLink(hit.i);
@@ -943,6 +990,31 @@
         return `<div class="na-card pick"><h4><i class="fa-solid fa-location-dot" style="color:#CA8A04"></i> ${esc(title)}<button type="button" class="na-x" data-unpick title="선택 해제 (Esc)">✕</button></h4>
             <table>${rows.map(r => `<tr><th>${r[0]}</th><td>${r[1]}</td></tr>`).join('')}</table><div class="na-btns">${btns}</div></div>`;
     }
+    function multiHtml() {
+        if (!multi.length || !G) return '';
+        const showC = cmp && showingScen();
+        const nClosed = multi.filter(i => !isOpen(i)).length;
+        const nOver = multi.filter(i => over.has(G.linkIds[i])).length;
+        const rows = multi.map((i, k) => {
+            const id = G.linkIds[i], len = linkLenM(i);
+            const st = isOpen(i) ? '<span class="na-mst">열림</span>' : `<span class="na-mst cl">닫힘${over.has(id) ? '' : '·기본'}</span>`;
+            return `<div class="na-att na-mrow"><b class="na-mno">${k + 1}</b>${esc(linkKind(i))} ${esc(id)} <small>Ø${fmt(G.dia[i], 0)} · ${len < 10 ? fmt(len, 1) : fmt(len, 0)}m</small>${showC && cmp.rev[i] === 1 ? ' <b style="color:#DC2626">방향 바뀜</b>' : ''}${st}<button type="button" class="na-att-btn ${isOpen(i) ? '' : 'open'}" data-tog="${i}">${isOpen(i) ? '닫기' : '열기'}</button><button type="button" class="na-mx" data-mdel="${i}" title="선택에서 빼기">✕</button></div>`;
+        }).join('');
+        return `<div class="na-card pick na-multi"><h4><i class="fa-solid fa-layer-group" style="color:#CA8A04"></i> 선택한 관로 ${multi.length}개 <small>닫힘 ${nClosed}</small><button type="button" class="na-x" data-mclear title="선택 해제 (Esc)">✕</button></h4>
+            <div class="na-mlist">${rows}</div>
+            <div class="na-btns"><button type="button" class="na-pop-btn" data-mset="0">모두 닫기 (차단)</button><button type="button" class="na-pop-btn open" data-mset="1">모두 열기 (개방)</button>${nOver ? `<button type="button" class="na-pop-btn sub" data-mset="reset" title="고른 관로만 모델 기본 상태로">원래대로</button>` : ''}<button type="button" class="na-pop-btn sub" data-mfit>보이게 이동</button></div>
+            ${help('Shift 를 누른 채 관로를 누르면 더하고, 다시 누르면 뺍니다. [모두 닫기]·[모두 열기]는 고른 관로를 한꺼번에 바꾸고 한 번만 해석해, 아래 \'열기·닫기 결과\'에 합친 변화(방향 바뀐 관로·수압 저하·단수)가 나옵니다.')}
+        </div>`;
+    }
+    function fitMulti() {
+        const map = mapObj(); if (!map || !multi.length) return;
+        let b = null;
+        for (const i of multi) for (let k = G.off[i]; k < G.off[i + 1]; k++) {
+            const ll = L.CRS.EPSG3857.pointToLatLng(L.point(G.px[k], G.py[k]), 0);
+            b = b ? b.extend(ll) : L.latLngBounds(ll, ll);
+        }
+        if (b) map.fitBounds(b, Object.assign(fitPad(60), { maxZoom: 18 }));
+    }
     function statsHtml() {
         if (!base || !G) return '';
         const R = shown();
@@ -1002,7 +1074,7 @@
         wantInfo = false;
         if (!open && c.dataset.owner !== 'na') return;      // 다른 화면이 쓰는 중이면 건드리지 않음
         c.dataset.owner = 'na';
-        const body = pickedHtml() + selHtml() + cmpHtml() + statsHtml();
+        const body = multiHtml() + pickedHtml() + selHtml() + cmpHtml() + statsHtml();
         c.innerHTML = `<div class="na-info">${body || '<div class="na-empty">지도에서 관로나 절점을 누르면 여기에 정보가 나옵니다.<br>관로를 닫거나 열면 물 방향이 바뀐 관로와 수압 변화가 여기에 정리됩니다.</div>'}</div>`;
         bindInfo(c);
         if (open) {
@@ -1018,6 +1090,12 @@
         c.querySelectorAll('[data-sel]').forEach(b => b.onclick = () => { if (picked) select(b.dataset.sel, picked); });
         const up = c.querySelector('[data-unpick]');
         if (up) up.onclick = () => { picked = null; renderInfo(); redraw(); };
+        c.querySelectorAll('[data-mdel]').forEach(b => b.onclick = () => { toggleMulti(+b.dataset.mdel); renderInfo(); redraw(); });
+        const mc = c.querySelector('[data-mclear]');
+        if (mc) mc.onclick = () => { multi = []; renderInfo(); redraw(); };
+        c.querySelectorAll('[data-mset]').forEach(b => b.onclick = () => { if (map) map.closePopup(); const v = b.dataset.mset; setLinks(multi.slice(), v === 'reset' ? null : +v); });
+        const mf = c.querySelector('[data-mfit]');
+        if (mf) mf.onclick = fitMulti;
         c.querySelectorAll('[data-unover]').forEach(b => b.onclick = () => { over.delete(b.dataset.unover); wantInfo = true; run(); });
         const co = c.querySelector('[data-clear-over]');
         if (co) co.onclick = () => { over.clear(); wantInfo = true; run(); };
@@ -1033,6 +1111,7 @@
     function escKey() {
         const sp = $('sidePanel'), c = $('facilityDetailContent');
         const panelOpen = sp && !sp.classList.contains('collapsed') && c && c.dataset.owner === 'na';
+        if (multi.length) { multi = []; renderInfo(); redraw(); return true; }
         if (picked) {
             picked = null; renderInfo(); redraw();
             if (!sel && !cmp && panelOpen && typeof window.closeSidePanel === 'function') window.closeSidePanel();
@@ -1167,7 +1246,7 @@
         document.body.classList.toggle('na-mode', on);
         if (!on) {
             const map = mapObj(); if (map) map.closePopup();
-            picked = null;
+            picked = null; multi = [];
             const c = $('facilityDetailContent');
             if (c && c.dataset.owner === 'na') { c.dataset.owner = ''; c.innerHTML = ''; if (typeof window.closeSidePanel === 'function') window.closeSidePanel(); }
             const t = $('sidePanelMainTitle'); if (t && t.dataset.naOld) { t.textContent = t.dataset.naOld; delete t.dataset.naOld; }
@@ -1193,6 +1272,6 @@
         setBlock: (name) => setBlock(name, true),
         esc: escKey,
         pick: (t, i) => showInfo({ t, i }),
-        _state: () => ({ on, G, base, scen, cmp, over, opt, layer, model, sel, blk, picked })
+        _state: () => ({ on, G, base, scen, cmp, over, opt, layer, model, sel, blk, picked, multi })
     };
 })();

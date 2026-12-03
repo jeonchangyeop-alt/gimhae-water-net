@@ -13360,6 +13360,15 @@ body.na-picking .leaflet-container { cursor: crosshair !important; }
 .na-att small { color: #64748B; }
 .na-att-btn { margin-left: auto; border: 1px solid #111827; background: #111827; color: #FFFFFF; border-radius: 5px; padding: 1px 7px; font-size: 11px; cursor: pointer; }
 .na-att-btn.open { background: #16A34A; border-color: #15803D; }
+.na-mlist { max-height: 240px; overflow-y: auto; margin: 2px 0 6px; font-size: 12px; }
+.na-mrow { gap: 5px; border-bottom: 1px dashed #E2E8F0; padding: 3px 0; }
+.na-mno { display: inline-flex; align-items: center; justify-content: center; min-width: 17px; height: 17px; border-radius: 50%; background: #111827; color: #FFFFFF; font-size: 10px; }
+.na-mst { margin-left: auto; font-size: 11px; color: #16A34A; }
+.na-mst.cl { color: #B91C1C; font-weight: 700; }
+.na-mrow .na-att-btn { margin-left: 4px; }
+.na-mx { border: none; background: transparent; color: #94A3B8; cursor: pointer; font-size: 12px; padding: 0 2px; }
+.na-mx:hover { color: #DC2626; }
+body.dark-mode .na-mrow { border-color: #334155; }
 
 /* 6. 관망해석 3차: 블록 선택·급수구역 종류 */
 .na-blk { display: flex; gap: 6px; margin: 8px 0 2px; }
