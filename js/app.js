@@ -136,6 +136,7 @@ function switchMainView(viewType, subTab = 'dash-overview') {
         'MAP': document.getElementById('mapViewContainer'),
         'SURVEY': document.getElementById('mapViewContainer'), // 현장조사 = 같은 지도 화면 + 조사 작업 모드
         // 5. 관망관리 누수·불용관·관망도보완 = 관망도와 같은 지도 화면 + 관리 목록 (js/netManage.js)
+        'BVALVE_MGMT': document.getElementById('mapViewContainer'),
         'LEAK_MGMT': document.getElementById('mapViewContainer'),
         'UNUSED_PIPE': document.getElementById('mapViewContainer'),
         'NET_FIX': document.getElementById('mapViewContainer'),
@@ -153,6 +154,7 @@ function switchMainView(viewType, subTab = 'dash-overview') {
         'MAP': document.getElementById('btnMenuWork'),
         'SURVEY': document.getElementById('btnMenuSurvey'),
         // 5. 관망관리 하위 화면은 모두 '5. 관망관리' 버튼을 켬
+        'BVALVE_MGMT': document.getElementById('btnMenuNetMgmt'),
         'LEAK_MGMT': document.getElementById('btnMenuNetMgmt'),
         'UNUSED_PIPE': document.getElementById('btnMenuNetMgmt'),
         'NET_FIX': document.getElementById('btnMenuNetMgmt'),
@@ -214,7 +216,7 @@ function switchMainView(viewType, subTab = 'dash-overview') {
                 badge.style.background = 'rgba(14, 165, 233, 0.16)';
                 badge.style.color = '#0369A1';
             } else if (MANAGE_VIEWS.includes(viewType)) {
-                badge.textContent = { LEAK_MGMT: '5. 관망관리 · 누수관리', UNUSED_PIPE: '5. 관망관리 · 불용관관리', NET_FIX: '5. 관망관리 · 관망도보완' }[viewType];
+                badge.textContent = { BVALVE_MGMT: '5. 관망관리 · 경계밸브현황', LEAK_MGMT: '5. 관망관리 · 누수관리', UNUSED_PIPE: '5. 관망관리 · 불용관관리', NET_FIX: '5. 관망관리 · 관망도보완' }[viewType];
                 badge.style.background = 'rgba(124, 58, 237, 0.16)';
                 badge.style.color = '#7C3AED';
             } else if (viewType === 'SURVEY') {
@@ -295,7 +297,7 @@ function switchMainView(viewType, subTab = 'dash-overview') {
  * - 메뉴 줄이 휴대폰에서 가로로 스크롤되므로 목록은 화면 기준(fixed) 위치로 버튼 아래에 붙임
  */
 // 5.관망관리 중 지도에서 관리하는 화면 (나머지 노후관선별은 별도 화면)
-const MANAGE_VIEWS = ['LEAK_MGMT', 'UNUSED_PIPE', 'NET_FIX'];
+const MANAGE_VIEWS = ['BVALVE_MGMT', 'LEAK_MGMT', 'UNUSED_PIPE', 'NET_FIX'];
 
 function initNetMgmtMenu() {
     // 5. 관망관리: 하위 목록 없이 바로 마지막으로 보던 관리 화면(처음엔 누수관리)으로 이동

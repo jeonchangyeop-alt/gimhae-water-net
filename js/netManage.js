@@ -1,15 +1,15 @@
 /**
  * 김해관망관리 - 5. 관망관리 (js/netManage.js)
  *
- * 누수관리·불용관관리·관망도보완 기록을 관망도 지도 위에서 등록·관리하고, 총괄조서·대장으로 봄 (4.현장조사와 같은 틀)
- *  - 상단 메뉴 5.관망관리 ▸ 누수관리(LEAK_MGMT) / 불용관관리(UNUSED_PIPE) / 관망도보완(NET_FIX) → 같은 지도 화면 + body.manage-mode
+ * 경계밸브현황·누수관리·불용관관리·관망도보완 기록을 관망도 지도 위에서 등록·관리하고, 총괄조서·대장으로 봄 (4.현장조사와 같은 틀)
+ *  - 상단 메뉴 5.관망관리 ▸ 경계밸브현황(BVALVE_MGMT) / 누수관리(LEAK_MGMT) / 불용관관리(UNUSED_PIPE) / 관망도보완(NET_FIX) → 같은 지도 화면 + body.manage-mode
  *  - 레이어 창: 관리 종류 탭, [위치 찍기] [선 그리기] [기존 시설 선택], [조서] [대장] [가져오기], 상태 필터, 기록 목록
  *  - 기록 하나 = 대상(기존 시설 관리번호 연결 또는 새로 찍은 점·선) + 양식 항목 + 상태 + 등록·수정 이력
  *  - 3.관망도 시설물 상세창의 [관리 등록] 으로도 바로 등록 (facilityEditor.js 가 panelHtml/bindPanel 호출)
  *  - 양식 항목은 아래 KINDS 의 fields 한 곳만 고치면 입력창·조서·대장·엑셀·가져오기에 모두 반영됨
  *    (지금은 기본 틀. 실제 조서·대장 양식을 받으면 항목을 맞춰 고칠 예정)
  *
- * 저장: {BASE}/manage/{kind}/{기록ID} = { no, st, g:{t:'pt',lat,lng}|{t:'ln',c}|null, ref?:{id,layer,code}, f:{항목}, createdAt, createdBy, at, by, imp?, deleted? }
+ * 저장: {BASE}/manage/{bvalve|leak|unused|netfix}/{기록ID} = { no, st, g:{t:'pt',lat,lng}|{t:'ln',c}|null, ref?:{id,layer,code}, f:{항목}, createdAt, createdBy, at, by, imp?, deleted? }
  *       이력은 {BASE}/history/{기록ID}, {BASE}/recent (facilityEditor 와 같은 곳)
  */
 (function () {
@@ -31,6 +31,23 @@
         { k: 'dia', l: '관경(mm)', type: 'num', auto: 'dia' }
     ];
     const KINDS = {
+        // 경계밸브현황(2026-12-04, 사용자 요청: 관리 레이어 맨 앞): 블록 경계 밸브의 위치·개폐 상태·점검 결과 (기본 틀)
+        bvalve: {
+            name: '경계밸브현황', short: '경계밸브', color: '#0891B2', prefix: 'B', view: 'BVALVE_MGMT', icon: 'fa-road-barrier', geom: 'pt',
+            dateLabel: '확인일',
+            status: [{ k: 'todo', n: '차단(정상)', c: '#0891B2' }, { k: 'open', n: '개방', c: '#DC2626' }, { k: 'check', n: '점검필요', c: '#F59E0B' }],
+            fields: [
+                { k: 'date', l: '확인일', type: 'date', req: true },
+                ...COMMON_HEAD,
+                { k: 'blk2', l: '인접 블록', type: 'text' },
+                { k: 'vtype', l: '밸브 종류', type: 'select', opts: ['제수밸브', '제수변(원형)', '감압밸브', '기타'], group: true },
+                { k: 'state', l: '개폐 상태', type: 'select', opts: ['닫힘', '열림', '반개', '확인 불가'], group: true },
+                { k: 'turn', l: '회전수', type: 'num' },
+                { k: 'loc', l: '설치 위치', type: 'select', opts: ['차도', '보도', '사유지', '기타'], group: true },
+                { k: 'cond', l: '점검 결과', type: 'select', opts: ['양호', '조작 불가', '맨홀 매몰', '누수', '기타'], group: true },
+                { k: 'memo', l: '비고', type: 'area', wide: true }
+            ]
+        },
         leak: {
             name: '누수관리', short: '누수', color: '#DC2626', prefix: 'L', view: 'LEAK_MGMT', icon: 'fa-droplet', geom: 'pt',
             dateLabel: '발견일',
@@ -82,7 +99,7 @@
             ]
         }
     };
-    const VIEW_KIND = { LEAK_MGMT: 'leak', UNUSED_PIPE: 'unused', NET_FIX: 'netfix' };
+    const VIEW_KIND = { BVALVE_MGMT: 'bvalve', LEAK_MGMT: 'leak', UNUSED_PIPE: 'unused', NET_FIX: 'netfix' };
 
     const $ = (id) => document.getElementById(id);
     const mm = () => window.mapManager;
@@ -94,7 +111,7 @@
     const numFmt = (v, dig) => (v === null || v === undefined || v === '' || isNaN(v) ? '-' : Number(v).toLocaleString(undefined, { maximumFractionDigits: dig === undefined ? 1 : dig }));
 
     // ───────────────────────── 저장소 ─────────────────────────
-    let data = { leak: {}, unused: {}, netfix: {} };
+    let data = { bvalve: {}, leak: {}, unused: {}, netfix: {} };
     try { const c = JSON.parse(localStorage.getItem(LS_CACHE) || 'null'); if (c) data = Object.assign(data, c); } catch (e) {}
     function getDb() {
         if (window.__facilityEditDb) return window.__facilityEditDb;
@@ -131,7 +148,7 @@
         listening = true;
         db.ref(PATH).on('value', (snap) => {
             const v = snap.val() || {};
-            data = { leak: v.leak || {}, unused: v.unused || {}, netfix: v.netfix || {} };
+            data = { bvalve: v.bvalve || {}, leak: v.leak || {}, unused: v.unused || {}, netfix: v.netfix || {} };
             saveCache();
             refreshAll();
         }, () => { listening = false; });
