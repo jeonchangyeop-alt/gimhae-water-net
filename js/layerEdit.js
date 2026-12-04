@@ -417,6 +417,7 @@
         const bar = $('layerEditBar');
         if (!bar) return;
         bar.style.display = ed ? 'flex' : 'none';
+        if (window.QgEdit) window.QgEdit.sync();
         if (!ed) return;
         $('leTitle').textContent = titleText();
         $('leHint').textContent = hintText();
@@ -537,10 +538,12 @@
     function pickAt(ll) {
         const m = mm();
         if (!m) return null;
-        const hit = typeof m.pickFacilityAt === 'function' ? m.pickFacilityAt(ll) : null;
+        // 편집 도구(js/qgEdit.js)로 연 경우: 편집 중인 레이어 것만 고름
+        const only = window.QgEdit ? window.QgEdit.onlyLayer() : null;
+        const hit = only === 'blocks' ? null : (typeof m.pickFacilityAt === 'function' ? m.pickFacilityAt(ll, only || undefined) : null);
         const t = hit ? targetFor(hit.item) : null;
         if (t) return t;
-        if (m.layerVisibility.blocks !== false) {
+        if ((!only || only === 'blocks') && m.layerVisibility.blocks !== false) {
             const b = containingBlock(ll);
             if (b) return { kind: 'block', src: 'block', id: b.id, item: b, layerName: '블록경계' };
         }
@@ -567,7 +570,8 @@
         ed.target = t;
         ed.dirty = false;
         ed.selV = null;
-        ed.vertexMode = false;
+        // 편집 도구의 '꼭지점 도구'로 블록을 고르면 바로 꼭지점 편집
+        ed.vertexMode = !!(t.kind === 'block' && window.QgEdit && window.QgEdit.tool() === 'vertex');
         if (t.kind === 'point') ed.geom = { lat: t.item.lat, lng: t.item.lng };
         else ed.geom = (t.item.coordinates || t.item.c || []).map(p => [p[0], p[1]]);
         ed.origGeom = JSON.parse(JSON.stringify(ed.geom));
@@ -1169,7 +1173,7 @@
             });
         });
         const on = (id, fn) => { const el = $(id); if (el) el.addEventListener('click', fn); };
-        on('leSnap', () => { snapOn = !snapOn; try { localStorage.setItem(LS_SNAP, String(snapOn)); } catch (e) {} syncBar(); });
+        on('leSnap', () => { snapOn = !snapOn; try { localStorage.setItem(LS_SNAP, String(snapOn)); } catch (e) {} syncBar(); if (window.FieldAdd && window.FieldAdd.setSnap) window.FieldAdd.setSnap(snapOn, true); });
         on('leOverlap', () => {
             overlapOn = !overlapOn;
             try { localStorage.setItem(LS_OVERLAP, String(overlapOn)); } catch (e) {}
@@ -1204,6 +1208,8 @@
     window.LayerEdit = {
         applyBlockEdits,
         isBusy: () => !!ed,
+        getSnap: () => snapOn,
+        setSnap: (v) => { snapOn = !!v; try { localStorage.setItem(LS_SNAP, String(snapOn)); } catch (e) {} if (ed) syncBar(); },
         start: (mode) => begin(mode === 'block' ? 'draw' : 'pick'),
         stop: end,
         editBlock,

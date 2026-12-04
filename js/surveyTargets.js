@@ -1,10 +1,10 @@
 /**
  * 김해관망관리 - 조사항목 (현장 조사할 밸브·수용가를 미리 골라 두고 현장에서 상태 기록)
  *
- * - [선택] 아이콘을 켜고 지도에서 두 점을 차례로 누르면 그 사각형 안의 시설이 선택됨 (같은 곳을 두 번 누르면 1개)
+ * - 레이어 창 [지도에서 선택]을 켜면 QGIS 처럼 고름: 끌어서 사각형(선택을 바꿈) · Shift+끌기 더함 · Ctrl+끌기 뺌
+ *   · 시설을 누르면 선택에 넣고, 이미 선택된 것을 누르면 뺌 · Space 를 누른 채 끌면 지도 이동
  *   · 화면에 켜 둔 레이어·소분류만 선택 (예: 제수변만 켜 두면 제수변만)
- *   · [빼기]를 켜면 사각형 안의 시설을 선택에서 뺌
- * - [조사항목 지정] → 선택한 시설을 '미조사' 조사항목으로 저장 (클라우드 공유)
+ * - [조사항목 지정] 아이콘(선택 개수 표시) → 종류별로 새 작업을 만들거나 기존 작업에 더해 '미조사'로 저장 (클라우드 공유)
  * - 조사항목은 원래 심볼 대신 색 채운 원으로 표시: 미조사 검정 · 조사완료 초록 · 조사불가 빨강
  *   [조사항목 표시] 아이콘으로 켜고 끔 (끄면 원래 밸브 심볼로 종류 확인)
  * - 시설을 누르면 상세창 위쪽에서 상태(미조사/조사완료/조사불가)를 바꾸고, 이력에 남김
@@ -194,13 +194,17 @@
         ctx.restore();
     }
 
-    // ───────────────────────── 선택 모드 (클릭 투 클릭 사각형) ─────────────────────────
+    // ───────────────────────── 선택 모드 (QGIS 방식: 끌어서 사각형, 2026-12-04) ─────────────────────────
+    //  · 끌기 = 사각형 안 시설로 선택을 바꿈 · Shift+끌기 = 더함 · Ctrl(또는 Alt)+끌기 = 뺌
+    //  · 시설을 그냥 누르기 = 선택에 넣고, 이미 선택된 것을 누르면 뺌
+    //  · 선택 중에는 지도 끌기 이동을 끔(Space 를 누른 채 끌면 이동, 휴대폰은 두 손가락)
     let selecting = false;
-    let removeMode = false;
-    let cornerA = null;      // 첫 점 (위경도)
-    let lastMouse = null;    // 마지막 마우스 위치 (화면 좌표)
+    let drag = null;         // {id, x0, y0, x, y, moved, shift, sub}
+    const pointers = new Set();
+    let dragWas = null;      // 선택 시작 전 지도 끌기 상태
+    let spacePan = false;
     const sel = new Map();   // 시설ID → {lat,lng}
-    let rectEl = null, dotEl = null;
+    let rectEl = null;
 
     function ensureOverlay() {
         const mp = map();
@@ -209,32 +213,52 @@
         if (!rectEl) {
             rectEl = document.createElement('div');
             rectEl.className = 'survey-sel-rect';
-            dotEl = document.createElement('div');
-            dotEl.className = 'survey-sel-dot';
         }
-        if (rectEl.parentNode !== c) { c.appendChild(rectEl); c.appendChild(dotEl); }
+        if (rectEl.parentNode !== c) c.appendChild(rectEl);
     }
     function updateOverlay() {
-        const mp = map();
-        if (!mp || !rectEl) return;
-        if (!selecting || !cornerA) { rectEl.style.display = 'none'; dotEl.style.display = 'none'; return; }
-        const a = mp.latLngToContainerPoint(cornerA);
-        dotEl.style.display = 'block';
-        dotEl.style.left = a.x + 'px';
-        dotEl.style.top = a.y + 'px';
-        if (!lastMouse) { rectEl.style.display = 'none'; return; }
-        const x0 = Math.min(a.x, lastMouse.x), y0 = Math.min(a.y, lastMouse.y);
+        if (!rectEl) return;
+        if (!selecting || !drag || !drag.moved) { rectEl.style.display = 'none'; return; }
         rectEl.style.display = 'block';
-        rectEl.style.left = x0 + 'px';
-        rectEl.style.top = y0 + 'px';
-        rectEl.style.width = Math.abs(lastMouse.x - a.x) + 'px';
-        rectEl.style.height = Math.abs(lastMouse.y - a.y) + 'px';
-        rectEl.classList.toggle('remove', removeMode);
+        rectEl.style.left = Math.min(drag.x0, drag.x) + 'px';
+        rectEl.style.top = Math.min(drag.y0, drag.y) + 'px';
+        rectEl.style.width = Math.abs(drag.x - drag.x0) + 'px';
+        rectEl.style.height = Math.abs(drag.y - drag.y0) + 'px';
+        rectEl.classList.toggle('remove', !!drag.sub);
+        rectEl.classList.toggle('add', !!drag.shift && !drag.sub);
     }
 
-    // 화면 사각형 안의 '보이는' 시설 (켜 둔 레이어·소분류만)
+    // 선택 대상 레이어 (2026-12-04): 레이어 창에서 이름을 눌러 고른 '현재 레이어'가 점 레이어면 그 레이어만 고름
+    const SEL_KEYS = { valves: '밸브류', billing: '부과 수용가', fieldLeaks: '누수지점' };
+    function selLayer() {
+        const k = mm() && mm().activeLayerKey;
+        return SEL_KEYS[k] ? k : null;
+    }
+    function layerKeyOf(id) {
+        if (/^VLV-/.test(id)) return 'valves';
+        if (/^BIL-/.test(id)) return 'billing';
+        const a = itemById(id);
+        return (a && a._vis) || null;
+    }
+    function syncSelLayer() {
+        const s = $('svSelLayer');
+        if (s) s.value = selLayer() || '';
+    }
+    function setSelLayer(k) {
+        const m = mm();
+        if (!m) return;
+        if (k && m.setActiveLayer) { m.setActiveLayer(k); return; }
+        // '켜 둔 레이어 모두': 현재 레이어 지정을 풂
+        m.activeLayerKey = null;
+        document.querySelectorAll('.glc-layer-group.glc-active').forEach(g => g.classList.remove('glc-active'));
+        try { localStorage.removeItem('glc_active_layer_v1'); } catch (e) {}
+        document.dispatchEvent(new CustomEvent('glc-active-layer', { detail: { key: null } }));
+    }
+
+    // 화면 사각형 안의 '보이는' 시설 (켜 둔 레이어·소분류만, 선택 대상 레이어가 있으면 그것만)
     function itemsInRect(p1, p2) {
         const m = mm(), mp = map();
+        const only = selLayer();
         const x0 = Math.min(p1.x, p2.x), x1 = Math.max(p1.x, p2.x), y0 = Math.min(p1.y, p2.y), y1 = Math.max(p1.y, p2.y);
         const corners = [[x0, y0], [x1, y0], [x0, y1], [x1, y1]].map(c => mp.containerPointToLatLng(c));
         const minLat = Math.min(...corners.map(c => c.lat)), maxLat = Math.max(...corners.map(c => c.lat));
@@ -246,7 +270,7 @@
             const q = mp.latLngToContainerPoint([it.lat, it.lng]);
             return q.x >= x0 && q.x <= x1 && q.y >= y0 && q.y <= y1;
         };
-        if (vis.valves && m.spatialIndexValves) {
+        if (vis.valves && m.spatialIndexValves && (!only || only === 'valves')) {
             const sv = sub.valves || {};
             m.spatialIndexValves.query(minLat, maxLat, minLng, maxLng, []).forEach(v => {
                 const k = sv[v.cde || 'OTHER'] !== undefined ? (v.cde || 'OTHER') : 'OTHER';
@@ -254,7 +278,7 @@
                 if (inside(v)) out.push(v);
             });
         }
-        if (vis.billing && m.spatialIndexBilling) {
+        if (vis.billing && m.spatialIndexBilling && (!only || only === 'billing')) {
             const sb = sub.billing || {};
             m.spatialIndexBilling.query(minLat, maxLat, minLng, maxLng, []).forEach(b => {
                 const t = b.cls === '폐전' ? 'closed' : (((b.use && b.use >= 300) || (b.dia && b.dia >= 32)) ? 'bulk' : 'normal');
@@ -265,6 +289,7 @@
         if (window.FacilityEditor) {
             window.FacilityEditor.addedFeatures().forEach(a => {
                 if (a._geom !== 'point' || (a._vis && vis[a._vis] === false)) return;
+                if (only && a._vis !== only) return;
                 if (a.lat < minLat || a.lat > maxLat || a.lng < minLng || a.lng > maxLng) return;
                 if (inside(a)) out.push(a);
             });
@@ -273,7 +298,7 @@
         if (shown) {
             visible.forEach((rec, id) => {
                 const p = posOf(id, rec);
-                if (!p || out.some(o => o.id === id)) return;
+                if (!p || (only && layerKeyOf(id) !== only) || out.some(o => o.id === id)) return;
                 if (p.lat < minLat || p.lat > maxLat || p.lng < minLng || p.lng > maxLng) return;
                 if (inside(p)) out.push(Object.assign({ id }, p));
             });
@@ -281,57 +306,97 @@
         return out;
     }
 
-    function onMapClick(e) {
-        if (!selecting) return;
+    // 누른 곳에서 가장 가까운 시설 1개
+    function itemAt(cp) {
         const mp = map();
-        if (!cornerA) {
-            cornerA = e.latlng;
-            lastMouse = isTouch() ? null : e.containerPoint;
-            updateOverlay();
-            setHint();
-            return;
-        }
-        const p1 = mp.latLngToContainerPoint(cornerA), p2 = e.containerPoint;
-        let items;
-        if (Math.hypot(p1.x - p2.x, p1.y - p2.y) < 10) {
-            // 같은 곳을 두 번 누름 → 가장 가까운 1개
-            const tol = isTouch() ? 24 : 16;
-            items = itemsInRect({ x: p2.x - tol, y: p2.y - tol }, { x: p2.x + tol, y: p2.y + tol });
-            items.sort((a, b) => {
-                const qa = mp.latLngToContainerPoint([a.lat, a.lng]), qb = mp.latLngToContainerPoint([b.lat, b.lng]);
-                return Math.hypot(qa.x - p2.x, qa.y - p2.y) - Math.hypot(qb.x - p2.x, qb.y - p2.y);
-            });
-            items = items.slice(0, 1);
-        } else {
-            items = itemsInRect(p1, p2);
-        }
+        const tol = isTouch() ? 22 : 12;
+        const items = itemsInRect({ x: cp.x - tol, y: cp.y - tol }, { x: cp.x + tol, y: cp.y + tol });
+        let best = null, bd = Infinity;
         items.forEach(it => {
-            if (removeMode) sel.delete(it.id);
-            else sel.set(it.id, { lat: it.lat, lng: it.lng });
+            const q = mp.latLngToContainerPoint([it.lat, it.lng]);
+            const d = Math.hypot(q.x - cp.x, q.y - cp.y);
+            if (d < bd) { bd = d; best = it; }
         });
-        cornerA = null;
-        lastMouse = null;
-        updateOverlay();
-        setHint(items.length ? `${removeMode ? '뺌' : '추가'} ${items.length}개` : '사각형 안에 보이는 시설이 없습니다');
-        redraw();
+        return best;
+    }
+    const BLOCK_TARGET = '.leaflet-control-container, .leaflet-popup, button, input, select, textarea, a, .survey-legend, .field-add-bar, .qg-edit-bar, .map-toolbar-group, #mapRightFabs';
+    function relPt(e) {
+        const r = map().getContainer().getBoundingClientRect();
+        return { x: e.clientX - r.left, y: e.clientY - r.top };
+    }
+    function onPointerDown(e) {
+        if (!selecting || spacePan) return;
+        pointers.add(e.pointerId);
+        if (pointers.size > 1) { drag = null; updateOverlay(); return; } // 두 손가락 = 지도 확대·이동
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
+        if (e.target && e.target.closest && e.target.closest(BLOCK_TARGET)) return;
+        const p = relPt(e);
+        drag = { id: e.pointerId, x0: p.x, y0: p.y, x: p.x, y: p.y, moved: false, shift: e.shiftKey, sub: e.ctrlKey || e.altKey || e.metaKey };
     }
     let moveRaf = 0;
-    function onMouseMove(e) {
-        if (!selecting || !cornerA || isTouch()) return;
-        lastMouse = e.containerPoint;
-        if (moveRaf) return;
-        moveRaf = requestAnimationFrame(() => { moveRaf = 0; updateOverlay(); });
+    function onPointerMove(e) {
+        if (!drag || e.pointerId !== drag.id) return;
+        const p = relPt(e);
+        drag.x = p.x; drag.y = p.y;
+        if (!drag.moved && Math.hypot(p.x - drag.x0, p.y - drag.y0) > (e.pointerType === 'mouse' ? 5 : 10)) {
+            drag.moved = true;
+            try { map().getContainer().setPointerCapture(e.pointerId); } catch (er) {}
+        }
+        if (drag.moved && !moveRaf) moveRaf = requestAnimationFrame(() => { moveRaf = 0; updateOverlay(); });
     }
-    function onMapMove() { if (selecting && cornerA) updateOverlay(); }
+    function onPointerUp(e) {
+        pointers.delete(e.pointerId);
+        if (!drag || e.pointerId !== drag.id) return;
+        const d = drag;
+        drag = null;
+        updateOverlay();
+        if (e.type === 'pointercancel') return;
+        const t0 = performance.now();
+        if (d.moved) {
+            const items = itemsInRect({ x: d.x0, y: d.y0 }, { x: d.x, y: d.y });
+            if (d.sub) items.forEach(it => sel.delete(it.id));
+            else {
+                if (!d.shift) sel.clear();
+                items.forEach(it => sel.set(it.id, { lat: it.lat, lng: it.lng }));
+            }
+            setHint(items.length ? `${d.sub ? '뺌' : '선택'} ${items.length}개` : '사각형 안에 보이는 시설이 없습니다');
+        } else {
+            // 그냥 누름: 시설이면 넣거나(없을 때) 빼기(있을 때)
+            const it = itemAt({ x: d.x, y: d.y });
+            if (!it) return;
+            if (sel.has(it.id)) sel.delete(it.id);
+            else sel.set(it.id, { lat: it.lat, lng: it.lng });
+            setHint();
+        }
+        lastPickMs = performance.now() - t0;
+        redraw();
+    }
+    let lastPickMs = 0;
+    function onKey(e) {
+        if (!selecting || e.code !== 'Space') return;
+        const tag = (e.target && e.target.tagName) || '';
+        if (/INPUT|TEXTAREA|SELECT/.test(tag) || (e.target && e.target.isContentEditable)) return;
+        const mp = map();
+        e.preventDefault();
+        if (e.type === 'keydown' && !spacePan) {
+            spacePan = true; drag = null; updateOverlay();
+            if (mp.dragging) mp.dragging.enable();
+            mp.getContainer().classList.add('survey-panning');
+        } else if (e.type === 'keyup' && spacePan) {
+            spacePan = false;
+            if (mp.dragging) mp.dragging.disable();
+            mp.getContainer().classList.remove('survey-panning');
+        }
+    }
 
-    function setHint(extra) {
-        const h = $('surveySelHint');
-        if (!h) return;
-        const base = cornerA ? '반대쪽 모서리를 누르세요' : '사각형의 한 모서리를 누르세요 (같은 곳 두 번 = 1개)';
-        h.textContent = `선택 ${sel.size}개 · ${base}${extra ? ' · ' + extra : ''}`;
-        $('svBtnRemove') && $('svBtnRemove').classList.toggle('active', removeMode);
+    function setHint() {
         const n = sel.size;
-        ['svBtnAssign', 'svBtnUnassign', 'svBtnClear'].forEach(id => { if ($(id)) $(id).disabled = !n; });
+        const b = $('btnSurveyAssign'), c = $('svSelCount');
+        if (c) { c.textContent = n > 999 ? '999+' : String(n); c.style.display = n ? '' : 'none'; }
+        if (b) {
+            b.classList.toggle('has-sel', !!n);
+            b.title = n ? `조사항목 지정 (선택 ${n.toLocaleString()}개)` : '조사항목 지정 (먼저 지도에서 시설을 고르세요)';
+        }
     }
 
     function startSelect() {
@@ -339,16 +404,21 @@
         if (!mp) return;
         if (window.FieldAdd && window.FieldAdd.isDrawing()) window.FieldAdd.stop();
         selecting = true;
-        removeMode = false;
-        cornerA = null;
+        drag = null;
+        pointers.clear();
         ensureOverlay();
-        mp.on('click', onMapClick);
-        mp.on('mousemove', onMouseMove);
-        mp.on('move zoom', onMapMove);
+        const c = mp.getContainer();
+        c.addEventListener('pointerdown', onPointerDown, true);
+        window.addEventListener('pointermove', onPointerMove, true);
+        window.addEventListener('pointerup', onPointerUp, true);
+        window.addEventListener('pointercancel', onPointerUp, true);
+        document.addEventListener('keydown', onKey, true);
+        document.addEventListener('keyup', onKey, true);
+        if (mp.dragging) { dragWas = mp.dragging.enabled(); mp.dragging.disable(); }
+        if (mp.boxZoom) mp.boxZoom.disable();
         if (mp.doubleClickZoom) mp.doubleClickZoom.disable();
-        mp.getContainer().classList.add('survey-selecting');
-        $('surveySelectBar').style.display = 'flex';
-        $('btnSurveySelect') && $('btnSurveySelect').classList.add('active');
+        c.classList.add('survey-selecting');
+        document.body.classList.add('survey-sel-on');
         $('svTaskSelect') && $('svTaskSelect').classList.add('active');
         // 원래 심볼이 보여야 고르기 쉬우므로, 고르는 동안에도 조사항목 원은 그대로 둠
         setHint();
@@ -356,19 +426,27 @@
     function stopSelect() {
         const mp = map();
         selecting = false;
-        cornerA = null;
+        drag = null;
+        spacePan = false;
+        pointers.clear();
         sel.clear();
         if (mp) {
-            mp.off('click', onMapClick);
-            mp.off('mousemove', onMouseMove);
-            mp.off('move zoom', onMapMove);
+            const c = mp.getContainer();
+            c.removeEventListener('pointerdown', onPointerDown, true);
+            window.removeEventListener('pointermove', onPointerMove, true);
+            window.removeEventListener('pointerup', onPointerUp, true);
+            window.removeEventListener('pointercancel', onPointerUp, true);
+            document.removeEventListener('keydown', onKey, true);
+            document.removeEventListener('keyup', onKey, true);
+            if (mp.dragging && dragWas !== false) mp.dragging.enable();
+            if (mp.boxZoom) mp.boxZoom.enable();
             if (mp.doubleClickZoom) mp.doubleClickZoom.enable();
-            mp.getContainer().classList.remove('survey-selecting');
+            c.classList.remove('survey-selecting', 'survey-panning');
         }
         updateOverlay();
-        if ($('surveySelectBar')) $('surveySelectBar').style.display = 'none';
-        $('btnSurveySelect') && $('btnSurveySelect').classList.remove('active');
+        document.body.classList.remove('survey-sel-on');
         $('svTaskSelect') && $('svTaskSelect').classList.remove('active');
+        setHint();
         redraw();
     }
 
@@ -411,18 +489,38 @@
         const groups = {};
         ids.filter(id => !targets.has(id)).forEach(id => { (groups[kindOf(id)] = groups[kindOf(id)] || []).push(id); });
         const kinds = Object.keys(KIND).filter(k => groups[k] && groups[k].length);
-        if (!kinds.length) { alert('선택한 시설은 모두 이미 조사항목입니다.'); return; }
+        if (!kinds.length) {
+            // 모두 이미 조사항목 → 조사항목에서 해제할지 물음 (예전 [항목 해제] 버튼 대신)
+            if (confirm(`선택한 시설 ${ids.length}개는 모두 이미 조사항목입니다.\n조사항목에서 해제할까요?`)) {
+                unassign(ids).then(ok => { if (ok) { sel.clear(); setHint(); redraw(); } });
+            }
+            return;
+        }
+        // 기존 작업 중 같은 종류(밸브 묶음은 밸브조사·경계밸브조사)인 것: 누락분을 기존 작업에 더할 수 있게 함
+        const allTasks = tasks();
+        const compat = (k) => allTasks.filter(t => (k === 'valve' ? (t.kind === 'valve' || t.kind === 'boundary') : t.kind === k));
         const box = openModal('조사항목 지정', `
-            <div class="svm-note">선택한 시설 ${ids.length}개를 조사 종류별로 나눠 작업을 만듭니다.${already.length ? `<br><b>이미 조사항목인 ${already.length}개</b>는 그대로 둡니다.` : ''}</div>
-            ${kinds.map(k => `
+            <div class="svm-note">선택한 시설 ${ids.length}개를 조사 종류별로 나눠 새 작업을 만들거나 기존 작업에 더합니다.${already.length ? `<br><b>이미 조사항목인 ${already.length}개</b>는 그대로 둡니다.` : ''}</div>
+            ${kinds.map(k => {
+                const ex = compat(k);
+                return `
             <div class="svm-kind">
                 <label class="svm-kind-head"><input type="checkbox" data-kind="${k}" checked>
-                    ${k === 'valve'
-                        ? `<select class="svm-input svm-kind-sel" data-kindsel="${k}">${['valve', 'boundary'].map(o => `<option value="${o}">${KIND[o].name}</option>`).join('')}</select>`
-                        : `<span class="sv-kind-badge" style="--kc:${KIND[k].color}">${KIND[k].name}</span>`} <b>${groups[k].length}개</b></label>
-                ${k === 'valve' ? '<div class="svm-hint">블록 경계 제수변 조사라면 \'경계밸브조사\'를 고르세요. 경계 밸브만 고르려면 조건 선택의 \'블록 경계까지 거리\'를 쓰면 됩니다.</div>' : ''}
-                <input type="text" class="svm-input" data-task="${k}" value="${esc(defaultTaskName(k, groups[k]))}" placeholder="작업 이름">
-            </div>`).join('')}
+                    <span class="sv-kind-badge" style="--kc:${KIND[k].color}">${k === 'valve' ? '밸브' : KIND[k].name}</span> <b>${groups[k].length}개</b></label>
+                <div class="svm-dest">
+                    <label class="svm-dest-opt"><input type="radio" name="svmDest_${k}" value="new" checked> 새 작업</label>
+                    <div class="svm-dest-body" data-destbody="${k}:new">
+                        ${k === 'valve' ? `<select class="svm-input svm-kind-sel" data-kindsel="${k}">${['valve', 'boundary'].map(o => `<option value="${o}">${KIND[o].name}</option>`).join('')}</select>
+                        <div class="svm-hint">블록 경계 제수변 조사라면 '경계밸브조사'를 고르세요. 경계 밸브만 고르려면 조건 선택의 '블록 경계까지 거리'를 쓰면 됩니다.</div>` : ''}
+                        <input type="text" class="svm-input" data-task="${k}" value="${esc(defaultTaskName(k, groups[k]))}" placeholder="작업 이름">
+                    </div>
+                    <label class="svm-dest-opt ${ex.length ? '' : 'disabled'}"><input type="radio" name="svmDest_${k}" value="old" ${ex.length ? '' : 'disabled'}> 기존 작업에 추가${ex.length ? '' : ' <small>(같은 종류 작업 없음)</small>'}</label>
+                    ${ex.length ? `<div class="svm-dest-body" data-destbody="${k}:old" style="display:none">
+                        <select class="svm-input" data-oldtask="${k}">${ex.map((t, i) => `<option value="${i}">${esc(t.name)} · ${KIND[t.kind].name} ${t.ids.length}개 (미조사 ${t.todo})</option>`).join('')}</select>
+                    </div>` : ''}
+                </div>
+            </div>`;
+            }).join('')}
         `, [{ label: '취소' }, { label: '조사항목 지정', primary: true, onClick: async () => {
             const picked = kinds.filter(k => box.querySelector(`input[data-kind="${k}"]`).checked);
             if (!picked.length) { alert('지정할 조사 종류를 하나 이상 고르세요.'); return false; }
@@ -432,10 +530,18 @@
             const updates = {};
             const summary = [];
             picked.forEach(k => {
-                const ks = box.querySelector(`select[data-kindsel="${k}"]`);
-                const kind = ks ? ks.value : k;
-                const task = (box.querySelector(`input[data-task="${k}"]`).value || '').trim() || defaultTaskName(kind, groups[k]);
-                summary.push(`${task} ${groups[k].length}개`);
+                const dest = (box.querySelector(`input[name="svmDest_${k}"]:checked`) || {}).value || 'new';
+                let kind, task;
+                if (dest === 'old') {
+                    const t = compat(k)[+box.querySelector(`select[data-oldtask="${k}"]`).value];
+                    kind = t.kind; task = t.name;
+                    summary.push(`${task}에 ${groups[k].length}개 추가 (→ ${t.ids.length + groups[k].length}개)`);
+                } else {
+                    const ks = box.querySelector(`select[data-kindsel="${k}"]`);
+                    kind = ks ? ks.value : k;
+                    task = (box.querySelector(`input[data-task="${k}"]`).value || '').trim() || defaultTaskName(kind, groups[k]);
+                    summary.push(`새 작업 ${task} ${groups[k].length}개`);
+                }
                 groups[k].forEach(id => {
                     const p = sel.get(id);
                     const rec = { st: 'todo', kind, task, at: now, by, layer: layerName(id), lat: Math.round(p.lat * 1e7) / 1e7, lng: Math.round(p.lng * 1e7) / 1e7 };
@@ -455,6 +561,10 @@
             alert(`[조사항목 지정]\n${summary.join('\n')}\n${resultMsg(r)}`);
             return true;
         } }]);
+        box.querySelectorAll('input[type=radio][name^="svmDest_"]').forEach(r => r.addEventListener('change', () => {
+            const k = r.name.slice(8);
+            box.querySelectorAll(`[data-destbody^="${k}:"]`).forEach(b => { b.style.display = b.dataset.destbody === k + ':' + r.value ? '' : 'none'; });
+        }));
     }
 
     // ───────────────────────── 조건으로 선택 (레이어 · 범위 · 필드 조건 AND/OR) ─────────────────────────
@@ -925,30 +1035,27 @@
         if (title) title.textContent = on ? '현장조사 작업' : 'GIS 관망 레이어';
         updateLegend();
         renderTaskList();
+        syncSelLayer();
         redraw();
     }
 
     // ───────────────────────── 초기화 ─────────────────────────
     function init() {
-        const bSel = $('btnSurveySelect'), bShow = $('btnSurveyShow');
-        if (bSel) bSel.addEventListener('click', (e) => { e.stopPropagation(); selecting ? stopSelect() : startSelect(); });
+        const bShow = $('btnSurveyShow');
         if (bShow) bShow.addEventListener('click', (e) => { e.stopPropagation(); setShown(!shown); });
-        const bar = $('surveySelectBar');
-        if (bar && window.L) { L.DomEvent.disableClickPropagation(bar); L.DomEvent.disableScrollPropagation(bar); }
-        const legend = $('surveyLegend');
-        if (legend && window.L) { L.DomEvent.disableClickPropagation(legend); legend.addEventListener('click', () => setShown(!shown)); }
-        $('svBtnRemove') && $('svBtnRemove').addEventListener('click', () => { removeMode = !removeMode; updateOverlay(); setHint(); });
-        $('svBtnClear') && $('svBtnClear').addEventListener('click', () => { sel.clear(); setHint(); redraw(); });
-        $('svBtnAssign') && $('svBtnAssign').addEventListener('click', assign);
-        $('svBtnUnassign') && $('svBtnUnassign').addEventListener('click', async () => { if (await unassign([...sel.keys()])) { sel.clear(); setHint(); redraw(); } });
-        $('svBtnClose') && $('svBtnClose').addEventListener('click', stopSelect);
+        const bAs = $('btnSurveyAssign');
+        if (bAs) bAs.addEventListener('click', (e) => { e.stopPropagation(); if (!sel.size) { if (!selecting) startSelect(); alert('선택 모드를 켰습니다. 지도에서 시설을 고른 뒤 다시 누르세요.\n· 끌기: 사각형 안 시설 선택\n· Shift+끌기: 더하기 · Ctrl+끌기: 빼기\n· 시설 누르기: 선택에 넣기 / 다시 누르면 빼기'); return; } assign(); });
         $('svTaskQuery') && $('svTaskQuery').addEventListener('click', openQuery);
+        const sl = $('svSelLayer');
+        if (sl) { sl.addEventListener('change', () => setSelLayer(sl.value)); }
+        document.addEventListener('glc-active-layer', syncSelLayer);
+        setTimeout(syncSelLayer, 0);
         $('svNetToggle') && $('svNetToggle').addEventListener('click', () => { if (window.NetManage) window.NetManage.toggleNetPanel(); });
         // 레이어 창의 [지도에서 선택]: 한 번 누르면 켜고, 다시 누르면 끔
         $('svTaskSelect') && $('svTaskSelect').addEventListener('click', () => { selecting ? stopSelect() : startSelect(); });
         document.addEventListener('keydown', (e) => {
             if (!selecting) return;
-            if (e.key === 'Escape') { if (cornerA) { cornerA = null; updateOverlay(); setHint(); } else stopSelect(); }
+            if (e.key === 'Escape') { if (drag) { drag = null; updateOverlay(); } else if (sel.size) { sel.clear(); setHint(); redraw(); } else stopSelect(); }
         });
         setShown(shown);
         rebuild();
@@ -985,6 +1092,8 @@
         hiddenSet,
         draw,
         isSelecting: () => selecting,
+        selectedIds: () => [...sel.keys()],
+        _pickMs: () => lastPickMs,
         startSelect,
         stopSelect,
         setShown,

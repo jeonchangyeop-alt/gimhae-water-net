@@ -345,6 +345,7 @@
         mp.getContainer().classList.add('field-add-drawing');
         $('fieldAddBar').style.display = 'flex';
         $('btnFieldAdd') && $('btnFieldAdd').classList.add('drawing');
+        if (window.QgEdit) window.QgEdit.sync();
         mp.on('click', onMapClick);
         mp.on('mousemove', onMouseMove);
         mp.on('dblclick', onDblClick);
@@ -370,6 +371,7 @@
         st = null;
         if ($('fieldAddBar')) $('fieldAddBar').style.display = 'none';
         $('btnFieldAdd') && $('btnFieldAdd').classList.remove('drawing');
+        if (window.QgEdit) window.QgEdit.sync();
     }
 
     function addPoint(ll) {
@@ -605,6 +607,8 @@
         fab.addEventListener('click', (e) => {
             e.stopPropagation();
             if (fabJustDragged) return;
+            // QGIS 방식 편집 도구 막대(js/qgEdit.js): + 를 누를 때마다 펼치고 접음
+            if (window.QgEdit) { window.QgEdit.toggleBar(); return; }
             // 레이어 수정(선택 편집·블록 그리기) 중이면 + 버튼은 끝내기
             if (window.LayerEdit && window.LayerEdit.isBusy()) {
                 const les = window.LayerEdit._state().ed;
@@ -632,11 +636,7 @@
             L.DomEvent.disableClickPropagation(bar);
             L.DomEvent.disableScrollPropagation(bar);
         }
-        $('faSnap').addEventListener('click', () => {
-            snapOn = !snapOn;
-            try { localStorage.setItem(LS_SNAP, snapOn ? 'true' : 'false'); } catch (e) {}
-            setHint();
-        });
+        $('faSnap').addEventListener('click', () => setSnap(!snapOn));
         $('faGps').addEventListener('click', useGps);
         $('faUndo').addEventListener('click', undo);
         $('faCancel').addEventListener('click', () => {
@@ -654,8 +654,19 @@
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
     else init();
 
+    // 스냅 켜고 끄기 (편집 도구 막대·레이어 수정 막대와 함께 맞춤)
+    function setSnap(v, fromOther) {
+        snapOn = !!v;
+        try { localStorage.setItem(LS_SNAP, snapOn ? 'true' : 'false'); } catch (e) {}
+        if (st) setHint();
+        if (!fromOther && window.LayerEdit && window.LayerEdit.setSnap) window.LayerEdit.setSnap(snapOn);
+        if (window.QgEdit) window.QgEdit.sync();
+    }
+
     window.FieldAdd = {
         start,
+        setSnap,
+        getSnap: () => snapOn,
         stop,
         finish,
         undo,

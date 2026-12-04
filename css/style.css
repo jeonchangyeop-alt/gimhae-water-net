@@ -12352,13 +12352,11 @@ body.theme-navy .glc-base-btn, body.theme-navy .glc-reset-btn {
 body.theme-navy .glc-base-btn.active { background: #1E3A8A; border-color: #38BDF8; color: #FFFFFF; }
 
 /* ===================== 조사항목 (js/surveyTargets.js) ===================== */
-#btnSurveySelect.active,
 #btnSurveyShow.active {
     background: #111827 !important;
     border-color: #111827 !important;
     color: #FFFFFF !important;
 }
-#btnSurveySelect.active { background: #2563EB !important; border-color: #1D4ED8 !important; }
 #map.survey-selecting, #map.survey-selecting .leaflet-interactive { cursor: crosshair !important; }
 .survey-sel-rect {
     position: absolute;
@@ -12370,21 +12368,38 @@ body.theme-navy .glc-base-btn.active { background: #1E3A8A; border-color: #38BDF
     border-radius: 2px;
 }
 .survey-sel-rect.remove { border-color: #DC2626; background: rgba(220, 38, 38, 0.10); }
-.survey-sel-dot {
+.survey-sel-rect.add { border-style: solid; }
+#map.survey-selecting.survey-panning, #map.survey-selecting.survey-panning .leaflet-interactive { cursor: grab !important; }
+/* 조사항목 지정 아이콘: 선택 모드에서만 보임, 오른쪽 위에 선택 개수 */
+#btnSurveyAssign { display: none !important; position: relative; }
+body.survey-mode #btnSurveyAssign { display: flex !important; }
+#btnSurveyAssign.has-sel { background: #16A34A !important; border-color: #15803D !important; color: #FFFFFF !important; }
+.sv-sel-target { display: flex; align-items: center; gap: 6px; margin: 2px 0 6px; font-size: 12px; font-weight: 700; color: #475569; }
+.sv-sel-target select { flex: 1; min-width: 0; padding: 3px 6px; border: 1px solid #CBD5E1; border-radius: 6px; font-size: 12px; font-weight: 700; background: #FFFFFF; color: #0F172A; }
+body.dark-mode .sv-sel-target { color: #CBD5E1; }
+body.dark-mode .sv-sel-target select { background: #1E293B; color: #E2E8F0; border-color: #475569; }
+.svm-dest { margin-top: 6px; display: flex; flex-direction: column; gap: 4px; }
+.svm-dest-opt { display: flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 700; cursor: pointer; }
+.svm-dest-opt.disabled { color: #94A3B8; cursor: default; }
+.svm-dest-opt small { font-weight: 500; }
+.svm-dest-body { padding-left: 22px; display: flex; flex-direction: column; gap: 4px; }
+.sv-sel-badge {
     position: absolute;
-    display: none;
-    z-index: 651;
+    top: -6px;
+    right: -6px;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 4px;
+    border-radius: 9px;
+    background: #DC2626;
+    color: #FFFFFF;
+    font-size: 10.5px;
+    font-weight: 800;
+    line-height: 18px;
+    text-align: center;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
     pointer-events: none;
-    width: 12px;
-    height: 12px;
-    margin: -6px 0 0 -6px;
-    border-radius: 50%;
-    background: #2563EB;
-    border: 2px solid #FFFFFF;
-    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
 }
-.survey-select-bar .fab-msg b { color: #93C5FD; }
-.survey-select-bar .fa-tool.active { background: #DC2626; border-color: #FCA5A5; }
 
 .survey-legend {
     position: absolute;
@@ -12462,12 +12477,11 @@ body.theme-navy .glc-base-btn.active { background: #1E3A8A; border-color: #38BDF
     .survey-legend { bottom: 14px; gap: 7px; font-size: 11px; padding: 5px 8px; max-width: calc(100% - 150px); overflow: hidden; }
     /* 아래쪽 상세창이 열리면 범례를 창 위로 올림 (내 위치 버튼과 같은 방식) */
     .main-content.side-panel-open .survey-legend { bottom: calc(60% + 14px); }
-    .survey-select-bar .fa-tool span { font-size: 10px; }
 }
 
 /* ===================== 현장조사 화면 (상단 메뉴 '현장조사', body.survey-mode) ===================== */
-#btnSurveySelect, #btnSurveyShow { display: none !important; }
-body.survey-mode #btnSurveySelect, body.survey-mode #btnSurveyShow { display: flex !important; }
+#btnSurveyShow { display: none !important; }
+body.survey-mode #btnSurveyShow { display: flex !important; }
 .sv-task-section { display: none; }
 body.survey-mode .sv-task-section { display: block; }
 body.survey-mode .glc-network-section { display: none; }
@@ -13482,3 +13496,45 @@ td.sa-review-cell { box-shadow: inset 0 0 0 2px #A78BFA; }
 .sa-table .sa-kfix { font-size: 10px; color: #2563EB; }
 .sa-table th.sa-kid-h { font-size: 11px; color: #475569; white-space: nowrap; }
 body.dark-mode .sa-gchip { background: #1E293B; color: #93C5FD; border-color: #334155; }
+
+/* ── QGIS 방식 편집 도구 막대 (js/qgEdit.js, 2026-12-04) ── */
+.qg-edit-bar {
+    position: absolute; z-index: 601; transform: translateY(-50%);
+    display: flex; align-items: center; gap: 2px; flex-wrap: wrap;
+    background: #F8FAFC; border: 1px solid #CBD5E1; border-radius: 8px;
+    padding: 3px 6px; box-shadow: 0 4px 14px rgba(15, 23, 42, 0.18);
+    transition: left 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+}
+.qg-btn {
+    width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center;
+    border: 1px solid transparent; border-radius: 5px; background: transparent; cursor: pointer; padding: 0;
+}
+.qg-btn:hover { background: #E2E8F0; border-color: #CBD5E1; }
+.qg-btn.on { background: #DBEAFE; border-color: #60A5FA; box-shadow: inset 0 1px 2px rgba(37, 99, 235, 0.25); }
+.qg-btn.disabled { opacity: 0.35; filter: grayscale(1); }
+.qg-btn.disabled:hover { background: transparent; border-color: transparent; }
+.qg-sep { width: 1px; height: 22px; background: #CBD5E1; margin: 0 3px; }
+.qg-layer { font-size: 11.5px; color: #334155; margin: 0 4px 0 6px; white-space: nowrap; max-width: 190px; overflow: hidden; text-overflow: ellipsis; }
+.qg-layer b { color: #B45309; }
+.qg-layer i { color: #94A3B8; font-style: normal; }
+.qg-msg {
+    position: absolute; left: 0; top: calc(100% + 6px); white-space: nowrap;
+    background: rgba(15, 23, 42, 0.88); color: #FFFFFF; font-size: 12px; padding: 5px 9px; border-radius: 6px; pointer-events: none;
+}
+/* 레이어 창: 이름을 누른 '현재 레이어' 강조 + 편집 중 연필 */
+.glc-layer-group.glc-active > .glc-layer-row { background: #DBEAFE; box-shadow: inset 3px 0 0 #2563EB; border-radius: 4px; }
+.glc-layer-group.glc-active > .glc-layer-row .glc-name { color: #1D4ED8; font-weight: 700; }
+.glc-edit-pencil { display: inline-flex; align-items: center; margin-right: 2px; flex: 0 0 auto; }
+.glc-layer-item .glc-name, .glc-sub-label .glc-sub-title { cursor: pointer; }
+body.dark-mode .qg-edit-bar { background: #1E293B; border-color: #334155; }
+body.dark-mode .qg-btn:hover { background: #334155; border-color: #475569; }
+body.dark-mode .qg-btn.on { background: #1E3A8A; border-color: #3B82F6; }
+body.dark-mode .qg-layer { color: #CBD5E1; }
+body.dark-mode .glc-layer-group.glc-active > .glc-layer-row { background: #1E3A8A; }
+body.dark-mode .glc-layer-group.glc-active > .glc-layer-row .glc-name { color: #BFDBFE; }
+@media (max-width: 768px) {
+    .qg-btn { width: 34px; height: 34px; }
+    .qg-layer { max-width: 110px; }
+}
+/* 편집 도구 막대가 열려 있으면 그리기·수정 안내 막대는 그 아래로 (겹치지 않게) */
+body.qg-open .field-add-bar { top: calc(var(--qg-bottom, 56px) + 8px) !important; }

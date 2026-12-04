@@ -3370,8 +3370,36 @@ class WaterMapManager {
      * 클릭 지점의 시설물 1개 (없으면 null) → { item, sel(선택 표시), facility(상세창용) }
      * 우선순위: 현장 추가 → 조사항목 원 → 수용가 → 밸브 → 관로
      */
-    pickFacilityAt(ll) {
+    // 레이어 창에서 이름을 눌러 고른 레이어 (QGIS 의 '현재 레이어') → 편집 도구(js/qgEdit.js)가 대상으로 씀
+    setActiveLayer(key, silent) {
+        if (!key) return;
+        this.activeLayerKey = key;
+        document.querySelectorAll('.glc-layer-group').forEach(g => {
+            const c = g.querySelector('.glc-checkbox');
+            g.classList.toggle('glc-active', !!(c && c.dataset.layer === key));
+        });
+        try { localStorage.setItem('glc_active_layer_v1', key); } catch (e) {}
+        if (!silent) document.dispatchEvent(new CustomEvent('glc-active-layer', { detail: { key } }));
+    }
+
+    // only: 레이어 키를 주면 그 레이어 시설물만 고름 (편집 도구의 꼭지점 도구용)
+    pickFacilityAt(ll, only) {
         if (!this.map) return null;
+        if (only) {
+            const saved = this.layerVisibility;
+            const lv = {};
+            Object.keys(saved).forEach(k => { lv[k] = k === only ? saved[k] : false; });
+            lv[only] = true;
+            this.layerVisibility = lv;
+            let hit = null;
+            try { hit = this.pickFacilityAt(ll); } finally { this.layerVisibility = saved; }
+            if (!hit) return null;
+            const it = hit.item, id = String(it.id || '');
+            const key = it._added ? it._vis
+                : /^VLV-/.test(id) ? 'valves' : /^BIL-/.test(id) ? 'billing' : /^LM2-/.test(id) ? 'pipesLm2'
+                : /^LM-/.test(id) ? 'pipesLm' : /^SP-/.test(id) ? 'servicePipes' : null;
+            return key === only ? hit : null;
+        }
         const ptTol = this.pickTolPx('point');
         const added = window.FieldAdd ? window.FieldAdd.hitTest(ll) : null;
         if (added) {
@@ -4116,6 +4144,22 @@ class WaterMapManager {
                 }
             });
         });
+
+        // 4-1. QGIS 방식 (2026-12-04): 레이어·소분류 이름을 누르면 켜고 끄지 않고 '선택'만 함 (켜고 끄기는 네모 체크박스로만)
+        //      레이어 목록(.glc-network-section)은 관망관리·관망해석 창으로 옮겨 다니므로 그 요소 자체에 붙임
+        const netSec = panel.querySelector('.glc-network-section');
+        if (netSec && !netSec._qgSelBound) {
+            netSec._qgSelBound = true;
+            netSec.addEventListener('click', (e) => {
+                const lab = e.target.closest('label.glc-layer-item, label.glc-sub-label');
+                if (!lab || e.target.closest('input, select, button')) return;
+                if (lab.closest('.glc-label-setting-item')) return;   // '라벨 표시' 같은 설정 체크는 그대로
+                e.preventDefault();
+                const chk = lab.closest('.glc-layer-group') && lab.closest('.glc-layer-group').querySelector('.glc-checkbox');
+                if (chk && chk.dataset.layer) this.setActiveLayer(chk.dataset.layer);
+            });
+        }
+        try { const a = localStorage.getItem('glc_active_layer_v1'); if (a) this.setActiveLayer(a, true); } catch (e) {}
 
         // 5. 소분류별 개별 On/Off 체크박스 이벤트 바인딩
         const subCheckboxes = panel.querySelectorAll('.glc-sub-checkbox');

@@ -23,7 +23,7 @@
     <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0"></script>
     <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.0.1"></script>
     <!-- 커스텀 스타일 -->
-    <link rel="stylesheet" href="css/style.css?v=20261204B">
+    <link rel="stylesheet" href="css/style.css?v=20261204G">
 </head>
 <body>
 
@@ -1226,17 +1226,6 @@
                 </div>
             </div>
 
-            <!-- 조사항목 선택 도구 막대 -->
-            <div id="surveySelectBar" class="field-add-bar survey-select-bar" style="display:none;">
-                <div class="fab-msg"><b>조사항목 선택</b><span id="surveySelHint">사각형의 한 모서리를 누르세요</span></div>
-                <div class="fab-tools">
-                    <button type="button" id="svBtnRemove" class="fa-tool" title="켜면 사각형 안의 시설을 선택에서 뺌"><i class="fa-solid fa-eraser"></i><span>빼기</span></button>
-                    <button type="button" id="svBtnClear" class="fa-tool" title="고른 것 모두 비우기"><i class="fa-solid fa-broom"></i><span>비우기</span></button>
-                    <button type="button" id="svBtnUnassign" class="fa-tool" title="고른 시설을 조사항목에서 빼기"><i class="fa-solid fa-circle-minus"></i><span>항목 해제</span></button>
-                    <button type="button" id="svBtnClose" class="fa-tool" title="선택 끝내기"><i class="fa-solid fa-xmark"></i><span>닫기</span></button>
-                    <button type="button" id="svBtnAssign" class="fa-tool primary" title="고른 시설을 조사항목(미조사)으로 지정"><i class="fa-solid fa-clipboard-check"></i><span>조사항목 지정</span></button>
-                </div>
-            </div>
             <!-- 조사항목 범례·진행률 (누르면 표시 켜고 끔) -->
             <div id="surveyLegend" class="survey-legend" style="display:none;" title="누르면 조사항목 표시 켜기/끄기"></div>
 
@@ -1310,6 +1299,14 @@
                             <button type="button" class="sv-mini" id="svTaskSelect"><i class="fa-solid fa-vector-square"></i> 지도에서 선택</button>
                             <button type="button" class="sv-mini" id="svTaskQuery"><i class="fa-solid fa-filter"></i> 조건으로 선택</button>
                         </div>
+                        <label class="sv-sel-target" title="지도에서 고를 레이어. 관망 레이어 창에서 레이어 이름을 눌러도 바뀝니다.">선택 대상
+                            <select id="svSelLayer">
+                                <option value="valves">밸브류</option>
+                                <option value="billing">부과 수용가</option>
+                                <option value="fieldLeaks">누수지점</option>
+                                <option value="">켜 둔 레이어 모두</option>
+                            </select>
+                        </label>
                         <div id="svTaskList" class="sv-task-list"></div>
                         <button type="button" class="nm-layers-toggle" id="svNetToggle"><i class="fa-solid fa-layer-group"></i> 관망 레이어 열기 <i class="fa-solid fa-chevron-right"></i></button>
                     </div>
@@ -2073,9 +2070,9 @@
                         <i class="fa-solid fa-street-view" id="mapRoadviewIcon"></i>
                     </button>
 
-                    <!-- 조사항목: 선택(클릭 투 클릭 사각형) / 조사항목 원 표시 켜고 끄기 (js/surveyTargets.js) -->
-                    <button type="button" id="btnSurveySelect" class="btn-map-ctrl-fab" title="조사항목 선택 (두 점을 눌러 사각형으로 선택)">
-                        <i class="fa-solid fa-vector-square"></i>
+                    <!-- 조사항목: 지정(선택은 레이어 창 [지도에서 선택]) / 조사항목 원 표시 켜고 끄기 (js/surveyTargets.js) -->
+                    <button type="button" id="btnSurveyAssign" class="btn-map-ctrl-fab btn-survey-assign" title="조사항목 지정">
+                        <i class="fa-solid fa-clipboard-list"></i><span class="sv-sel-badge" id="svSelCount" style="display:none">0</span>
                     </button>
                     <button type="button" id="btnSurveyShow" class="btn-map-ctrl-fab btn-survey-show" title="조사항목 표시 켜기/끄기">
                         <i class="fa-solid fa-clipboard-check"></i>
@@ -3311,7 +3308,7 @@
 <script src="js/offlineStore.js?v=20261112f"></script>
 <!-- 김해시 실제 관망 GIS 공간데이터셋 (WGS84 변환) -->
 <script src="data/gimhae_gis_dataset.js?v=20261201C"></script>
-<script src="js/map.js?v=20261204A"></script>
+<script src="js/map.js?v=20261204B"></script>
 <!-- 수용가 부과량 데이터 (file:// 환경 CORS 차단 방지 및 고속 로드) -->
 <script defer src="data/consumer_charge_data.js"></script>
 <!-- 1. 유량 및 유수율 관리(수정작업) 100% 검증 기준 데이터셋 -->
@@ -3323,12 +3320,13 @@
 <script src="js/standardsLm.js?v=20261113Q"></script>
 <script src="js/facilityEditor.js?v=20261202I"></script>
 <script src="js/floatDrag.js?v=20261130B"></script>
-<script src="js/fieldAdd.js?v=20261201E"></script>
-<script src="js/layerEdit.js?v=20261201E"></script>
+<script src="js/fieldAdd.js?v=20261204A"></script>
+<script src="js/layerEdit.js?v=20261204A"></script>
+<script src="js/qgEdit.js?v=20261204C"></script>
 <script src="js/blockInfo.js?v=20261202P"></script>
 <script src="js/shpExport.js?v=20261201J"></script>
 <script src="js/netManage.js?v=20261203A"></script>
-<script src="js/surveyTargets.js?v=20261202D"></script>
+<script src="js/surveyTargets.js?v=20261204C"></script>
 <script src="js/modernManage.js?v=20261202G"></script>
 <script src="js/supplyAudit.js?v=20261204C"></script>
 <script src="js/supplyReview.js?v=20261203D"></script>
