@@ -1462,35 +1462,48 @@ function initGisCanvasLayerClass() {
             }
         },
 
-        _getValveSprite: function (cde, r, dpr, rotDeg = 0) {
-            const rKey = r.toFixed(1);
-            const key = `${cde}_${rKey}_${dpr}_${rotDeg}`;
+        // 밸브 심볼 스프라이트 (종류·크기·해상도별 1장, 회전은 그릴 때 돌림)
+        //  - 예전에는 지도 회전각(5도 단위 72가지)마다 스프라이트를 새로 만들어 휴대폰(특히 iPhone)의 캔버스 메모리 한도를
+        //    넘으면 새 캔버스를 못 만들어 그리기가 밸브 단계에서 멈췄음 → 확대·회전하다 보면 밸브·소화전·수용가가 사라짐 (2026-12-04)
+        //  - 비울 때는 크기를 0으로 줄여 메모리를 바로 돌려줌. 캔버스를 못 만들면 null → 직접 그림
+        _getValveSprite: function (cde, r, dpr) {
+            const key = cde + '_' + r.toFixed(1) + '_' + dpr;
             let sprite = this._valveSprites.get(key);
             if (sprite) return sprite;
-
-            if (this._valveSprites.size > 400) {
+            if (this._spriteFail) return null;
+            if (this._valveSprites.size > 160) {
+                this._valveSprites.forEach(c => { c.width = 0; c.height = 0; });
                 this._valveSprites.clear();
             }
-
             const cssSize = Math.ceil(r * 4.2 + 6); // 감압밸브 가로선(약 ±1.95r)까지 들어가게
             const half = cssSize * 0.5;
             sprite = document.createElement('canvas');
             sprite.width = Math.ceil(cssSize * dpr);
             sprite.height = Math.ceil(cssSize * dpr);
+            const sctx = sprite.getContext('2d');
+            if (!sctx) { sprite.width = 0; sprite.height = 0; this._spriteFail = true; return null; }
             sprite._cssSize = cssSize;
             sprite._halfCss = half;
-
-            const sctx = sprite.getContext('2d');
             if (dpr !== 1) sctx.scale(dpr, dpr);
-            if (rotDeg) {
-                // 지도 회전각만큼 반대로 돌려 그려 화면에서는 항상 똑바로 보이게 함
-                sctx.translate(half, half);
-                sctx.rotate(rotDeg * Math.PI / 180);
-                sctx.translate(-half, -half);
-            }
             drawValveSymbol(sctx, { cde: cde }, half, half, r);
             this._valveSprites.set(key, sprite);
             return sprite;
+        },
+
+        // 밸브 심볼 1개 그리기: 지도 회전각(bearingRad)만큼 반대로 돌려 화면에서 항상 똑바로
+        _blitValve: function (ctx, cdeKey, r, dpr, px, py, bearingRad) {
+            const sprite = this._getValveSprite(cdeKey, r, dpr);
+            if (bearingRad) {
+                const c = Math.cos(-bearingRad) * dpr, sn = Math.sin(-bearingRad) * dpr;
+                ctx.setTransform(c, sn, -sn, c, px * dpr, py * dpr);
+                if (sprite) ctx.drawImage(sprite, -sprite._halfCss, -sprite._halfCss, sprite._cssSize, sprite._cssSize);
+                else drawValveSymbol(ctx, { cde: cdeKey }, 0, 0, r);
+                ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            } else if (sprite) {
+                ctx.drawImage(sprite, px - sprite._halfCss, py - sprite._halfCss, sprite._cssSize, sprite._cssSize);
+            } else {
+                drawValveSymbol(ctx, { cde: cdeKey }, px, py, r);
+            }
         },
 
         _render: function (frameW, frameH, dpr = 1) {
@@ -1993,12 +2006,7 @@ function initGisCanvasLayerClass() {
                         ctx.stroke(dotPath);
                     } else {
                         // zoom >= 16: 오프스크린 GPU 텍스처 블릿 기반 정밀 SA 심볼 렌더링
-                        // (모바일 회전 시 심볼은 5도 단위로 반대 회전된 스프라이트를 사용해 똑바로 유지)
-                        let spriteRot = 0;
-                        if (bearingRad) {
-                            spriteRot = Math.round((-bearingRad * 180 / Math.PI) / 5) * 5;
-                            spriteRot = ((spriteRot % 360) + 360) % 360;
-                        }
+                        // (모바일 회전 시 심볼은 그릴 때 회전각만큼 반대로 돌려 똑바로 유지, _blitValve)
                         // 밸브 라벨 (줌 17 이상): 소화전 표고 → [x, y, 글자, 색, 간격] 5칸씩
                         const hydElev = (zoom >= 17 && mm.hydrantElevLabel && mm.hydrantElev) ? mm.hydrantElev : null;
                         const vLabels = hydElev ? [] : null;
@@ -2021,9 +2029,7 @@ function initGisCanvasLayerClass() {
                             const r = baseR * zoomScale;
                             // 닫힌 밸브(개폐코드 OFF002 또는 현장 수정 '닫힘')는 빨강 채움 심볼
                             const isCl = v._editCl !== undefined ? v._editCl : v.off === 2;
-                            const sprite = this._getValveSprite((v.cde || 'SA200') + (isCl ? '#CL' : ''), r, dpr, spriteRot);
-                            const half = sprite._halfCss;
-                            ctx.drawImage(sprite, px - half, py - half, sprite._cssSize, sprite._cssSize);
+                            this._blitValve(ctx, (v.cde || 'SA200') + (isCl ? '#CL' : ''), r, dpr, px, py, bearingRad);
                         }
                         // 밸브 라벨: 심볼 오른쪽 위 (지도 회전 중에도 글자는 똑바로)
                         if (vLabels && vLabels.length) {
@@ -2134,11 +2140,6 @@ function initGisCanvasLayerClass() {
                 ctx.save();
                 ctx.lineJoin = 'round';
                 ctx.lineCap = 'round';
-                let valveRot = 0;
-                if (bearingRad) {
-                    valveRot = Math.round((-bearingRad * 180 / Math.PI) / 5) * 5;
-                    valveRot = ((valveRot % 360) + 360) % 360;
-                }
                 for (let i = 0; i < addedList.length; i++) {
                     const a = addedList[i];
                     if (a._vis && vis[a._vis] === false) continue;
@@ -2176,8 +2177,7 @@ function initGisCanvasLayerClass() {
                         ctx.strokeStyle = 'rgba(236, 72, 153, 0.9)';
                         ctx.stroke();
                         if (a.t === 'valve') {
-                            const sprite = this._getValveSprite((a.cde || 'SA200') + (a._editCl ? '#CL' : ''), 5.0 * zs, dpr, valveRot);
-                            ctx.drawImage(sprite, px - sprite._halfCss, py - sprite._halfCss, sprite._cssSize, sprite._cssSize);
+                            this._blitValve(ctx, (a.cde || 'SA200') + (a._editCl ? '#CL' : ''), 5.0 * zs, dpr, px, py, bearingRad);
                         } else if (a.t === 'leak') {
                             const r = 5.5 * zs;
                             ctx.beginPath();
@@ -2761,7 +2761,7 @@ class WaterMapManager {
             center: center,
             zoom: 15,
             minZoom: 9,
-            maxZoom: 24, // 사용자 요청: 최대 확대 22 -> 24 (2026-11-30, 관로·밸브 정밀 확인. 배경지도는 19레벨 타일을 늘려 표시)
+            maxZoom: 26, // 사용자 요청: 최대 확대 22 -> 24 (2026-11-30) -> 26 (2026-12-04). 배경지도는 19레벨 타일을 늘려 표시
             preferCanvas: true,
             zoomControl: false,
             wheelDebounceTime: 60,
@@ -2788,7 +2788,7 @@ class WaterMapManager {
 
         // 1. 국토교통부 VWorld 2D 표준 배경지도 타일 (네이티브 19레벨 타일을 22까지 매끄럽게 고화질 확대)
         const vworldBase = L.tileLayer('https://xdworld.vworld.kr/2d/Base/service/{z}/{x}/{y}.png', {
-            maxZoom: 24,
+            maxZoom: 26,
             maxNativeZoom: 19,
             updateWhenIdle: true,
             keepBuffer: 2,
@@ -2797,7 +2797,7 @@ class WaterMapManager {
 
         // VWorld 타일 로드 지연/차단 시를 대비한 CartoDB 글로벌 백업 타일 레이어
         const cartoFallback = L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
-            maxZoom: 24,
+            maxZoom: 26,
             maxNativeZoom: 19,
             updateWhenIdle: true,
             keepBuffer: 2,
@@ -2807,7 +2807,7 @@ class WaterMapManager {
 
         // 2. VWorld 고해상도 항공위성 사진 타일
         const vworldSatellite = L.tileLayer('https://xdworld.vworld.kr/2d/Satellite/service/{z}/{x}/{y}.jpeg', {
-            maxZoom: 24,
+            maxZoom: 26,
             maxNativeZoom: 19,
             updateWhenIdle: true,
             keepBuffer: 2,
@@ -2816,7 +2816,7 @@ class WaterMapManager {
 
         // 3. VWorld 하이브리드(지명, 도로, 경계선 라벨) 타일
         const vworldHybrid = L.tileLayer('https://xdworld.vworld.kr/2d/hybrid/service/{z}/{x}/{y}.png', {
-            maxZoom: 24,
+            maxZoom: 26,
             maxNativeZoom: 19,
             updateWhenIdle: true,
             keepBuffer: 1,
@@ -2825,7 +2825,7 @@ class WaterMapManager {
 
         // 4. 국토교통부 연속지적도(Cadastral 필지 경계선) 타일
         const vworldCadastral = L.tileLayer('https://xdworld.vworld.kr/2d/Cadastral/service/{z}/{x}/{y}.png', {
-            maxZoom: 24,
+            maxZoom: 26,
             maxNativeZoom: 19,
             updateWhenIdle: true,
             keepBuffer: 1,
