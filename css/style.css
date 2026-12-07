@@ -13632,3 +13632,14 @@ body.qg-open .field-add-bar { top: calc(var(--qg-bottom, 56px) + 8px) !important
 .bv-st td.bv-pick, .bv-st th.bv-pick { width: 46px; white-space: nowrap; padding: 0 2px; }
 .bv-st td.bv-pick input { vertical-align: middle; margin: 0 2px 0 0; }
 .nm-ph-grid.n2 .nm-ph-slot { grid-column: auto; }
+/* ── 누수 총괄조서(LIST)·대장 (2026-12-08, 누수탐사 수리 대장 양식) ── */
+.nm-report-body .lk-pages { min-width: 1140px; padding: 4px 0 10px; }
+.nm-report-body .lk-pages .lk-page { margin: 0 auto 18px; box-shadow: 0 1px 8px rgba(0,0,0,.25); cursor: pointer; }
+.nm-report-body .lk-pages .lk-page:hover { outline: 2px solid #93C5FD; }
+.nm-report-body .lk-pages .lk-page.on { outline: 3px solid #F59E0B; }
+.nm-report-body .lk-pages .lk-page.out { opacity: 0.3; }
+.nm-report-body .lk-sum-wrap { min-width: 1280px; }
+.nm-report-body .lk-tally-wrap { min-width: 0; padding: 6px 0 12px; }
+.nm-report-body .lk-tally tr.nm-keyrow { cursor: pointer; }
+.nm-report-body .lk-tally tr.nm-keyrow:hover td { background: #EFF6FF; }
+.nm-ph-grid.n3 .nm-ph-slot.site { grid-column: 1 / -1; }
