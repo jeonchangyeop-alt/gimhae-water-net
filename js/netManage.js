@@ -1957,7 +1957,9 @@
         usObs = new IntersectionObserver(ents => ents.forEach(en => { if (en.isIntersecting) { usObs.unobserve(en.target); run(en.target); } }), { root: $('nmReportBody'), rootMargin: '700px 0px' });
         els.forEach(el => usObs.observe(el));
     }
+    let printSink = null;   // 전체 인쇄: 각 양식의 인쇄물을 바로 인쇄하지 않고 모음
     function printDoc(title, html, css) {
+        if (printSink) { printSink.push({ title, html, css }); return; }
         let fr = $('nmPrintFrame');
         if (fr) fr.remove();
         fr = document.createElement('iframe');
@@ -1972,6 +1974,39 @@
     }
     // 불용관: 총괄조서 = '불용관정비LIST'(목록, A4 가로 30줄씩) / 대장 = 건별 '불용관 정비대상 LIST'(A4 세로 한 장씩)
     // onlyIds 가 있으면 그 기록의 대장만 (총괄조서에서 체크한 것 바로 출력)
+    // ───── 전체 인쇄 (2026-12-08 사용자 요청): 블록별 누계·총괄조서·대장을 한 문서로 → 'PDF로 저장'하면 한 파일 ─────
+    // 양식마다 용지 방향이 달라 이름 붙인 페이지(@page pN)로 나누고, 양식 CSS 는 .ppN 안으로 넣어(중첩) 서로 섞이지 않게 함
+    function printTypesOf(k) { return k === 'leak' ? ['tally', 'summary', 'ledger'] : ['summary', 'ledger']; }
+    const PRINT_TYPE_NAME = { tally: '블록별 누계', summary: '총괄조서', ledger: '대장' };
+    function combinePrint(parts) {
+        let css = '.np{display:none!important}.pp+.pp{break-before:page}', html = '';
+        parts.forEach((p, i) => {
+            const pg = ((p.css || '').match(/@page\s*\{([^}]*)\}/) || [])[1] || 'size:A4 portrait;margin:10mm';
+            css += `@page p${i}{${pg}}.pp${i}{page:p${i};${(p.css || '').replace(/@page\s*\{[^}]*\}/g, '')}}`;
+            html += `<div class="pp pp${i}">${p.html}</div>`;
+        });
+        return { html, css };
+    }
+    async function printAll(k, y) {
+        const types = printTypesOf(k);
+        const title = `${layerName(k)} ${types.map(t => PRINT_TYPE_NAME[t]).join('·')}${y !== 'all' ? ` (${y}년)` : ''}`;
+        const parts = [], keep = reportState;
+        // 대장 위에서 고른 블록·건, 조서에서 고른 항목, 출력 번호는 빼고 전부
+        reportState = { ...(keep || {}), k, y, one: null, filter: null, range: '', picked: new Set() };
+        printSink = parts;
+        try {
+            for (const t of types) {
+                const tt = `${layerName(k)} ${PRINT_TYPE_NAME[t]}`;
+                if (k === 'leak') await printLk(t, y, tt);
+                else if (k === 'bvalve') await printBv(t, y, tt);
+                else if (k === 'unused' || k === 'netfix') await printUnused(t, y, tt, null, k);
+                else printReport(tt, t, k, y);
+            }
+        } finally { printSink = null; reportState = keep; }
+        if (!parts.length) return;
+        const c = combinePrint(parts);
+        printDoc(title, c.html, c.css);
+    }
     async function printUnused(type, y, title, onlyIds, k) {
         k = k || 'unused';
         if (type === 'summary') {
@@ -2865,7 +2900,8 @@
                     ${isUs && type === 'ledger' && usAll.length ? `<select class="svm-input nm-kindsel" id="nmSheetOne" title="대장을 볼 기록"><option value="">전체 ${usAll.length}건</option>${usAll.map((r, i) => `<option value="${esc(r.id)}" ${r.id === st.one ? 'selected' : ''}>${i + 1}. ${esc((r.f || {}).blk || '')} ${esc(shortAddr((r.f || {}).addr))}</option>`).join('')}</select>` : ''}
                     <select class="svm-input nm-kindsel" id="nmRepKind">${layerOpts}</select>
                     ${isAging ? '' : `<select class="svm-input nm-year" id="nmYear"><option value="all">전체 기간</option>${ys.map(v => `<option value="${v}" ${v === y ? 'selected' : ''}>${v}년</option>`).join('')}</select>`}
-                    <button type="button" class="svm-btn" id="nmRepPrint" title="인쇄"><i class="fa-solid fa-print"></i><span> 인쇄</span></button>
+                    <button type="button" class="svm-btn" id="nmRepPrint" title="지금 보는 양식만 인쇄"><i class="fa-solid fa-print"></i><span> 인쇄</span></button>
+                    <button type="button" class="svm-btn nm-print-all" id="nmRepAll" title="${esc(printTypesOf(k).map(t => PRINT_TYPE_NAME[t]).join(' · '))} 전부를 한 번에 인쇄 (인쇄 창에서 'PDF로 저장'하면 한 파일)"><i class="fa-solid fa-layer-group"></i><span> 전체 출력</span></button>
                     <button type="button" class="svm-btn" id="nmRepPdf" title="PDF 로 저장 (인쇄 창에서 'PDF로 저장')"><i class="fa-solid fa-file-pdf" style="color:#DC2626"></i><span> PDF</span></button>
                     <button type="button" class="svm-btn primary" id="nmRepXlsx" title="엑셀로 저장"><i class="fa-solid fa-file-excel"></i><span> 엑셀</span></button>
                     <button type="button" class="svm-x" id="nmRepMin" title="접기/펼치기"><i class="fa-solid fa-window-minimize"></i></button>
@@ -2888,6 +2924,13 @@
         $('nmRepKind').onchange = (e) => { setActiveLayer(e.target.value); openReport(type, e.target.value, 'all'); };
         const doPrint = () => (isLk ? printLk(type, y, title) : isBv ? printBv(type, y, title) : isUs ? printUnused(type, y, title, null, k) : printReport(title, type, k, y));
         $('nmRepPrint').onclick = doPrint;
+        $('nmRepAll').onclick = async () => {
+            const b = $('nmRepAll'), old = b.innerHTML;
+            const tip = $('nmPdfTip');
+            if (tip) { tip.style.display = 'flex'; clearTimeout(tip._t); tip._t = setTimeout(() => { tip.style.display = 'none'; }, 9000); }
+            b.disabled = true; b.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i><span> 준비 중</span>';
+            try { await printAll(k, y); } finally { if (b.isConnected) { b.disabled = false; b.innerHTML = old; } }
+        };
         $('nmRepPdf').onclick = () => {
             const tip = $('nmPdfTip');
             if (tip) { tip.style.display = 'flex'; clearTimeout(tip._t); tip._t = setTimeout(() => { tip.style.display = 'none'; }, 9000); }
@@ -3135,7 +3178,11 @@
             const rows = v.show.map(r => l.rows[v.all.indexOf(r)]);
             const blank = v.all.length ? [] : Array.from({ length: 15 }, () => l.head.map(() => ''));
             html = `<div class="nm-report-title">${esc(title)}</div><div class="nm-report-sub">작성일 ${today()} · 김해시 상수도 관망관리${reportState && reportState.filter ? ` · ${esc(reportState.filter.label)}` : ''} · ${rows.length}건</div>${tableHtml(l.head, rows.concat(blank), {})}`;
-        } else html = body.innerHTML;
+        } else if (reportState && reportState.type === type && reportState.k === k && !printSink) html = body.innerHTML;
+        else {
+            const s = k === 'aging' ? buildAgingSummary() : buildSummary(k, y);
+            html = `<div class="nm-report-title">${esc(title)}</div><div class="nm-report-sub">작성일 ${today()} · 김해시 상수도 관망관리</div>` + (s.list.length || k !== 'aging' ? s.tables.map(t => `<h4>${esc(t.title)}</h4>${tableHtml(t.head, t.rows, {})}`).join('') : '<p>노후관선정 결과가 없습니다.</p>');
+        }
         // 새 창을 열지 않고 숨긴 틀(iframe)에서 인쇄 (인쇄 창에서 'PDF로 저장' 가능)
         printDoc(title, html, `
             body{font-family:'Malgun Gothic',sans-serif;margin:0;color:#000}
