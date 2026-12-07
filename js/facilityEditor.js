@@ -436,7 +436,7 @@
         return {
             id: String(p.id), layer: layer.name, ftr: at.ftr ? String(at.ftr) : '',
             saa: String(saa), saaName: names[saa] || '',
-            year: String(v.year || ''), mat: String(v.mat || ''), dia: String(v.dia || ''),
+            year: String(v.year || ''), mat: String(v.mat || ''), dia: String(v.dia || ''), dep: String(v.dep || ''),
             dist: dist !== undefined && dist !== null ? Math.round(dist * 10) / 10 : null
         };
     }

@@ -9,6 +9,8 @@
  *   꼭지점 도구    : 편집 중인 레이어 것만 골라 점 이동·삭제, 선·블록 꼭지점 수정 → js/layerEdit.js (pick)
  *   스냅           : 꼭지점·선에 붙이기 (fieldAdd·layerEdit 같이 켜고 끔)
  * 도구는 '현재 레이어'가 편집 중일 때만 켜지고, 레이어 종류에 맞지 않는 도구는 흐리게(사용 안 함) 표시됨 (QGIS 와 같음).
+ * 관망관리 화면(2026-12-07): 관리 레이어(경계밸브현황·누수관리·불용관관리·관망도보완) 이름을 누르면 그것이 현재 레이어('nm:종류')가 되고,
+ *   점·선 객체 추가 → js/netManage.js startPlacing('pt'|'ln') → 관망도현황(관로 제원) 자동 기입 입력창. 관망 레이어 이름을 누르면 다시 GIS 레이어.
  */
 (function () {
     'use strict';
@@ -44,8 +46,26 @@
     let msgTimer = null;
     let toolLayer = null;          // 지금 도구를 시작한 레이어
 
-    const active = () => (mm() && mm().activeLayerKey) || null;
+    const nm = () => window.NetManage;
+    let nmFocus = true;            // 관망관리 화면에서 마지막으로 고른 것이 관리 레이어인지 (false = 관망 레이어)
+    const nmKey = () => {
+        const N = nm();
+        if (!N || !N.isActive || !N.isActive() || !nmFocus) return null;
+        const k = N.activeLayer && N.activeLayer();
+        return k ? 'nm:' + k : null;
+    };
+    const active = () => nmKey() || (mm() && mm().activeLayerKey) || null;
+    // 관리 레이어는 점·선 모두 추가 가능 (노후관선정 'nm:aging' 은 편집 불가)
+    const capOf = (key) => {
+        if (!key) return null;
+        if (key.startsWith('nm:')) { const N = nm(); return N && N.KINDS && N.KINDS[key.slice(3)] ? { geom: 'both', add: 'nm', nm: key.slice(3) } : null; }
+        return CAPS[key] || null;
+    };
     const layerName = (key) => {
+        if (key && key.startsWith('nm:')) {
+            const N = nm(), k = key.slice(3);
+            return N && N.KINDS && N.KINDS[k] ? N.KINDS[k].name : k === 'aging' ? '노후관선정' : k;
+        }
         const c = document.querySelector(`.glc-checkbox[data-layer="${key}"]`);
         const n = c && c.closest('.glc-layer-group') && c.closest('.glc-layer-group').querySelector('.glc-name');
         return n ? n.textContent.trim() : key;
@@ -55,7 +75,8 @@
 
     // 지금 돌아가는 도구: 'point' | 'line' | 'polygon' | 'vertex' | null
     function tool() {
-        const F = fa(), E = le();
+        const F = fa(), E = le(), N = nm();
+        if (N && N.isPlacing && N.isPlacing()) return N.placingMode() === 'pt' ? 'point' : 'line';
         if (F && F.isDrawing && F.isDrawing()) {
             const st = F._state();
             return st && st.type && st.type.geom === 'point' ? 'point' : 'line';
@@ -115,7 +136,11 @@
 
     // 돌아가는 도구 끝내기 (그린 내용이 있으면 물어봄) → 끝냈으면 true
     function stopTools(ask) {
-        const F = fa(), E = le();
+        const F = fa(), E = le(), N = nm();
+        if (N && N.isPlacing && N.isPlacing()) {
+            if (ask && N.placingPts() && !confirm('그리던 내용을 취소할까요?')) return false;
+            N.stopPlacing();
+        }
         if (F && F.isDrawing && F.isDrawing()) {
             const st = F._state();
             if (ask && st && st.pts && st.pts.length && !confirm('그리던 내용을 취소할까요?')) return false;
@@ -144,6 +169,7 @@
     }
 
     function ensureVisible(key) {
+        if (key.startsWith('nm:')) return;   // 관리 레이어는 추가할 때 켜짐 (netManage startPlacing)
         const m = mm();
         if (!m || !m.layerVisibility || m.layerVisibility[key]) return;
         if (typeof m.toggleGisLayer === 'function') m.toggleGisLayer(key, true, true);
@@ -162,7 +188,7 @@
         }
         if (kind === 'edit') {
             if (!key) { say('레이어 창에서 편집할 레이어 이름을 먼저 누르세요'); return; }
-            if (!CAPS[key]) { say(`'${layerName(key)}' 레이어는 편집할 수 없습니다`); return; }
+            if (!capOf(key)) { say(`'${layerName(key)}' 레이어는 편집할 수 없습니다`); return; }
             if (editing.has(key)) {
                 if (!stopTools(true)) return;
                 editing.delete(key);
@@ -175,11 +201,18 @@
             return;
         }
         if (!key || !editing.has(key)) { say(key ? `먼저 ✏ 로 '${layerName(key)}' 편집을 켜세요` : '레이어 창에서 레이어를 고른 뒤 ✏ 로 편집을 켜세요'); return; }
-        const cap = CAPS[key];
+        const cap = capOf(key);
         const now = tool();
         if (now === kind) { stopTools(true); sync(); return; }   // 같은 도구를 다시 누르면 끔
         if (!stopTools(true)) return;
         toolLayer = key;
+        if (cap.nm) {
+            // 관리 레이어: 점·선만 (폴리곤·꼭지점 도구 없음)
+            if (kind === 'point' || kind === 'line') nm().startPlacing(kind === 'point' ? 'pt' : 'ln', cap.nm);
+            else { toolLayer = null; say('관리 기록의 위치는 상세창에서 고칩니다'); }
+            sync();
+            return;
+        }
         if (kind === 'point' || kind === 'line') {
             if (cap.geom !== kind || !cap.add) return;
             fa() && fa().start(cap.add);
@@ -210,10 +243,24 @@
             } else if (!on && pen) pen.remove();
             g.classList.toggle('glc-editing', on);
         });
+        // 관리 레이어 줄(관망관리 화면)의 연필
+        document.querySelectorAll('#nmSection .nm-layer[data-k]').forEach(g => {
+            const on = editing.has('nm:' + g.dataset.k);
+            let pen = g.querySelector('.glc-edit-pencil');
+            if (on && !pen) {
+                pen = document.createElement('span');
+                pen.className = 'glc-edit-pencil';
+                pen.title = '편집 중';
+                pen.innerHTML = ICONS.pencilSmall;
+                const name = g.querySelector('.nm-layer-name');
+                if (name) name.parentNode.insertBefore(pen, name);
+            } else if (!on && pen) pen.remove();
+            g.classList.toggle('glc-editing', on);
+        });
         const bar = $('qgEditBar');
         if (!bar) return;
         const key = active();
-        const cap = key ? CAPS[key] : null;
+        const cap = capOf(key);
         const isEd = !!(key && editing.has(key));
         const now = tool();
         const F = fa();
@@ -225,10 +272,10 @@
             b.classList.toggle('on', !!on);
         };
         set('edit', !!cap, isEd);
-        set('point', isEd && cap.geom === 'point' && !!cap.add, now === 'point');
-        set('line', isEd && cap.geom === 'line' && !!cap.add, now === 'line');
+        set('point', isEd && (cap.geom === 'point' || cap.geom === 'both') && !!cap.add, now === 'point');
+        set('line', isEd && (cap.geom === 'line' || cap.geom === 'both') && !!cap.add, now === 'line');
         set('polygon', isEd && cap.geom === 'polygon', now === 'polygon');
-        set('vertex', isEd, now === 'vertex');
+        set('vertex', isEd && !cap.nm, now === 'vertex');
         set('snap', true, snap);
         const lab = $('qgEditLayer');
         if (lab) lab.innerHTML = key ? `${isEd ? '<b>편집 중</b> · ' : ''}${layerName(key)}` : '<i>레이어를 고르세요</i>';
@@ -243,7 +290,8 @@
 
     function init() {
         build();
-        document.addEventListener('glc-active-layer', onLayerChange);
+        document.addEventListener('glc-active-layer', () => { nmFocus = false; onLayerChange(); });
+        document.addEventListener('nm-active-layer', () => { nmFocus = true; onLayerChange(); });
         document.addEventListener('glc-drawer-change', () => setTimeout(place, 300));
         window.addEventListener('resize', place);
         const fab = $('btnFieldAdd');
@@ -261,8 +309,10 @@
         tool,
         sync,
         // 꼭지점 도구가 고를 수 있는 레이어 (편집 막대로 연 경우만, 그 밖에는 제한 없음)
-        onlyLayer: () => (open && active() && editing.has(active()) ? active() : null),
+        onlyLayer: () => { const k = active(); return open && k && !k.startsWith('nm:') && editing.has(k) ? k : null; },
         editing: () => [...editing],
+        isEditing: (key) => editing.has(key),
+        pencilSvg: ICONS.pencilSmall,
         _caps: CAPS
     };
 })();

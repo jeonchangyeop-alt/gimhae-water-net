@@ -114,7 +114,7 @@
         fields.forEach((f, i) => {
             let len = f.type === 'N' ? 1 : 1;
             vals.forEach(r => { len = Math.max(len, bytesOf(r[i]).length); });
-            f.len = Math.min(254, Math.max(len, f.type === 'N' ? 1 : 1));
+            f.len = Math.min(254, Math.max(len, f.min || 1));   // min: 빈 칸도 나중에 GIS 에서 값을 넣을 수 있게 최소 폭
             if (f.type === 'N') f.len = Math.max(f.len, (f.dec || 0) + 2);
         });
         const headerLen = 32 + 32 * fields.length + 1;

@@ -12879,6 +12879,29 @@ body.manage-mode #btnGlcExportGeoJson, body.manage-mode #btnGlcToggleAll { displ
 .nm-meta { font-size: 11.5px; color: #64748B; margin-bottom: 8px; line-height: 1.5; }
 .nm-warn-inline { color: #B45309; font-weight: 700; }
 .nm-form { display: grid; grid-template-columns: 1fr 1fr; gap: 7px 10px; }
+/* 불용관 양식 입력창 (2026-12-07): 묶음·3칸·사진 */
+.nm-st-lbl { font-size: 11.5px; font-weight: 800; color: #475569; margin-top: 8px; }
+.nm-sec { margin-top: 10px; border: 1px solid #E2E8F0; border-radius: 10px; padding: 8px 10px 10px; }
+.nm-sec-t { font-size: 12px; font-weight: 800; color: #9A3412; margin-bottom: 6px; }
+.nm-sec-t small { font-weight: 600; color: #94A3B8; }
+.nm-form.cols3 { grid-template-columns: 1fr 1fr 1fr; }
+.nm-ph-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.nm-ph-slot { display: flex; flex-direction: column; gap: 4px; font-size: 11.5px; font-weight: 700; color: #475569; }
+.nm-ph-slot.site { grid-column: 1 / -1; }
+.nm-ph-slot small { font-weight: 500; color: #94A3B8; }
+.nm-ph-list { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.nm-ph-it { position: relative; width: 84px; height: 64px; border-radius: 6px; overflow: hidden; border: 1px solid #CBD5E1; }
+.nm-ph-it img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.nm-ph-x { position: absolute; top: 2px; right: 2px; width: 20px; height: 20px; border: none; border-radius: 50%; background: rgba(15, 23, 42, 0.7); color: #FFFFFF; font-size: 11px; line-height: 20px; padding: 0; cursor: pointer; }
+.nm-ph-add { width: 84px; height: 64px; border: 2px dashed #CBD5E1; border-radius: 6px; display: flex; align-items: center; justify-content: center; color: #94A3B8; font-size: 18px; cursor: pointer; }
+.nm-ph-add:hover { border-color: #EA580C; color: #EA580C; }
+.nm-ph-wait { font-size: 11px; color: #64748B; font-weight: 600; }
+.nm-report-body.us-body { background: #E5E7EB; }
+.nm-report-body.us-body .nm-report-sub { text-align: left; margin-bottom: 8px; }
+.nm-report-body.us-body .nm-ledger-wrap { background: #FFFFFF; padding: 10px 12px; }
+body.dark-mode .nm-sec { border-color: #334155; }
+body.dark-mode .nm-sec-t { color: #FDBA74; }
+body.dark-mode .nm-report-body.us-body { background: #1E293B; }
 .nm-field { display: flex; flex-direction: column; gap: 3px; font-size: 11.5px; font-weight: 700; color: #475569; min-width: 0; }
 .nm-field.wide { grid-column: 1 / -1; }
 .nm-field i { color: #A855F7; font-size: 10px; }
@@ -13538,3 +13561,57 @@ body.dark-mode .glc-layer-group.glc-active > .glc-layer-row .glc-name { color: #
 }
 /* 편집 도구 막대가 열려 있으면 그리기·수정 안내 막대는 그 아래로 (겹치지 않게) */
 body.qg-open .field-add-bar { top: calc(var(--qg-bottom, 56px) + 8px) !important; }
+
+/* 관망관리 점·선 하위 레이어 + SHP 내보내기 창 (2026-12-07) */
+.nm-subs.nm-geo { border-top: 1px dashed #E2E8F0; margin-top: 3px; padding-top: 3px; }
+.nm-sub span.nm-geo-ic, .nm-geo-ic { flex: 0 0 auto !important; display: inline-block; width: 16px; height: 10px; vertical-align: middle; }
+.nm-geo-ic.ln { background: linear-gradient(transparent 4px, var(--c, #7C3AED) 4px, var(--c, #7C3AED) 7px, transparent 7px); }
+.nm-geo-ic.pt { width: 10px; border-radius: 50%; background: var(--c, #7C3AED); box-shadow: 0 0 0 2px #FFFFFF, 0 0 0 3px #94A3B8; margin: 0 3px; }
+.nm-ic-btn.sm { width: 22px; height: 22px; font-size: 11px; }
+.nm-top-btn span { white-space: nowrap; }
+.nm-shp-dlg { width: min(480px, 100%); }
+.nm-shp-note { background: #F1F5F9; border-radius: 8px; padding: 8px 10px; font-size: 12px; line-height: 1.5; color: #475569; }
+.nm-shp-tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
+.nm-shp-tbl th, .nm-shp-tbl td { border-bottom: 1px solid #E2E8F0; padding: 6px 6px; text-align: left; }
+.nm-shp-tbl th { background: #F8FAFC; font-size: 12px; color: #64748B; }
+.nm-shp-tbl td:last-child, .nm-shp-tbl th:last-child { text-align: right; }
+.nm-shp-tbl tr.dim td { color: #94A3B8; }
+.nm-shp-tbl .nm-geo-ic { --c: #475569; }
+.nm-shp-opt { display: flex; align-items: center; gap: 6px; font-size: 12.5px; }
+
+/* 관망관리 조서·대장: 고르기 → 대장, 출력 번호, PDF (2026-12-07) */
+.nm-tbl .nm-pick-h { width: 46px; }
+.nm-tbl td.nm-pick { width: 46px; white-space: nowrap; padding: 0 2px; }
+.nm-tbl td.nm-pick input { width: 15px; height: 15px; vertical-align: middle; accent-color: #2563EB; cursor: pointer; }
+.nm-tbl .nm-loc { border: none; background: transparent; color: #2563EB; cursor: pointer; font-size: 12px; padding: 0 2px; vertical-align: middle; }
+.nm-tbl tr.nm-keyrow { cursor: pointer; }
+.nm-tbl tr.nm-keyrow:hover td { background: #EFF6FF; }
+.nm-tbl tr.out td, .us-led tr.out td { opacity: 0.3; }
+.nm-led-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 8px; font-size: 12.5px; }
+.nm-filter-chip { display: inline-flex; align-items: center; gap: 6px; background: #FEF3C7; border: 1px solid #F59E0B; color: #92400E; border-radius: 8px; padding: 4px 8px; }
+.nm-filter-chip button { border: none; background: #FFFFFF; color: #92400E; border-radius: 6px; padding: 2px 7px; font-weight: 700; cursor: pointer; font-size: 12px; }
+.nm-range { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; color: #334155; }
+.nm-range input { width: 230px; max-width: 52vw; border: 1px solid #CBD5E1; border-radius: 7px; padding: 5px 8px; font-size: 12.5px; }
+.nm-range input:focus { outline: 2px solid #93C5FD; border-color: #2563EB; }
+.nm-range-info { color: #2563EB; font-weight: 700; }
+.nm-pick-go:disabled { opacity: 0.45; cursor: default; }
+.nm-pdf-tip { display: flex; align-items: center; gap: 6px; margin: 0 10px 6px; padding: 7px 10px; background: #FEF2F2; border: 1px solid #FCA5A5; color: #991B1B; border-radius: 8px; font-size: 12.5px; }
+.nm-empty-note { margin: 0 0 10px; padding: 7px 10px; background: #F1F5F9; border-radius: 8px; color: #475569; font-size: 12.5px; }
+.us-wrap { max-width: 760px; margin: 0 auto 26px; }
+.us-wrap .us-sheet { margin-bottom: 0; }
+.us-sheet-bar { display: flex; align-items: center; gap: 10px; padding: 5px 8px; background: #F1F5F9; border: 1px solid #E2E8F0; border-bottom: none; border-radius: 8px 8px 0 0; font-size: 12.5px; color: #334155; }
+.us-sheet-bar label { display: inline-flex; align-items: center; gap: 5px; font-weight: 700; cursor: pointer; }
+.us-sheet-bar input { width: 15px; height: 15px; accent-color: #2563EB; }
+.us-sheet-bar b { flex: 1 1 auto; }
+.us-sheet-bar button { border: 1px solid #BFDBFE; background: #EFF6FF; color: #1D4ED8; border-radius: 7px; padding: 3px 9px; font-size: 12px; font-weight: 700; cursor: pointer; }
+@keyframes nmBlink { 0%, 100% { background: #FEF3C7; } 50% { background: #FDE047; } }
+.nm-blink td { animation: nmBlink 0.6s ease 3; }
+.us-led td.us-pick, .us-led th.us-pick { white-space: nowrap; padding: 0 2px; background: #F8FAFC; }
+.us-led td.us-pick input { width: 15px; height: 15px; vertical-align: middle; accent-color: #2563EB; cursor: pointer; }
+.us-led td.us-pick .nm-loc { border: none; background: transparent; color: #2563EB; cursor: pointer; font-size: 12px; padding: 0 2px; }
+.us-led tr.nm-keyrow { cursor: pointer; }
+.us-led tr.nm-keyrow:hover td { background: #EFF6FF; }
+.us-wrap.out { opacity: 0.3; }
+.us-sheet-bar span { color: #64748B; font-weight: 700; }
+.nm-ph-gis { margin-left: 6px; border: 1px solid #BFDBFE; background: #EFF6FF; color: #1D4ED8; border-radius: 6px; padding: 2px 7px; font-size: 11.5px; font-weight: 700; cursor: pointer; vertical-align: middle; }
+.nm-ph-gis:disabled { opacity: .6; cursor: default; }
