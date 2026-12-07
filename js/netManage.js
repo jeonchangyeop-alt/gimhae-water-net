@@ -1989,14 +1989,14 @@
     }
     async function printAll(k, y) {
         const types = printTypesOf(k);
-        const title = `${layerName(k)} ${types.map(t => PRINT_TYPE_NAME[t]).join('·')}${y !== 'all' ? ` (${y}년)` : ''}`;
+        const title = `${layerName(k)} ${types.map(t => PRINT_TYPE_NAME[t]).join('·')}${y !== 'all' ? ` (${y}년)` : ''}${k === 'leak' && lkCondLabel() ? ` [${lkCondLabel()}]` : ''}`;
         const parts = [], keep = reportState;
         // 대장 위에서 고른 블록·건, 조서에서 고른 항목, 출력 번호는 빼고 전부
         reportState = { ...(keep || {}), k, y, one: null, filter: null, range: '', picked: new Set() };
         printSink = parts;
         try {
             for (const t of types) {
-                const tt = `${layerName(k)} ${PRINT_TYPE_NAME[t]}`;
+                const tt = `${layerName(k)} ${PRINT_TYPE_NAME[t]}${k === 'leak' && lkCondLabel() ? ` [${lkCondLabel()}]` : ''}`;
                 if (k === 'leak') await printLk(t, y, tt);
                 else if (k === 'bvalve') await printBv(t, y, tt);
                 else if (k === 'unused' || k === 'netfix') await printUnused(t, y, tt, null, k);
@@ -2440,7 +2440,50 @@
     // ───────────────────────── 누수관리 양식 (2026-12-08, '25년 김해 민원 누수탐사 수리 대장.xlsm' LIST·누수대장 / 481.pdf) ─────────────────────────
     // 총괄조서 = LIST '김해시 누수탐사 적출조서'(탐사 13칸 + 누수복구 내역 7칸) / 대장 = 건별 A4 가로 (왼쪽 누수탐사 보고서 · 오른쪽 누수복구 내역)
     // 순서 = 탐사일시 → 탐사번호 → 등록 순, 탐사번호 = 입력한 번호(없으면 순번)
-    function lkList(y) {
+    // ───── 누수 조건 선택 (2026-12-08 사용자 요청): 상태(미수리·정탐·오탐·보류) × 담당(급수1팀 = 명동계통, 급수2팀 = 삼계·덕산계통) ─────
+    // 누계·총괄조서·대장·인쇄·전체 출력·엑셀이 모두 lkList 를 쓰므로 여기서 거르면 다 같이 따라감. 번호(_seq)는 거르기 전 순서
+    const LK_TEAMS = [{ k: '1', n: '급수1팀', d: '명동계통' }, { k: '2', n: '급수2팀', d: '삼계·덕산계통' }, { k: '0', n: '블록 없음', d: '' }];
+    const LS_LKCOND = 'net_manage_leak_cond_v1';
+    const lkCond = { st: {}, team: {} };
+    try { const v = JSON.parse(localStorage.getItem(LS_LKCOND) || 'null'); if (v) { Object.assign(lkCond.st, v.st || {}); Object.assign(lkCond.team, v.team || {}); } } catch (e) {}
+    function saveLkCond() { try { localStorage.setItem(LS_LKCOND, JSON.stringify(lkCond)); } catch (e) {} }
+    // 블록 → 담당 팀 (계통 = getBlockRegion: 명동권역 → 1팀, 삼계·덕산권역 → 2팀)
+    function lkTeamOfBlk(b) {
+        if (!b || b === NO_BLK) return '0';
+        const rg = typeof window.getBlockRegion === 'function' ? window.getBlockRegion(lkBlk(b)) : '';
+        return /명동/.test(rg) ? '1' : '2';
+    }
+    const lkTeam = (r) => lkTeamOfBlk((r.f || {}).blk);
+    const lkCondOn = () => Object.values(lkCond.st).some(v => v === false) || Object.values(lkCond.team).some(v => v === false);
+    const lkCondOk = (r) => lkCond.st[stKey('leak', r)] !== false && lkCond.team[lkTeam(r)] !== false;
+    // 고른 조건 글 (예: '미수리 · 급수1팀(명동계통)'), 거르지 않으면 ''
+    function lkCondLabel() {
+        if (!lkCondOn()) return '';
+        const parts = [];
+        const sts = KINDS.leak.status.filter(x => lkCond.st[x.k] !== false);
+        if (sts.length < KINDS.leak.status.length) parts.push(sts.map(x => x.n).join('·') || '상태 없음');
+        const tms = LK_TEAMS.filter(t => lkCond.team[t.k] !== false);
+        if (tms.length < LK_TEAMS.length) parts.push(tms.map(t => t.n + (t.d ? `(${t.d})` : '')).join('·') || '담당 없음');
+        return parts.join(' · ');
+    }
+    function lkCondHtml(raw) {
+        const inTeam = raw.filter(r => lkCond.team[lkTeam(r)] !== false), inSt = raw.filter(r => lkCond.st[stKey('leak', r)] !== false);
+        const n = raw.filter(lkCondOk).length;
+        const chk = (key, on, label, cnt, dot) => `<label class="nm-cond-c ${on ? '' : 'off'}"><input type="checkbox" data-lkc="${key}" ${on ? 'checked' : ''}>${dot ? `<span class="nm-dot" style="background:${dot}"></span>` : ''}<span>${label}</span><small>${cnt}</small></label>`;
+        return `<div class="nm-cond np">
+            <b class="nm-cond-t"><i class="fa-solid fa-filter"></i> 조건</b>
+            <span class="nm-cond-g"><span class="nm-cond-l">상태</span>${KINDS.leak.status.map(x => chk('st:' + x.k, lkCond.st[x.k] !== false, esc(x.n), inTeam.filter(r => stKey('leak', r) === x.k).length, x.c)).join('')}</span>
+            <span class="nm-cond-g"><span class="nm-cond-l">담당</span>${LK_TEAMS.map(t => chk('team:' + t.k, lkCond.team[t.k] !== false, `${t.n}${t.d ? ` <em>(${t.d})</em>` : ''}`, inSt.filter(r => lkTeam(r) === t.k).length)).join('')}</span>
+            <span class="nm-cond-n"><b>${n}</b> / ${raw.length}건</span>
+            ${lkCondOn() ? '<button type="button" class="nm-cond-clr" data-lkc-clr title="조건을 모두 풀고 전체 보기">✕ 조건 해제</button>' : ''}
+        </div>`;
+    }
+    function lkList(y, raw) {
+        const all = lkListAll(y);
+        all.forEach((r, i) => { r._seq = i + 1; });
+        return raw ? all : all.filter(lkCondOk);
+    }
+    function lkListAll(y) {
         return records('leak').filter(r => inYear(r, y)).sort((a, b) => {
             const fa = a.f || {}, fb = b.f || {};
             const sa = parseFloat(fa.sno), sb = parseFloat(fb.sno);
@@ -2448,7 +2491,7 @@
         });
     }
     function numOf(k, r, all) {
-        if (k === 'leak') { const n = parseFloat(((r && r.f) || {}).sno); if (isFinite(n)) return n; }
+        if (k === 'leak') { const n = parseFloat(((r && r.f) || {}).sno); if (isFinite(n)) return n; if (r && r._seq) return r._seq; }
         const i = all.indexOf(r);
         return (i >= 0 ? i : all.findIndex(x => x.id === r.id)) + 1;   // 목록을 새로 읽은 경우에도 같은 번호
     }
@@ -2477,7 +2520,8 @@
         const by = new Map();
         list.forEach(r => { const b = lkBlk((r.f || {}).blk); if (!by.has(b)) by.set(b, []); by.get(b).push(r); });
         const extra = [...by.keys()].filter(b => !LK_BLOCKS.includes(b)).sort((x, y) => (x === NO_BLK) - (y === NO_BLK) || natCmp(x, y));
-        return [...LK_BLOCKS, ...extra].map(b => ({ b, arr: by.get(b) || [] }));
+        // 담당 팀을 골랐으면 그 팀 블록만 (기록이 있는 블록은 늘 보임)
+        return [...LK_BLOCKS, ...extra].filter(b => by.has(b) || lkCond.team[lkTeamOfBlk(b)] !== false).map(b => ({ b, arr: by.get(b) || [] }));
     }
     function lkSummaryHtml(list, all, pick) {
         const picked = (reportState && reportState.picked) || new Set();
@@ -2489,7 +2533,7 @@
         }).join('') || `<tr>${pick ? '<td class="np"></td>' : ''}${'<td>&nbsp;</td>'.repeat(20)}</tr>`.repeat(15);
         return `<div class="bv-sum lk-sum">
             <div class="bv-sum-title">김해시 누수탐사 적출조서</div>
-            <div class="bv-org">김해시 상수도관망 전문유지관리 용역</div>
+            <div class="bv-org lk-org">${lkCondLabel() ? `<span class="lk-cond-lbl">조건: ${esc(lkCondLabel())} (${list.length}건)</span>` : '<span></span>'}<span>김해시 상수도관망 전문유지관리 용역</span></div>
             <table class="bv-st lk-st"><colgroup>${pick ? '<col class="np" style="width:46px">' : ''}${LK_COLW.map(w => `<col style="width:${(w / tw * 100).toFixed(2)}%">`).join('')}</colgroup>
                 <thead><tr class="lk-h1">${pick ? '<th class="np bv-pick" rowspan="2">선택</th>' : ''}<th colspan="13">누수탐사 적출 내역</th><th colspan="7" class="lk-rep-h">누수복구 내역</th></tr>
                 <tr class="lk-h2">${LK_HEAD_H.map((h, i) => `<th class="${i >= 13 ? 'lk-rep-h' : ''}">${h}</th>`).join('')}</tr></thead>
@@ -2522,7 +2566,7 @@
         const tbl = (body) => `<table class="bv-st lk-tt">${cols}${head}<tbody>${body.join('')}</tbody></table>`;
         return `<div class="bv-sum lk-tally" style="--lk-rh:${rh}mm">
             <div class="bv-sum-title">김해시 누수탐사 블록별 누계</div>
-            <div class="lk-tally-sub"><span>${esc(period)} · ${rows.length}개 블록</span><span>김해시 상수도관망 전문유지관리 용역</span></div>
+            <div class="lk-tally-sub"><span>${esc(period)} · ${rows.length}개 블록${lkCondLabel() ? ` · 조건: ${esc(lkCondLabel())}` : ''}</span><span>김해시 상수도관망 전문유지관리 용역</span></div>
             <div class="lk-tally-cols">${tbl(L)}${tbl(R)}</div>
         </div>`;
     }
@@ -2593,6 +2637,8 @@
         .lk-st td{padding:2px 2px}
         .lk-st th.lk-rep-h{background:#DDE7F3}
         .lk-st tr.st-false td{color:#94A3B8}
+        .lk-org{display:flex;justify-content:space-between;align-items:flex-end;gap:10px}
+        .lk-cond-lbl{color:#B91C1C;text-align:left}
         .lk-tally{width:194mm;margin:0 auto;padding:0}
         .lk-tally .bv-sum-title{margin:0 0 3mm}
         .lk-tally-sub{display:flex;justify-content:space-between;font-size:8.5pt;font-weight:700;margin-bottom:1.5mm}
@@ -2798,7 +2844,8 @@
             try { const g = JSON.parse(localStorage.getItem(LS_REP_GEO) || 'null'); if (g && g.w > 200) applyGeo(el, g); } catch (e) {}
         }
         el.classList.remove('min');
-        const title = `${layerName(k)} ${type === 'tally' ? '블록별 누계' : type === 'summary' ? '총괄조서' : '대장'}${y !== 'all' ? ` (${y}년)` : ''}`;
+        const title = `${layerName(k)} ${type === 'tally' ? '블록별 누계' : type === 'summary' ? '총괄조서' : '대장'}${y !== 'all' ? ` (${y}년)` : ''}${isLk && lkCondLabel() ? ` [${lkCondLabel()}]` : ''}`;
+        const lkRaw = isLk ? lkList(y, true) : null;
         const st = reportState;
         let body = '', empty = false, usAll = null, lv = null, bvIx = null, lkAll = null;
         const ledBar = (lvv) => `<div class="nm-led-bar np">
@@ -2811,13 +2858,13 @@
             ensureBvCss(); ensureLkCss();
             lkAll = lkList(y);
             empty = !lkAll.length;
-            body = `<div class="nm-ledger-wrap bv-sum-wrap lk-tally-wrap">${lkTallyHtml(lkAll, true)}</div>`;
+            body = lkCondHtml(lkRaw) + `<div class="nm-ledger-wrap bv-sum-wrap lk-tally-wrap">${lkTallyHtml(lkAll, true)}</div>`;
         } else if (isLk && type === 'summary') {
             // 누수 총괄조서 = LIST '김해시 누수탐사 적출조서' + 누수복구 내역
             ensureBvCss(); ensureLkCss();
             lkAll = lkList(y);
             empty = !lkAll.length;
-            body = `<div class="nm-ledger-wrap bv-sum-wrap lk-sum-wrap">${lkSummaryHtml(lkAll, lkAll, true)}</div>`;
+            body = lkCondHtml(lkRaw) + `<div class="nm-ledger-wrap bv-sum-wrap lk-sum-wrap">${lkSummaryHtml(lkAll, lkAll, true)}</div>`;
         } else if (isLk) {
             // 누수 대장 = 건별 A4 가로 (누수탐사 보고서 | 누수복구 내역)
             ensureLkCss();
@@ -2826,7 +2873,7 @@
             empty = !lkAll.length;
             if (st.one && !lkAll.some(r => r.id === st.one)) st.one = null;
             const show = st.one ? lkAll.filter(r => r.id === st.one) : lv.show;
-            body = (empty ? '' : ledBar(lv)) + `<div class="lk-pages">${empty ? lkSheet({ id: '', f: {} }, [], null) : show.map(r => lkSheet(r, lkAll, photoCache.get(r.id))).join('')}</div>`;
+            body = lkCondHtml(lkRaw) + (empty ? '' : ledBar(lv)) + `<div class="lk-pages">${empty ? lkSheet({ id: '', f: {} }, [], null) : show.map(r => lkSheet(r, lkAll, photoCache.get(r.id))).join('')}</div>`;
         } else if (isBv && type === 'summary') {
             // 경계밸브 총괄조서 = 블록별 현황 + 전체 목록(밸브 관리번호·번호)
             ensureBvCss();
@@ -2877,7 +2924,7 @@
         const pickN = st.picked.size;
         const canPick = !isAging && type !== 'ledger';
         const layerOpts = [...Object.keys(KINDS), 'aging'].map(x => `<option value="${x}" ${x === k ? 'selected' : ''}>${layerName(x)}</option>`).join('');
-        const emptyNote = empty && !(isAging && type !== 'ledger') ? `<div class="nm-empty-note np"><i class="fa-solid fa-circle-info"></i> 아직 기록이 없어 빈 양식을 보여 줍니다. 인쇄·PDF 로 빈 양식을 뽑을 수 있습니다.</div>` : '';
+        const emptyNote = empty && !(isAging && type !== 'ledger') ? `<div class="nm-empty-note np"><i class="fa-solid fa-circle-info"></i> ${isLk && lkRaw.length ? '고른 조건에 맞는 기록이 없어 빈 양식을 보여 줍니다. 위 조건을 바꿔 보세요.' : '아직 기록이 없어 빈 양식을 보여 줍니다. 인쇄·PDF 로 빈 양식을 뽑을 수 있습니다.'}</div>` : '';
         const help = type === 'ledger'
             ? (isLk ? '한 건에 A4 가로 한 장 (누수탐사 보고서 | 누수복구 내역) · 누르면 지도에서 위치 (두 번 누르면 입력창) · 누수위치도는 비어 있으면 자동으로 그림 · 출력 번호(탐사번호)를 적으면 그 번호만'
                 : isBv ? '블록마다 현황표·위치도 한 장 → 한 장에 2개소씩 · 표 줄·대장을 누르면 지도에서 위치 (두 번 누르면 입력창) · 위치도는 비어 있으면 자동으로 그림 · 출력 번호(총괄 번호)를 적으면 그 번호만'
@@ -2924,6 +2971,10 @@
         $('nmRepKind').onchange = (e) => { setActiveLayer(e.target.value); openReport(type, e.target.value, 'all'); };
         const doPrint = () => (isLk ? printLk(type, y, title) : isBv ? printBv(type, y, title) : isUs ? printUnused(type, y, title, null, k) : printReport(title, type, k, y));
         $('nmRepPrint').onclick = doPrint;
+        // 누수 조건(상태 × 담당 팀): 바꾸면 누계·총괄조서·대장·인쇄·엑셀이 모두 그 조건으로
+        el.querySelectorAll('[data-lkc]').forEach(c => c.onchange = () => { const [g, v] = c.dataset.lkc.split(':'); lkCond[g][v] = c.checked; saveLkCond(); st.one = null; openReport(type, k, y); });
+        const lcc = el.querySelector('[data-lkc-clr]');
+        if (lcc) lcc.onclick = () => { lkCond.st = {}; lkCond.team = {}; saveLkCond(); openReport(type, k, y); };
         $('nmRepAll').onclick = async () => {
             const b = $('nmRepAll'), old = b.innerHTML;
             const tip = $('nmPdfTip');

@@ -13663,3 +13663,19 @@ body.qg-open .field-add-bar { top: calc(var(--qg-bottom, 56px) + 8px) !important
 .nm-sty-reset:hover { background: #F1F5F9; }
 body.dark-mode .nm-sty { background: #1E293B; border-color: #334155; color: #E2E8F0; }
 body.dark-mode .nm-sty-reset { background: #0F172A; color: #E2E8F0; border-color: #475569; }
+
+/* 누수 조건 선택 막대 (2026-12-08): 상태 × 담당 팀 */
+.nm-cond { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 0 0 8px; padding: 7px 10px; background: #FFFFFF; border: 1px solid #CBD5E1; border-radius: 8px; font-size: 12px; color: #1E293B; }
+.nm-cond-t { color: #B91C1C; font-size: 12.5px; }
+.nm-cond-g { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.nm-cond-l { font-weight: 800; color: #475569; margin-right: 2px; }
+.nm-cond-c { display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border: 1px solid #E2E8F0; border-radius: 14px; background: #F8FAFC; cursor: pointer; user-select: none; }
+.nm-cond-c input { width: 13px; height: 13px; margin: 0; accent-color: #DC2626; }
+.nm-cond-c em { font-style: normal; color: #64748B; font-size: 11px; }
+.nm-cond-c small { font-weight: 800; color: #334155; background: #E2E8F0; border-radius: 8px; padding: 0 5px; font-size: 10.5px; }
+.nm-cond-c.off { opacity: 0.55; background: #FFFFFF; }
+.nm-cond-n { margin-left: auto; color: #475569; }
+.nm-cond-n b { color: #B91C1C; font-size: 13px; }
+.nm-cond-clr { border: 1px solid #FCA5A5; background: #FEF2F2; color: #B91C1C; border-radius: 6px; padding: 2px 8px; font-size: 11.5px; cursor: pointer; }
+body.dark-mode .nm-cond { background: #1E293B; border-color: #334155; color: #E2E8F0; }
+body.dark-mode .nm-cond-c { background: #0F172A; border-color: #334155; }
