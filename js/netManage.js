@@ -118,33 +118,32 @@
             ],
             sections: [{ k: 'base', t: '기본' }, { k: 'gis', t: '관망도현황', cols: 3 }, { k: 'field', t: '현장현황', cols: 3 }, { k: 'content', t: '내용' }]
         },
-        // 관망도보완(2026-12-07): 선(관로 누락·위치·속성) / 점(밸브 등 시설 추가·이동) 둘 다. geom 이 붙은 항목은 그 모양 기록에만 보임
+        // 관망도보완(2026-12-08 양식 = 사용자 제공 '김해시 관망도보완.pdf'): 총괄조서 '관망도 보완조서'(목록) · 대장 '관망도 보완대장'(건별, 보완전·보완후·현장사진)
+        // 선(관로) / 점(밸브 등) 둘 다. 보완전 = 지금 관망도, 보완후 = 같은 축척에 그린 관로·밸브를 빨강으로 (비워 두면 대장에서 그때 그림)
         netfix: {
             name: '관망도보완', short: '보완', color: '#7C3AED', prefix: 'N', view: 'NET_FIX', icon: 'fa-pen-ruler', geom: 'ln', bothGeom: true,
-            dateLabel: '확인일',
+            dateLabel: '날짜', addrPref: 'parcel', shortBlk: true, photos: true, sheet: true, nf: true,
+            phSlots: [{ k: 'b', t: '보완전 (비우면 지금 관망도)', n: 1, gis: true }, { k: 'a', t: '보완후 (비우면 그린 관로·밸브를 빨강으로)', n: 1, gis: true }, { k: 's', t: '현장사진', n: 6 }],
+            gisOpt: { base: 'base', w: 950, h: 680, zmax: 20.5, fit: 0.6, fade: 0.3 },   // 대상이 그림의 약 60% (짧은 관로·밸브는 줌 20.5 까지)
             status: [{ k: 'todo', n: '보완대상', c: '#7C3AED' }, { k: 'done', n: '반영완료', c: '#16A34A' }],
             fields: [
-                { k: 'date', l: '확인일', type: 'date', req: true, sec: 'base' },
-                { k: 'addr', l: '주소', type: 'text', auto: 'addr', wide: true, sec: 'base' },
-                { k: 'blk', l: '블록', type: 'text', auto: 'blk', sec: 'base' },
-                { k: 'ref', l: '대상 관리번호', type: 'text', auto: 'ref', sec: 'base' },
-                { k: 'ftype', l: '보완 유형', type: 'select', group: true, sec: 'base',
-                    opts: ['관로 누락', '관로 위치 오류', '관로 속성 오류', '관로 철거(폐관)', '밸브 누락', '밸브 위치 오류', '밸브 속성 오류', '밸브 철거', '기타'],
-                    optsBy: { ln: ['관로 누락', '관로 위치 오류', '관로 속성 오류', '관로 철거(폐관)', '기타'], pt: ['밸브 누락', '밸브 위치 오류', '밸브 속성 오류', '밸브 철거', '기타'] } },
+                { k: 'date', l: '날짜', type: 'date', req: true, sec: 'base' },
+                { k: 'blk', l: '블록명', type: 'text', auto: 'blk', sec: 'base' },
+                { k: 'addr', l: '위치(주소)', type: 'text', auto: 'addr', wide: true, sec: 'base', ph: '예: 부원동 775' },
+                { k: 'gubun', l: '구분', type: 'select', opts: ['관망도 미상', '관망도 상이', '관로재원 상이', '신규밸브', '신규관로', '관로 철거', '밸브 철거'], custom: true, group: true, sec: 'base' },
                 { k: 'fac', l: '시설 종류', type: 'select', geom: 'pt', group: true, sec: 'base', opts: ['제수밸브', '소화전', '공기밸브', '퇴수밸브', '감압밸브', '역지밸브', '안전밸브', '유량계', '기타'] },
-                { k: 'how', l: '확인 방법', type: 'select', opts: ['현장 확인', '준공도면', '관로 탐사', '기타'], group: true, sec: 'base' },
-                { k: 'mat', l: '관종', type: 'text', auto: 'mat', sec: 'gis' },
-                { k: 'dia', l: '관경', type: 'num', auto: 'dia', sec: 'gis' },
-                { k: 'gyear', l: '설치년도', type: 'text', auto: 'year', sec: 'gis' },
-                { k: 'fmat', l: '관종', type: 'select', opts: PIPE_MATS, custom: true, geom: 'ln', sec: 'fix' },
-                { k: 'fdia', l: '관경', type: 'select', opts: PIPE_DIAS, custom: true, num: true, sec: 'fix' },
-                { k: 'fyear', l: '설치년도', type: 'num', sec: 'fix' },
-                { k: 'len', l: '연장(m)', type: 'num', auto: 'len', sum: true, geom: 'ln', sec: 'fix' },
-                { k: 'content', l: '보완 내용', type: 'area', wide: true, sec: 'content' },
-                { k: 'adate', l: '반영일', type: 'date', sec: 'content' },
-                { k: 'memo', l: '비고', type: 'area', wide: true, sec: 'content' }
+                { k: 'len', l: '관로연장(m)', type: 'num', auto: 'len', sum: true, sec: 'base' },
+                { k: 'ref', l: '대상 관리번호', type: 'text', auto: 'ref', sec: 'base' },
+                { k: 'gmat', l: '관종', type: 'text', auto: 'mat', sec: 'gis' },
+                { k: 'gdia', l: '관경', type: 'num', auto: 'dia', sec: 'gis' },
+                { k: 'gdep', l: '심도', type: 'num', auto: 'dep', sec: 'gis' },
+                { k: 'fmat', l: '관종', type: 'select', opts: [...PIPE_MATS, 'SRS'], custom: true, group: true, sec: 'field' },
+                { k: 'fdia', l: '관경', type: 'select', opts: PIPE_DIAS, custom: true, num: true, sec: 'field' },
+                { k: 'fdep', l: '심도', type: 'num', sec: 'field' },
+                { k: 'content', l: '보완내용 (한 줄에 한 항목, 첫 줄은 총괄조서에 들어감)', type: 'area', rows: 4, wide: true, sec: 'content', ph: '예:\n관망도 관종 기입 (PVC 40mm)\n누수수리 중 노후관 확인\n일부 관로 교체 (PE 40mm)' },
+                { k: 'adate', l: '관망도 반영일', type: 'date', sec: 'content' }
             ],
-            sections: [{ k: 'base', t: '기본' }, { k: 'gis', t: '관망도현황 (지금 GIS 값)', cols: 3 }, { k: 'fix', t: '보완 내용 (현장 확인 값)', cols: 3 }, { k: 'content', t: '내용' }]
+            sections: [{ k: 'base', t: '기본', cols: 2 }, { k: 'gis', t: '관망도현황', cols: 3 }, { k: 'field', t: '현장현황', cols: 3 }, { k: 'content', t: '보완내용' }]
         }
     };
     // 기록 모양(pt·ln)에 맞는 항목: geom 이 다른 항목은 빼고, optsBy 가 있으면 그 모양의 선택지로
@@ -224,6 +223,11 @@
             const f = { ...r.f, gmat: r.f.mat || '', gdia: r.f.dia || '', rnote: r.f.firm || '' };
             return { ...r, f };
         }
+        // 관망도보완 예전 기본 틀(보완 유형·관종·관경·설치년도·확인 방법·비고)은 새 양식 이름으로
+        if (k === 'netfix' && r.f && r.f.gubun === undefined && (r.f.ftype || r.f.mat || r.f.dia || r.f.memo || r.f.how)) {
+            const f = r.f;
+            return { ...r, f: { ...f, gubun: f.ftype || '', gmat: f.gmat || f.mat || '', gdia: f.gdia || f.dia || '', content: [f.content, f.memo, f.how ? '확인 방법: ' + f.how : ''].filter(Boolean).join('\n') } };
+        }
         if (k !== 'unused' || !r.f) return r;
         const f = r.f;
         if (['gmat', 'gdia', 'gubun', 'content', 'fmat'].some(x => f[x] !== undefined)) return r;
@@ -288,6 +292,43 @@
         if (v) Object.keys(v).forEach(k => { if (vis[k]) Object.assign(vis[k], v[k]); });
     } catch (e) {}
     function saveVis() { try { localStorage.setItem(LS_VIS, JSON.stringify(vis)); } catch (e) {} }
+    // ───── 관리 레이어 모양 (2026-12-08 사용자 요청): 상태별 색 · 선 굵기 · 심볼 크기 · 완료 전 점선 (기본값 = 예전 모양) ─────
+    const LS_STY = 'net_manage_style_v1';
+    const STY_DEF = {};
+    Object.keys(KINDS).forEach(k => { STY_DEF[k] = { col: Object.fromEntries(KINDS[k].status.map(s => [s.k, s.c])), lw: 5, pr: 7, dash: true }; });
+    STY_DEF.aging = { col: { hi: '#DC2626', mid: '#F59E0B', lo: '#FBBF24' }, lw: 5 };
+    const styCopy = (k) => JSON.parse(JSON.stringify(STY_DEF[k]));
+    const sty = {};
+    Object.keys(STY_DEF).forEach(k => { sty[k] = styCopy(k); });
+    const okCol = (c) => /^#[0-9a-f]{6}$/i.test(String(c || ''));
+    try {
+        const v = JSON.parse(localStorage.getItem(LS_STY) || 'null') || {};
+        Object.keys(v).forEach(k => {
+            if (!sty[k] || !v[k]) return;
+            const o = v[k];
+            Object.keys(o.col || {}).forEach(c => { if (c in sty[k].col && okCol(o.col[c])) sty[k].col[c] = o.col[c]; });
+            if (+o.lw > 0) sty[k].lw = +o.lw;
+            if (+o.pr > 0 && 'pr' in sty[k]) sty[k].pr = +o.pr;
+            if (typeof o.dash === 'boolean' && 'dash' in sty[k]) sty[k].dash = o.dash;
+        });
+    } catch (e) {}
+    // 상태 색은 KINDS 에 바로 넣음 → 지도·레이어 창·목록 점이 모두 같은 색
+    function applyStyColors() { Object.keys(KINDS).forEach(k => KINDS[k].status.forEach(s => { s.c = sty[k].col[s.k] || STY_DEF[k].col[s.k]; })); }
+    applyStyColors();
+    function saveSty() { try { localStorage.setItem(LS_STY, JSON.stringify(sty)); } catch (e) {} }
+    const styOpen = new Set();   // 모양 설정을 펼친 레이어 (화면에서만)
+    function styHtml(k) {
+        const S = sty[k], isA = k === 'aging';
+        const cols = isA ? [['hi', '70점 이상'], ['mid', '50~69점'], ['lo', '50점 미만']] : KINDS[k].status.map(x => [x.k, x.n]);
+        const rng = (key, lab, mn, mx) => `<label class="nm-sty-rng"><span>${lab}</span><input type="range" min="${mn}" max="${mx}" step="0.5" data-rng="${k}:${key}" value="${S[key]}"><b>${S[key]}</b></label>`;
+        return `<div class="nm-sty">
+            <div class="nm-sty-cols">${cols.map(([c, n]) => `<label class="nm-sty-col" title="${esc(n)} 색 바꾸기"><input type="color" data-col="${k}:${c}" value="${S.col[c]}"><span>${esc(n)}</span></label>`).join('')}</div>
+            ${rng('lw', '선 굵기', 1, 14)}
+            ${isA ? '' : rng('pr', '심볼 크기', 3, 16)}
+            <div class="nm-sty-foot">${isA ? '<span></span>' : `<label class="nm-sty-chk"><input type="checkbox" data-dash="${k}" ${S.dash ? 'checked' : ''}> 완료 전 선은 점선</label>`}
+                <button type="button" class="nm-sty-reset" data-styreset="${k}" title="색·굵기·크기를 처음 값으로">기본값</button></div>
+        </div>`;
+    }
     // 레이어 창에서 이름을 눌러 고른 레이어 = [총괄조서]·[대장] 대상 (leak·unused·netfix·aging)
     let activeLayer = null;
     try { activeLayer = localStorage.getItem('net_manage_active_v1') || null; } catch (e) {}
@@ -332,16 +373,17 @@
         visibleRecords().forEach(r => {
             if (!r.g) return;
             const s = statusOf(r.kind, stKey(r.kind, r));
+            const S = sty[r.kind], lw = S.lw, pr = S.pr;
             const sel = r.id === selectedId;
             if (r.g.t === 'pt') {
                 L.circleMarker([r.g.lat, r.g.lng], {
-                    renderer, interactive: false, radius: sel ? 10 : 7,
+                    renderer, interactive: false, radius: sel ? pr + 3 : pr,
                     color: sel ? '#FFEB00' : '#FFFFFF', weight: sel ? 4 : 2, fillColor: s.c, fillOpacity: 0.95
                 }).addTo(g);
             } else if (r.g.c && r.g.c.length >= 2) {
-                if (sel) L.polyline(r.g.c, { renderer, interactive: false, color: '#FFEB00', weight: 11, opacity: 0.9 }).addTo(g);
-                L.polyline(r.g.c, { renderer, interactive: false, color: '#FFFFFF', weight: 8, opacity: 0.9 }).addTo(g);
-                L.polyline(r.g.c, { renderer, interactive: false, color: s.c, weight: 5, opacity: 1, dashArray: stKey(r.kind, r) === 'done' ? null : '10 6' }).addTo(g);
+                if (sel) L.polyline(r.g.c, { renderer, interactive: false, color: '#FFEB00', weight: lw + 6, opacity: 0.9 }).addTo(g);
+                L.polyline(r.g.c, { renderer, interactive: false, color: '#FFFFFF', weight: lw + 3, opacity: 0.9 }).addTo(g);
+                L.polyline(r.g.c, { renderer, interactive: false, color: s.c, weight: lw, opacity: 1, dashArray: S.dash && stKey(r.kind, r) !== 'done' ? `${Math.round(lw * 2)} ${Math.round(lw * 1.2)}` : null }).addTo(g);
             }
         });
         drawAging();
@@ -354,6 +396,7 @@
         const recs = visibleRecords();
         recs.forEach(r => {
             if (!r.g || r.g.t !== 'pt') return;
+            bd = Math.max(bd, sty[r.kind].pr + 4);
             const q = mp.latLngToContainerPoint([r.g.lat, r.g.lng]);
             const d = Math.hypot(q.x - cp.x, q.y - cp.y);
             if (d < bd) { bd = d; best = r; }
@@ -361,6 +404,7 @@
         if (best) return best;
         bd = isTouch() ? 12 : 7;
         recs.forEach(r => {
+            if (r.g && r.g.t === 'ln') bd = Math.max(bd, sty[r.kind].lw / 2 + 4);
             if (!r.g || r.g.t !== 'ln' || !r.g.c) return;
             let prev = mp.latLngToContainerPoint(r.g.c[0]);
             for (let j = 1; j < r.g.c.length; j++) {
@@ -427,12 +471,14 @@
                     ${window.QgEdit && window.QgEdit.isEditing && window.QgEdit.isEditing('nm:' + k) ? `<span class="glc-edit-pencil" title="편집 중">${window.QgEdit.pencilSvg}</span>` : ''}<span class="nm-layer-name">${esc(K.name)}</span></button></span>
                 <span class="nm-layer-cnt">${all.length}</span>
                 <span class="nm-layer-acts">
+                <button type="button" class="nm-ic-btn ${styOpen.has(k) ? 'on' : ''}" data-sty="${k}" title="색·선 굵기·심볼 크기"><i class="fa-solid fa-palette"></i></button>
                 <button type="button" class="nm-ic-btn" data-shp="${k}" title="${esc(K.name)} SHP 내보내기"><i class="fa-solid fa-file-export"></i></button>
                 <button type="button" class="nm-ic-btn" data-open="${k}" title="목록 보기"><i class="fa-solid fa-chevron-${vis[k].open ? 'up' : 'down'}"></i></button>
                 </span>
             </div>
+            ${styOpen.has(k) ? styHtml(k) : ''}
             ${showSubs ? `<div class="nm-subs">${K.status.map(s => `<label class="nm-sub"><input type="checkbox" data-sub="${k}:${s.k}" ${vis[k][s.k] !== false ? 'checked' : ''}>
-                <span class="nm-dot" style="background:${s.c}"></span><span>${esc(s.n)}</span><b>${cnt[s.k] || 0}</b></label>`).join('')}</div>` : ''}
+                <span class="nm-dot" data-dot="${k}:${s.k}" style="background:${s.c}"></span><span>${esc(s.n)}</span><b>${cnt[s.k] || 0}</b></label>`).join('')}</div>` : ''}
             ${showGeo ? `<div class="nm-subs nm-geo">${['ln', 'pt'].map(gt => `<span class="nm-sub"><input type="checkbox" data-geo="${k}:${gt}" ${vis[k]['g_' + gt] !== false ? 'checked' : ''} title="지도에 보이기">
                 <span class="nm-geo-ic ${gt}"></span><span>${gt === 'ln' ? '선' : '점'} 레이어${k === 'netfix' ? (gt === 'ln' ? ' (관로)' : ' (밸브 등)') : ''}</span><b>${gc[gt]}</b>
                 <button type="button" class="nm-ic-btn sm" data-shpg="${k}:${gt}" title="${esc(K.name)} ${gt === 'ln' ? '선' : '점'} 레이어만 SHP 로 내보내기" ${gc[gt] ? '' : 'disabled'}><i class="fa-solid fa-file-export"></i></button></span>`).join('')}</div>` : ''}
@@ -455,8 +501,10 @@
                     <button type="button" class="nm-layer-sel" data-sel="aging" title="이 레이어 선택 (총괄조서·대장 대상)"><span class="nm-layer-ic" style="background:#F59E0B"><i class="fa-solid fa-clock-rotate-left"></i></span>
                     <span class="nm-layer-name">노후관선정</span></button></span>
                 <span class="nm-layer-cnt">${res.length}</span>
+                <button type="button" class="nm-ic-btn ${styOpen.has('aging') ? 'on' : ''}" data-sty="aging" title="색·선 굵기"><i class="fa-solid fa-palette"></i></button>
                 <button type="button" class="nm-ic-btn" id="nmAgingShp" title="선정 결과 SHP 내보내기" ${res.length ? '' : 'disabled'}><i class="fa-solid fa-file-export"></i></button>
             </div>
+            ${styOpen.has('aging') ? styHtml('aging') : ''}
             <div class="nm-aging-run">
                 <select class="nm-sel" id="nmAgingBlk"><option value="">블록 선택…</option>${blocks.map(b => `<option ${b === aging.blk ? 'selected' : ''}>${esc(b)}</option>`).join('')}</select>
                 <button type="button" class="nm-ic-btn strong" id="nmAgingRun" title="선택한 블록에서 노후관 선정"><i class="fa-solid fa-play"></i></button>
@@ -506,6 +554,23 @@
         box.querySelectorAll('[data-vis]').forEach(c => c.onchange = () => { vis[c.dataset.vis].on = c.checked; saveVis(); drawMap(); renderPanel(); });
         box.querySelectorAll('[data-sub]').forEach(c => c.onchange = () => { const [k, s] = c.dataset.sub.split(':'); vis[k][s] = c.checked; saveVis(); drawMap(); renderPanel(); });
         box.querySelectorAll('[data-open]').forEach(b => b.onclick = () => { const k = b.dataset.open; vis[k].open = !vis[k].open; saveVis(); renderPanel(); });
+        // 모양(색·굵기·크기): 움직이는 동안은 지도만 다시 그림(한 프레임에 한 번), 놓으면 저장
+        let styRaf = 0;
+        const redraw = () => { cancelAnimationFrame(styRaf); styRaf = requestAnimationFrame(drawMap); };
+        box.querySelectorAll('[data-sty]').forEach(b => b.onclick = () => { const k = b.dataset.sty; if (styOpen.has(k)) styOpen.delete(k); else styOpen.add(k); renderPanel(); });
+        box.querySelectorAll('[data-col]').forEach(inp => {
+            const [k, c] = inp.dataset.col.split(':');
+            inp.oninput = () => { sty[k].col[c] = inp.value; applyStyColors(); redraw(); box.querySelectorAll(`.nm-dot[data-dot="${k}:${c}"]`).forEach(d => { d.style.background = inp.value; }); };
+            inp.onchange = () => { inp.oninput(); saveSty(); renderPanel(); };
+        });
+        box.querySelectorAll('[data-rng]').forEach(inp => {
+            const [k, key] = inp.dataset.rng.split(':');
+            inp.oninput = () => { sty[k][key] = +inp.value; const b = inp.parentNode.querySelector('b'); if (b) b.textContent = inp.value; redraw(); };
+            inp.onchange = () => { inp.oninput(); saveSty(); };
+            inp.ondblclick = () => { inp.value = STY_DEF[k][key]; inp.onchange(); };   // 두 번 누르면 처음 값
+        });
+        box.querySelectorAll('[data-dash]').forEach(c => c.onchange = () => { sty[c.dataset.dash].dash = c.checked; saveSty(); drawMap(); });
+        box.querySelectorAll('[data-styreset]').forEach(b => b.onclick = () => { const k = b.dataset.styreset; sty[k] = styCopy(k); applyStyColors(); saveSty(); drawMap(); renderPanel(); });
         box.querySelectorAll('[data-shp]').forEach(b => b.onclick = () => openShpDialog([b.dataset.shp + ':ln', b.dataset.shp + ':pt']));
         box.querySelectorAll('[data-shpg]').forEach(b => b.onclick = () => { const [k, gt] = b.dataset.shpg.split(':'); exportShp([{ k, gt }], `${KINDS[k].name}_${GEOM_NAME[gt]}_SHP_${today()}`); });
         box.querySelectorAll('[data-geo]').forEach(c => c.onchange = () => { const [k, gt] = c.dataset.geo.split(':'); vis[k]['g_' + gt] = c.checked; saveVis(); drawMap(); });
@@ -712,11 +777,12 @@
         if (!kind || !aging.on || !aging.results.length) { if (mp.hasLayer(aging.grp)) mp.removeLayer(aging.grp); return; }
         if (!mp.hasLayer(aging.grp)) aging.grp.addTo(mp);
         if (!renderer) renderer = L.canvas({ padding: 0.3 });
+        const S = sty.aging, lw = S.lw;
         aging.results.forEach(a => {
             const cs = a.item.coordinates || a.item.c;
             const sel = a.id === aging.sel;
-            L.polyline(cs, { renderer, interactive: false, color: sel ? '#FFEB00' : '#78350F', weight: sel ? 11 : 9, opacity: 0.55 }).addTo(aging.grp);
-            L.polyline(cs, { renderer, interactive: false, color: a.score >= 70 ? '#DC2626' : a.score >= 50 ? '#F59E0B' : '#FBBF24', weight: 5, opacity: 1 }).addTo(aging.grp);
+            L.polyline(cs, { renderer, interactive: false, color: sel ? '#FFEB00' : '#78350F', weight: sel ? lw + 6 : lw + 4, opacity: 0.55 }).addTo(aging.grp);
+            L.polyline(cs, { renderer, interactive: false, color: a.score >= 70 ? S.col.hi : a.score >= 50 ? S.col.mid : S.col.lo, weight: lw, opacity: 1 }).addTo(aging.grp);
         });
     }
     function agingHit(ll) {
@@ -1067,9 +1133,16 @@
             if (!fd.auto || fd.auto === 'addr' || !av[fd.auto]) return;
             let v = String(av[fd.auto]);
             if (fd.type === 'select' && fd.auto === 'mat') v = normMat(v);   // 선택 목록 이름으로 ('PE관'→PE, '닥타일주철관'→DCIP)
+            else if (K.nf && fd.auto === 'mat') v = normMat(v) || v;   // 관망도보완 관망도현황도 양식처럼 짧게 (미분류는 그대로)
             if (v) f[fd.k] = v;
         });
         if (kind === 'unused' && !f.gubun) f.gubun = '불용관';   // 구분 기본값
+        if (kind === 'netfix') {
+            // 점: 밸브에 붙였으면 '관망도 상이' + 그 밸브 종류, 아니면 '신규밸브' / 선: '관망도 미상'
+            const onValve = refItem && refItem.cde && /^VLV-|^ADD-/.test(String(refItem.id || ''));
+            if (!f.gubun) f.gubun = g.t === 'pt' ? (onValve ? '관망도 상이' : '신규밸브') : '관망도 미상';
+            if (g.t === 'pt' && !f.fac) f.fac = (onValve && Object.keys(FAC_CDE).find(n => FAC_CDE[n] === String(refItem.cde))) || '제수밸브';
+        }
         if (kind === 'leak') {   // 날씨 맑음 · 탐사자 = 마지막 입력자 · 탐사장비 = 최근 기록의 장비
             if (!f.weather) f.weather = '맑음';
             try { if (!f.surveyor) f.surveyor = localStorage.getItem('last_surveyor_name') || ''; } catch (e) {}
@@ -1204,7 +1277,7 @@
         let z = opt.zmax || (g.t === 'pt' ? 18 : 18.5);
         for (; z > 12; z -= 0.25) {
             const a = crs.latLngToPoint(bb.getNorthWest(), z), b = crs.latLngToPoint(bb.getSouthEast(), z);
-            if (b.x - a.x <= W * 0.45 && b.y - a.y <= H * 0.45) break;
+            if (b.x - a.x <= W * (opt.fit || 0.45) && b.y - a.y <= H * (opt.fit || 0.45)) break;
         }
         const c0 = crs.latLngToPoint(bb.getCenter(), z);
         const ox = c0.x - W / 2, oy = c0.y - H / 2;
@@ -1250,13 +1323,34 @@
             ctx.fillStyle = '#fff'; ctx.strokeStyle = '#111'; ctx.lineWidth = 1.5;
             ctx.fillRect(q[0] - 5, q[1] - 5, 10, 10); ctx.strokeRect(q[0] - 5, q[1] - 5, 10, 10);
         });
+        const sym = (cde, q, r) => {
+            if (typeof window.drawValveSymbol === 'function') { try { ctx.save(); window.drawValveSymbol(ctx, { cde }, q[0], q[1], r); ctx.restore(); return; } catch (e) { ctx.restore(); } }
+            ctx.fillStyle = '#fff'; ctx.strokeStyle = '#111'; ctx.lineWidth = 1.5; ctx.fillRect(q[0] - 5, q[1] - 5, 10, 10); ctx.strokeRect(q[0] - 5, q[1] - 5, 10, 10);
+        };
+        // 앞서 보완한 기록(관망도보완): 지금 관망도의 일부로 보고 빨강 (두 그림 모두)
+        (opt.extra || []).forEach(x => {
+            if (!x || !x.g) return;
+            if (x.g.t === 'pt') { const q = P(x.g.lat, x.g.lng); if (q[0] > -20 && q[1] > -20 && q[0] < W + 20 && q[1] < H + 20) sym(x.cde || 'SA200', q, 6.5); }
+            else line(x.g.c, '#E11D48', 2.4, 'rgba(255,255,255,.8)');
+        });
         // 대상: 빨강 (선은 굵은 선, 점·선 가운데에 별)
         const star = (x, y, r) => {
             ctx.beginPath();
             for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, rr = i % 2 ? r * 0.45 : r; ctx.lineTo(x + rr * Math.cos(a), y + rr * Math.sin(a)); }
             ctx.closePath(); ctx.fillStyle = '#EF4444'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.fill(); ctx.stroke();
         };
-        if (g.t === 'pt' && opt.mark === 'ring') {
+        if (opt.mark === 'none') {
+            // 관망도보완 보완전: 지금 관망도 그대로 (대상 표시 없음)
+        } else if (opt.mark === 'fix') {
+            // 관망도보완 보완후: 그린 관로는 빨간 선, 점은 그 시설 심볼 + 빨간 점선 동그라미
+            if (g.t === 'pt') {
+                const q = P(g.lat, g.lng);
+                sym(opt.cde || 'SA200', q, 8);
+                ctx.beginPath(); ctx.arc(q[0], q[1], 17, 0, Math.PI * 2);
+                ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.lineWidth = 5; ctx.stroke();
+                ctx.setLineDash([5, 4]); ctx.strokeStyle = '#E11D48'; ctx.lineWidth = 2.6; ctx.stroke(); ctx.setLineDash([]);
+            } else line(g.c, '#E11D48', 3.6, 'rgba(255,255,255,.9)');
+        } else if (g.t === 'pt' && opt.mark === 'ring') {
             // 누수위치도: 빨간 타원 (대장 양식처럼)
             const q = P(g.lat, g.lng);
             ctx.beginPath(); ctx.ellipse(q[0], q[1], 26, 17, 0, 0, Math.PI * 2);
@@ -1320,7 +1414,7 @@
     const phSlotsOf = (K) => (K && K.phSlots) || PH_SLOTS;
     function photoHtml(K) {
         return `<div class="nm-sec"><div class="nm-sec-t">사진 <small>(대장에 들어감)</small></div>
-            <div class="nm-ph-grid ${K && K.phSlots ? 'n' + phSlotsOf(K).length : ''}">${phSlotsOf(K).map(sl => `<div class="nm-ph-slot ${sl.n > 2 ? 'site' : ''}"><span>${sl.t}${sl.n > 1 ? ` <small>(최대 ${sl.n}장)</small>` : ''}${sl.k === 'b' ? ' <button type="button" class="nm-ph-gis" id="nmPhGis" title="그린 관로·밸브를 가운데 둔 관망도 현황(배경지도 + 관로·밸브) 그림을 넣기"><i class="fa-solid fa-map-location-dot"></i> 관망도 현황</button>' : ''}</span><div class="nm-ph-list" data-slot="${sl.k}"></div></div>`).join('')}</div></div>`;
+            <div class="nm-ph-grid ${K && K.phSlots ? 'n' + phSlotsOf(K).length : ''}">${phSlotsOf(K).map(sl => `<div class="nm-ph-slot ${sl.n > 2 ? 'site' : ''}"><span>${sl.t}${sl.n > 1 ? ` <small>(최대 ${sl.n}장)</small>` : ''}${sl.k === 'b' && !(K && K.nf) ? ' <button type="button" class="nm-ph-gis" id="nmPhGis" title="그린 관로·밸브를 가운데 둔 관망도 현황(배경지도 + 관로·밸브) 그림을 넣기"><i class="fa-solid fa-map-location-dot"></i> 관망도 현황</button>' : ''}</span><div class="nm-ph-list" data-slot="${sl.k}"></div></div>`).join('')}</div></div>`;
     }
     function renderPhEdit() {
         if (!phEdit) return;
@@ -1376,7 +1470,7 @@
                 ${!rec.g ? '<button type="button" class="fe-btn-wide" id="nmSetLoc"><i class="fa-solid fa-location-dot"></i> 위치 지정</button>' : ''}
                 ${rec.isNew ? '<button type="button" class="fe-btn-wide" id="nmCancel"><i class="fa-solid fa-xmark"></i> 취소</button>' : '<button type="button" class="fe-btn-wide danger" id="nmDelete"><i class="fa-solid fa-trash"></i> 삭제</button>'}
             </div>
-            <div class="fe-hint"><i class="fa-solid fa-circle-info"></i> ${K.lk ? '항목은 실제 양식(누수탐사 수리 대장: LIST·누수대장)과 같습니다. 관로를 누르면 구역번호·누수위치(지번)·추정관종·추정관경이 자동으로 들어가고, 누수복구 내역은 수리 후 적습니다. 누수위치도는 비워 두면 대장에서 자동으로 그립니다.' : K.bv ? '항목은 실제 양식(24년 경계밸브 보고서)과 같습니다. 밸브를 눌러 등록하면 관리번호·종류·개폐·구경·주소·블록이 자동으로 들어가고, 위치도(관망도)는 비워 두면 대장에서 자동으로 그립니다. 사진대지에는 원경·근경 2장을 넣습니다.' : K.sheet ? '항목은 실제 양식(총괄조서 \'불용관정비LIST\', 대장 \'불용관 정비대상 LIST\')과 같습니다. 관망도현황·주소·블록명은 그린 관로(또는 가까운 관로·밸브)에서 자동으로 채우고, 보완전에는 관망도 현황 그림이 들어갑니다.' : '지금 항목은 기본 틀입니다. 실제 조서·대장 양식에 맞춰 항목을 바꿀 예정입니다.'} <i class="fa-solid fa-wand-magic-sparkles"></i> 표시는 위치에서 자동으로 채운 값입니다.</div>`;
+            <div class="fe-hint"><i class="fa-solid fa-circle-info"></i> ${K.lk ? '항목은 실제 양식(누수탐사 수리 대장: LIST·누수대장)과 같습니다. 관로를 누르면 구역번호·누수위치(지번)·추정관종·추정관경이 자동으로 들어가고, 누수복구 내역은 수리 후 적습니다. 누수위치도는 비워 두면 대장에서 자동으로 그립니다.' : K.bv ? '항목은 실제 양식(24년 경계밸브 보고서)과 같습니다. 밸브를 눌러 등록하면 관리번호·종류·개폐·구경·주소·블록이 자동으로 들어가고, 위치도(관망도)는 비워 두면 대장에서 자동으로 그립니다. 사진대지에는 원경·근경 2장을 넣습니다.' : K.nf ? '항목은 실제 양식(김해시 관망도보완: 총괄조서 \'관망도 보완조서\', 대장 \'관망도 보완대장\')과 같습니다. 블록명·위치(지번)·관망도현황(관종·관경·심도)·관로연장은 그린 관로·밸브에서 자동으로 채우고, 현장현황과 보완내용을 적습니다. 보완전(지금 관망도)·보완후(그린 관로·밸브를 빨강으로)는 비워 두면 대장에서 같은 축척으로 자동으로 그립니다.' : K.sheet ? '항목은 실제 양식(총괄조서 \'불용관정비LIST\', 대장 \'불용관 정비대상 LIST\')과 같습니다. 관망도현황·주소·블록명은 그린 관로(또는 가까운 관로·밸브)에서 자동으로 채우고, 보완전에는 관망도 현황 그림이 들어갑니다.' : '지금 항목은 기본 틀입니다. 실제 조서·대장 양식에 맞춰 항목을 바꿀 예정입니다.'} <i class="fa-solid fa-wand-magic-sparkles"></i> 표시는 위치에서 자동으로 채운 값입니다.</div>`;
         if (K.photos) {
             const my = phEdit = { id: rec.id, K, b: [], a: [], s: [], dirty: false, loading: false };
             if (!rec.isNew && rec.ph && (rec.ph.b || rec.ph.a || rec.ph.s)) {
@@ -1399,7 +1493,7 @@
             };
             const gb = $('nmPhGis');
             if (gb) gb.onclick = (e) => { e.preventDefault(); if (my.b.length && !confirm(`${phSlotsOf(K)[0].t} 그림을 관망도 현황 그림으로 바꿀까요?`)) return; putGis(true); };
-            if (rec.isNew && rec.g && !K.bv && !K.lk) putGis(false);   // 경계밸브·누수는 저장하지 않고 대장에서 그때그때 그림
+            if (rec.isNew && rec.g && !K.bv && !K.lk && !K.nf) putGis(false);   // 경계밸브·누수는 저장하지 않고 대장에서 그때그때 그림
         } else phEdit = null;
         let curSt = st;
         container.querySelectorAll('.nm-st-btn').forEach(b => b.onclick = () => {
@@ -1714,23 +1808,34 @@
     function yymmdd(d) { const m = String(d || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? m[1].slice(2) + m[2] + m[3] : String(d || ''); }
     const dash = (v) => (v === undefined || v === null || String(v).trim() === '' ? '-' : String(v));
     function contentLines(s) { return String(s || '').split(/\r?\n/).map(x => x.replace(/^[\s·ㆍ•\-]+/, '').trim()).filter(Boolean); }
-    function usState(r) { if (!r.id) return ''; const n = statusOf('unused', r.st).n, a = ((r.f || {}).action || '').trim(); return a ? `${n} (${a})` : n; }
-    // 번호 = 등록 순서
-    function unusedList(y) {
-        return records('unused').filter(r => inYear(r, y)).sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')) || String(a.no || '').localeCompare(String(b.no || '')));
+    // 불용관·관망도보완 양식(같은 틀): 총괄조서 = 목록 표 / 대장 = 건별 A4 세로 (보완전·보완후·현장사진)
+    const US_FORM = {
+        unused: { list: '불용관정비LIST', sheet: '불용관 정비대상 LIST', last: '정비유무', content: '내용' },
+        netfix: { list: '관망도 보완조서', sheet: '관망도 보완대장', last: '관로연장', content: '보완내용' }
+    };
+    const usForm = (k) => US_FORM[k] || US_FORM.unused;
+    function nfLen(f) { const v = parseFloat(String((f && f.len) || '').replace(/m$/i, '')); return isFinite(v) && v > 0 ? `${(Math.round(v * 10) / 10).toFixed(1)}m` : '-'; }
+    function usState(r, k) {
+        if (!r.id) return '';
+        if (k === 'netfix') return nfLen(r.f);   // 관망도보완: 마지막 칸 = 관로연장
+        const n = statusOf('unused', r.st).n, a = ((r.f || {}).action || '').trim(); return a ? `${n} (${a})` : n;
     }
-    function usRow(r, i) {
+    // 번호 = 등록 순서
+    function unusedList(y, k) {
+        return records(k || 'unused').filter(r => inYear(r, y)).sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')) || String(a.no || '').localeCompare(String(b.no || '')));
+    }
+    function usRow(r, i, k) {
         const f = r.f || {};
-        return [i + 1, f.blk || '', shortAddr(f.addr), f.gubun || '', dash(f.gmat), dash(f.gdia), dash(f.gdep), dash(f.fmat), dash(f.fdia), dash(f.fdep), yymmdd(f.date), contentLines(f.content)[0] || '', usState(r)];
+        return [i + 1, f.blk || '', shortAddr(f.addr), f.gubun || '', dash(f.gmat), dash(f.gdia), dash(f.gdep), dash(f.fmat), dash(f.fdia), dash(f.fdep), yymmdd(f.date), contentLines(f.content)[0] || '', usState(r, k)];
     }
     const US_COLW = [42, 57, 130, 130, 57, 57, 57, 57, 57, 57, 80, 245, 110];
     // pick = 화면에서만 줄 옆 체크 칸 (총괄조서에서 골라 대장으로) · 인쇄용은 pick 없이
-    function usLedgerTable(rows, ids, fill, pick) {
-        const tw = US_COLW.reduce((a, b) => a + b, 0);
+    function usLedgerTable(rows, ids, fill, pick, k) {
+        const tw = US_COLW.reduce((a, b) => a + b, 0), F = usForm(k);
         const picked = (reportState && reportState.picked) || new Set();
         const pc = (id) => (pick ? `<td class="np us-pick">${id ? `<input type="checkbox" data-pick="id:${esc(id)}" ${picked.has('id:' + id) ? 'checked' : ''} title="고르기"><button type="button" class="nm-loc" data-locid="${esc(id)}" title="지도에서 보기"><i class="fa-solid fa-location-crosshairs"></i></button>` : ''}</td>` : '');
         return `<table class="us-led"><colgroup>${pick ? '<col class="np" style="width:46px">' : ''}${US_COLW.map(w => `<col style="width:${(w / tw * 100).toFixed(2)}%">`).join('')}</colgroup>
-            <thead><tr>${pick ? '<th rowspan="2" class="np us-pick">선택</th>' : ''}<th rowspan="2">번호</th><th rowspan="2">블록명</th><th rowspan="2">주소</th><th rowspan="2">구분</th><th colspan="3">관망도현황</th><th colspan="3">현장현황</th><th rowspan="2">날짜</th><th rowspan="2">내용</th><th rowspan="2">정비유무</th></tr>
+            <thead><tr>${pick ? '<th rowspan="2" class="np us-pick">선택</th>' : ''}<th rowspan="2">번호</th><th rowspan="2">블록명</th><th rowspan="2">주소</th><th rowspan="2">구분</th><th colspan="3">관망도현황</th><th colspan="3">현장현황</th><th rowspan="2">날짜</th><th rowspan="2">${esc(F.content)}</th><th rowspan="2">${esc(F.last)}</th></tr>
             <tr><th>관종</th><th>관경</th><th>심도</th><th>관종</th><th>관경</th><th>심도</th></tr></thead>
             <tbody>${rows.map((r, i) => { const id = ids && ids[i]; return `<tr ${id ? (pick ? `data-key="id:${esc(id)}"` : `data-id="${esc(id)}"`) : ''} class="${id && id === reportSel ? 'on' : ''} ${pick && id ? 'nm-keyrow' : ''}">${pc(id)}${r.map(c => `<td title="${esc(c)}">${esc(c)}</td>`).join('')}</tr>`; }).join('')}${fill > 0 ? ('<tr class="blank">' + (pick ? '<td class="np"></td>' : '') + '<td>&nbsp;</td>'.repeat(13) + '</tr>').repeat(fill) : ''}</tbody></table>`;
     }
@@ -1738,26 +1843,27 @@
         return `<div class="us-page us-led-page"><div class="us-title">${esc(title)}</div><div class="us-org">김해시 상수도관망 전문유지관리 용역</div>${inner}</div>`;
     }
     const US_ROWS_PER_PAGE = 30;
-    function usLedgerPrintHtml(list, all) {
-        const rows = list.map(r => usRow(r, all ? all.indexOf(r) : list.indexOf(r)));
+    function usLedgerPrintHtml(list, all, k) {
+        const rows = list.map(r => usRow(r, all ? all.indexOf(r) : list.indexOf(r), k));
         const P = Math.max(1, Math.ceil(rows.length / US_ROWS_PER_PAGE));
         let html = '';
         for (let p = 0; p < P; p++) {
             const part = rows.slice(p * US_ROWS_PER_PAGE, (p + 1) * US_ROWS_PER_PAGE);
-            html += usLedgerPage(`불용관정비LIST (${p + 1}/${P})`, usLedgerTable(part, null, US_ROWS_PER_PAGE - part.length));
+            html += usLedgerPage(`${usForm(k).list} (${p + 1}/${P})`, usLedgerTable(part, null, US_ROWS_PER_PAGE - part.length, false, k));
         }
         return html;
     }
-    function usSheet(r, no, P) {
-        const f = r.f || {};
+    // 보완전 | 보완후 = 같은 폭(50:50) → 같은 비율 그림이 같은 축척으로 들어감
+    function usSheet(r, no, P, k) {
+        const f = r.f || {}, F = usForm(k);
         const lines = contentLines(f.content);
-        while (lines.length < 5) lines.push('');
+        while (lines.length < (k === 'netfix' ? 4 : 5)) lines.push('');
         const ph = (slot) => { const u = P && P[slot[0]] && P[slot[0]][+slot.slice(1)]; return `<div class="us-ph" data-ph="${slot}">${u ? `<img src="${u}" alt="">` : ''}</div>`; };
-        return `<div class="us-page us-sheet" data-id="${esc(r.id)}">
-            <div class="us-stitle">불용관 정비대상 LIST</div>
-            <table class="us-st"><colgroup>${[11, 5, 11, 11, 11, 18, 11, 11, 11].map(w => `<col style="width:${w}%">`).join('')}</colgroup><tbody>
+        return `<div class="us-page us-sheet ${k === 'netfix' ? 'nf-sheet' : ''}" data-id="${esc(r.id)}">
+            <div class="us-stitle">${esc(F.sheet)}</div>
+            <table class="us-st"><colgroup>${[11, 5, 11, 11, 12, 17, 11, 11, 11].map(w => `<col style="width:${w}%">`).join('')}</colgroup><tbody>
                 <tr><th>번호</th><td>${no}</td><th>위치</th><td colspan="2">${esc(shortAddr(f.addr))}</td><th>블록명</th><td>${esc(f.blk || '')}</td><th>날짜</th><td>${esc(yymmdd(f.date))}</td></tr>
-                <tr><th colspan="2">구분</th><td colspan="3">${esc(f.gubun || '')}</td><th>정비유무</th><td colspan="3">${esc(usState(r))}</td></tr>
+                <tr><th colspan="2">구분</th><td colspan="3">${esc(f.gubun || '')}</td><th>${esc(F.last)}</th><td colspan="3">${esc(usState(r, k))}</td></tr>
                 <tr><th colspan="2" rowspan="2">관망도현황</th><th>관종</th><th>관경</th><th>심도</th><th rowspan="2">현장현황</th><th>관종</th><th>관경</th><th>심도</th></tr>
                 <tr><td>${esc(dash(f.gmat))}</td><td>${esc(dash(f.gdia))}</td><td>${esc(dash(f.gdep))}</td><td>${esc(dash(f.fmat))}</td><td>${esc(dash(f.fdia))}</td><td>${esc(dash(f.fdep))}</td></tr>
                 ${lines.map((l, i) => `<tr>${i === 0 ? `<th colspan="2" rowspan="${lines.length}">내용</th>` : ''}<td colspan="7" class="us-line">${l ? '· ' + esc(l) : '&nbsp;'}</td></tr>`).join('')}
@@ -1803,29 +1909,53 @@
         st.textContent = US_CSS;
         document.head.appendChild(st);
     }
-    // 화면의 조서에 사진 채우기 (사진은 필요할 때만 받음)
-    function fillSheetPhotos(root) {
-        root.querySelectorAll('.us-sheet[data-id]').forEach(sh => {
+    // ── 관망도보완 보완전·보완후 그림: 같은 대상·같은 크기·같은 확대 → 같은 축척·같은 범위
+    const FAC_CDE = { '제수밸브': 'SA200', '소화전': 'SA119', '공기밸브': 'SA203', '퇴수밸브': 'SA202', '감압밸브': 'SA204', '역지밸브': 'SA201', '안전밸브': 'SA205' };
+    const nfCde = (r) => FAC_CDE[((r && r.f) || {}).fac] || 'SA200';
+    // 이 기록보다 먼저(날짜 → 등록 순) 보완한 근처 기록 = 지금 관망도의 일부 (두 그림 모두 빨강)
+    function nfEarlier(r) {
+        const c = centerOf(r.g);
+        if (!c) return [];
+        const key = (x) => String((x.f || {}).date || '') + '|' + String(x.createdAt || '');
+        const me = key(r);
+        return records('netfix').filter(x => x.id !== r.id && x.g && key(x) < me).filter(x => { const q = centerOf(x.g); return q && Math.abs(q[0] - c[0]) < 0.004 && Math.abs(q[1] - c[1]) < 0.005; })
+            .map(x => ({ g: x.g, cde: nfCde(x) }));
+    }
+    function nfSnap(r, after) {
+        return gisSnapshot(r.g, { ...KINDS.netfix.gisOpt, mark: after ? 'fix' : 'none', cde: nfCde(r), extra: nfEarlier(r) });
+    }
+    // 넣은 사진이 없는 칸은 관망도 그림으로 (불용관 보완전 = 관망도 현황 / 관망도보완 보완전·보완후)
+    async function usGisFill(r, P, k) {
+        P = { b: (P && P.b) || [], a: (P && P.a) || [], s: (P && P.s) || [] };
+        if (!r || !r.g) return P;
+        if (k === 'netfix') {
+            const [b, a] = await Promise.all([P.b[0] ? null : nfSnap(r, false), P.a[0] ? null : nfSnap(r, true)]);
+            return { b: b ? [b] : P.b, a: a ? [a] : P.a, s: P.s };
+        }
+        if (P.b[0]) return P;
+        const u = await gisSnapshot(r.g);
+        return u ? { ...P, b: [u] } : P;
+    }
+    async function usPhotos(r, k) {
+        const has = r.ph && (r.ph.b || r.ph.a || r.ph.s);
+        return usGisFill(r, has ? await loadPhotos(r.id) : null, k);
+    }
+    // 화면의 대장에 사진 채우기 (보이는 곳만, 사진은 필요할 때만 받음)
+    let usObs = null;
+    function fillSheetPhotos(root, k) {
+        if (usObs) { usObs.disconnect(); usObs = null; }
+        const run = (sh) => {
             const r = recById(sh.dataset.id);
             if (!r) return;
-            const has = r.ph && (r.ph.b || r.ph.a || r.ph.s);
-            (has ? loadPhotos(r.id) : Promise.resolve({ b: [], a: [], s: [] })).then(P => {
-                sh.querySelectorAll('.us-ph[data-ph]').forEach(d => {
-                    const slot = d.dataset.ph, u = P[slot[0]] && P[slot[0]][+slot.slice(1)];
-                    if (u && !d.firstChild) d.innerHTML = `<img src="${u}" alt="">`;
-                });
-                const b0 = sh.querySelector('.us-ph[data-ph="b0"]');
-                if (b0 && !b0.firstChild && r.g) gisSnapshot(r.g).then(u => { if (u && !b0.firstChild) b0.innerHTML = `<img src="${u}" alt="" class="us-gis">`; });
-            });
-        });
-    }
-    // 인쇄용: 보완전 사진이 없으면 관망도 현황 그림으로
-    async function withGisBefore(r, P) {
-        if (P && P.b && P.b[0]) return P;
-        if (!r || !r.g) return P;
-        const u = await gisSnapshot(r.g);
-        if (!u) return P;
-        return { b: [u], a: (P && P.a) || [], s: (P && P.s) || [] };
+            usPhotos(r, k).then(P => sh.querySelectorAll('.us-ph[data-ph]').forEach(d => {
+                const slot = d.dataset.ph, u = P[slot[0]] && P[slot[0]][+slot.slice(1)];
+                if (u && !d.firstChild) d.innerHTML = `<img src="${u}" alt="">`;
+            }));
+        };
+        const els = [...root.querySelectorAll('.us-sheet[data-id]')].filter(x => x.dataset.id);
+        if (!('IntersectionObserver' in window)) { els.forEach(run); return; }
+        usObs = new IntersectionObserver(ents => ents.forEach(en => { if (en.isIntersecting) { usObs.unobserve(en.target); run(en.target); } }), { root: $('nmReportBody'), rootMargin: '700px 0px' });
+        els.forEach(el => usObs.observe(el));
     }
     function printDoc(title, html, css) {
         let fr = $('nmPrintFrame');
@@ -1842,10 +1972,11 @@
     }
     // 불용관: 총괄조서 = '불용관정비LIST'(목록, A4 가로 30줄씩) / 대장 = 건별 '불용관 정비대상 LIST'(A4 세로 한 장씩)
     // onlyIds 가 있으면 그 기록의 대장만 (총괄조서에서 체크한 것 바로 출력)
-    async function printUnused(type, y, title, onlyIds) {
+    async function printUnused(type, y, title, onlyIds, k) {
+        k = k || 'unused';
         if (type === 'summary') {
-            const all = unusedList(y);
-            printDoc(title, usLedgerPrintHtml(all, all), US_CSS + `
+            const all = unusedList(y, k);
+            printDoc(title, usLedgerPrintHtml(all, all, k), US_CSS + `
                 @page{size:A4 landscape;margin:9mm}
                 .us-led-page{min-width:0}
                 .us-led-page{page-break-after:always;padding:0}
@@ -1854,15 +1985,16 @@
                 .us-led tr.on td{background:none}`);
             return;
         }
-        const v = ledgerView('unused', y, true), all = v.all;
-        const list = onlyIds ? all.filter(r => onlyIds.includes(r.id)) : reportState && reportState.one ? all.filter(r => r.id === reportState.one) : v.show;
+        const v = ledgerView(k, y, true), all = v.all;
+        const list = onlyIds ? all.filter(r => onlyIds.includes(r.id)) : reportState && reportState.k === k && reportState.one ? all.filter(r => r.id === reportState.one) : v.show;
         if (!list.length && all.length) { alert('출력할 항목이 없습니다. 출력 번호·고른 항목을 확인하세요.'); return; }
-        const btn = $('nmRepPrint');
+        const btn = $('nmRepPrint'), old = btn ? btn.innerHTML : '';
+        const Ps = new Map();
         if (btn) btn.disabled = true;
-        const Ps = await Promise.all(list.map(r => (r.ph && (r.ph.b || r.ph.a || r.ph.s) ? loadPhotos(r.id) : Promise.resolve(null)).then(P => withGisBefore(r, P))));
-        if (btn) btn.disabled = false;
+        await runPool(list.map(r => async () => { Ps.set(r.id, await usPhotos(r, k)); }), 4, (d, n) => { if (btn && n > 3) btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i><span> 준비 ${d}/${n}</span>`; });
+        if (btn) { btn.disabled = false; btn.innerHTML = old; }
         // 기록이 없으면 빈 양식 한 장
-        const html = list.length ? list.map((r, i) => usSheet(r, all.indexOf(r) + 1, Ps[i])).join('') : usSheet({ id: '', f: {} }, '', null);
+        const html = list.length ? list.map(r => usSheet(r, all.indexOf(r) + 1, Ps.get(r.id), k)).join('') : usSheet({ id: '', f: {} }, '', null, k);
         printDoc(title, html, US_CSS + `
             @page{size:A4 portrait;margin:10mm}
             .us-sheet{box-shadow:none;max-width:none;margin:0;padding:0;page-break-after:always;outline:none}
@@ -1873,20 +2005,22 @@
             .us-st .us-ph-big td{height:68mm}
             .us-site{grid-auto-rows:49mm}`);
     }
-    function exportUnusedXlsx(y, title) {
-        const v = ledgerView('unused', y, true), list = reportState && reportState.type === 'ledger' ? v.show : v.all;
-        const aoa = [['불용관정비LIST'], ['', '', '', '', '', '', '', '', '', '', '', '', '김해시 상수도관망 전문유지관리 용역'],
-            ['번호', '블록명', '주소', '구분', '관망도현황', '', '', '현장현황', '', '', '날짜', '내용', '정비유무'],
-            ['', '', '', '', '관종', '관경', '심도', '관종', '관경', '심도', '', '', ''], ...list.map(r => usRow(r, v.all.indexOf(r)))];
+    function exportUnusedXlsx(y, title, k) {
+        k = k || 'unused';
+        const F = usForm(k);
+        const v = ledgerView(k, y, true), list = reportState && reportState.type === 'ledger' ? v.show : v.all;
+        const aoa = [[F.list], ['', '', '', '', '', '', '', '', '', '', '', '', '김해시 상수도관망 전문유지관리 용역'],
+            ['번호', '블록명', '주소', '구분', '관망도현황', '', '', '현장현황', '', '', '날짜', F.content, F.last],
+            ['', '', '', '', '관종', '관경', '심도', '관종', '관경', '심도', '', '', ''], ...list.map(r => usRow(r, v.all.indexOf(r), k))];
         const ws = XLSX.utils.aoa_to_sheet(aoa);
         ws['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 12 } }, ...[0, 1, 2, 3, 10, 11, 12].map(c => ({ s: { r: 2, c }, e: { r: 3, c } })),
             { s: { r: 2, c: 4 }, e: { r: 2, c: 6 } }, { s: { r: 2, c: 7 }, e: { r: 2, c: 9 } }];
         ws['!cols'] = US_COLW.map(w => ({ wch: Math.round(w / 7) }));
         const wb = XLSX.utils.book_new();
-        XLSX.utils.book_append_sheet(wb, ws, '총괄조서(불용관정비LIST)');
+        XLSX.utils.book_append_sheet(wb, ws, `총괄조서(${F.list})`);
         // 조서 내용(내용 전체 줄)도 한 시트로
-        const det = [['번호', '위치', '블록명', '날짜', '구분', '정비유무', '관망도 관종', '관망도 관경', '관망도 심도', '현장 관종', '현장 관경', '현장 심도', '내용(전체)', '사진(장)', '관리번호']];
-        list.forEach((r) => { const f = r.f || {}; det.push([v.all.indexOf(r) + 1, shortAddr(f.addr), f.blk || '', yymmdd(f.date), f.gubun || '', usState(r), dash(f.gmat), dash(f.gdia), dash(f.gdep), dash(f.fmat), dash(f.fdia), dash(f.fdep), contentLines(f.content).join('\n'), r.ph ? (r.ph.b || 0) + (r.ph.a || 0) + (r.ph.s || 0) : 0, r.no || '']); });
+        const det = [['번호', '위치', '블록명', '날짜', '구분', F.last, '관망도 관종', '관망도 관경', '관망도 심도', '현장 관종', '현장 관경', '현장 심도', '내용(전체)', '사진(장)', '관리번호']];
+        list.forEach((r) => { const f = r.f || {}; det.push([v.all.indexOf(r) + 1, shortAddr(f.addr), f.blk || '', yymmdd(f.date), f.gubun || '', usState(r, k), dash(f.gmat), dash(f.gdia), dash(f.gdep), dash(f.fmat), dash(f.fdia), dash(f.fdep), contentLines(f.content).join('\n'), r.ph ? (r.ph.b || 0) + (r.ph.a || 0) + (r.ph.s || 0) : 0, r.no || '']); });
         XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(det), '대장 내용');
         XLSX.writeFile(wb, `${title.replace(/[\\/:*?"<>|]/g, '')}_${today()}.xlsx`);
     }
@@ -2577,7 +2711,7 @@
     // 대장 기록: 전체(번호 = 전체 순서) → 조서에서 고른 것만(filter) → 출력 번호(range)
     function ledgerAll(k, y) {
         if (k === 'aging') return aging.results;
-        if (k === 'unused') return unusedList(y);
+        if (k === 'unused' || k === 'netfix') return unusedList(y, k);
         if (k === 'bvalve') return bvIndex(y).all;
         if (k === 'leak') return lkList(y);
         return buildLedger(k, y).list;
@@ -2605,7 +2739,7 @@
     function openReport(type, k, y) {
         k = k || activeLayer || kind || 'leak';
         const isAging = k === 'aging';
-        const isUs = k === 'unused';
+        const isUs = k === 'unused' || k === 'netfix';   // 불용관·관망도보완 = 같은 양식 틀 (US_FORM)
         const isBv = k === 'bvalve';
         const isLk = k === 'leak';
         const custom = isUs || isBv || isLk;   // 실제 양식(제목·머리 포함)을 그대로 보여 주는 레이어
@@ -2675,10 +2809,10 @@
         } else if (isUs && type === 'summary') {
             // 불용관 총괄조서 = 전체 내역 목록 '불용관정비LIST' (줄 옆 체크 칸은 화면에서만)
             ensureUsCss();
-            usAll = unusedList(y);
+            usAll = unusedList(y, k);
             empty = !usAll.length;
-            const rows = usAll.map((r, i) => usRow(r, i));
-            body = `<div class="nm-ledger-wrap us-pickable">${usLedgerPage('불용관정비LIST', usLedgerTable(rows, usAll.map(r => r.id), Math.max(0, (empty ? 20 : 0) - rows.length), true))}</div>`;
+            const rows = usAll.map((r, i) => usRow(r, i, k));
+            body = `<div class="nm-ledger-wrap us-pickable">${usLedgerPage(usForm(k).list, usLedgerTable(rows, usAll.map(r => r.id), Math.max(0, (empty ? 20 : 0) - rows.length), true, k))}</div>`;
         } else if (isUs) {
             // 불용관 대장 = 건별 상세 '불용관 정비대상 LIST' (사진 포함)
             ensureUsCss();
@@ -2686,11 +2820,11 @@
             usAll = lv.all;
             empty = !usAll.length;
             if (st.one && !usAll.some(r => r.id === st.one)) st.one = null;
-            if (empty) body = `<div class="us-sheets"><div class="us-wrap">${usSheet({ id: '', f: {} }, '', null)}</div></div>`;
+            if (empty) body = `<div class="us-sheets"><div class="us-wrap">${usSheet({ id: '', f: {} }, '', null, k)}</div></div>`;
             else {
                 const show = st.one ? usAll.filter(r => r.id === st.one) : lv.show;
                 body = ledBar(lv) + `<div class="us-sheets">${show.map(r => `<div class="us-wrap" data-id="${esc(r.id)}"><div class="us-sheet-bar np"><b>${usAll.indexOf(r) + 1}. ${esc(r.no || '')}</b><span>${esc(statusOf(k, stKey(k, r)).n)}</span></div>
-                    ${usSheet(r, usAll.indexOf(r) + 1, photoCache.get(r.id))}</div>`).join('')}</div>`;
+                    ${usSheet(r, usAll.indexOf(r) + 1, photoCache.get(r.id), k)}</div>`).join('')}</div>`;
             }
         } else if (type === 'ledger') {
             lv = ledgerView(k, y, false);
@@ -2752,14 +2886,14 @@
         const ysel = $('nmYear');
         if (ysel) ysel.onchange = (e) => openReport(type, k, e.target.value);
         $('nmRepKind').onchange = (e) => { setActiveLayer(e.target.value); openReport(type, e.target.value, 'all'); };
-        const doPrint = () => (isLk ? printLk(type, y, title) : isBv ? printBv(type, y, title) : isUs ? printUnused(type, y, title) : printReport(title, type, k, y));
+        const doPrint = () => (isLk ? printLk(type, y, title) : isBv ? printBv(type, y, title) : isUs ? printUnused(type, y, title, null, k) : printReport(title, type, k, y));
         $('nmRepPrint').onclick = doPrint;
         $('nmRepPdf').onclick = () => {
             const tip = $('nmPdfTip');
             if (tip) { tip.style.display = 'flex'; clearTimeout(tip._t); tip._t = setTimeout(() => { tip.style.display = 'none'; }, 9000); }
             setTimeout(doPrint, 350);
         };
-        $('nmRepXlsx').onclick = () => { if (typeof XLSX === 'undefined') { alert('엑셀 도구를 불러오지 못했습니다. 새로고침 후 다시 시도해 주세요.'); return; } if (isLk) exportLkXlsx(y, title); else if (isBv) exportBvXlsx(y, title); else if (isUs) exportUnusedXlsx(y, title); else exportXlsx(type, k, y, title); };
+        $('nmRepXlsx').onclick = () => { if (typeof XLSX === 'undefined') { alert('엑셀 도구를 불러오지 못했습니다. 새로고침 후 다시 시도해 주세요.'); return; } if (isLk) exportLkXlsx(y, title); else if (isBv) exportBvXlsx(y, title); else if (isUs) exportUnusedXlsx(y, title, k); else exportXlsx(type, k, y, title); };
         const one = $('nmSheetOne');
         if (one) one.onchange = () => { st.one = one.value || null; if (isBv) st.filter = null; else reportSel = st.one; openReport('ledger', k, y); };
         // ── 조서에서 고르기 → 대장
@@ -2789,7 +2923,7 @@
             const ids = ledgerAll(k, y).filter(r => keys.some(key => matchKey(k, r, key))).map(r => r.id);
             if (!ids.length) return;
             const t = `${layerName(k)} 대장 (선택 ${ids.length}건)`;
-            if (isLk) printLk('ledger', y, t, ids); else if (isBv) printBv('ledger', y, t, ids); else printUnused('ledger', y, t, ids);
+            if (isLk) printLk('ledger', y, t, ids); else if (isBv) printBv('ledger', y, t, ids); else printUnused('ledger', y, t, ids, k);
         };
         el.querySelectorAll('[data-locid]').forEach(b => b.onclick = (e) => { e.stopPropagation(); reportSel = b.dataset.locid; el.querySelectorAll('tr.on').forEach(x => x.classList.remove('on')); const tr = b.closest('tr'); if (tr) tr.classList.add('on'); locateItem(k, b.dataset.locid); });
         el.querySelectorAll('.us-pickable tr[data-key]').forEach(tr => tr.ondblclick = () => openRecord(tr.dataset.key.slice(3), false));
@@ -2839,7 +2973,7 @@
             el.querySelectorAll('.bv-map[data-blkmap]').forEach(mp => mp.onclick = () => { const g = bvIx.groups.find(x => x.blk === mp.dataset.blkmap); if (g && g.block) locateBlock(g.block.name); });
         }
         if (isUs && type === 'ledger') {
-            fillSheetPhotos(el);
+            fillSheetPhotos(el, k);
             el.querySelectorAll('.us-sheet[data-id]').forEach(sh => {
                 if (!sh.dataset.id) return;
                 sh.onclick = () => { reportSel = sh.dataset.id; el.querySelectorAll('.us-sheet.on').forEach(x => x.classList.remove('on')); sh.classList.add('on'); locateItem(k, sh.dataset.id); };

@@ -13643,3 +13643,23 @@ body.qg-open .field-add-bar { top: calc(var(--qg-bottom, 56px) + 8px) !important
 .nm-report-body .lk-tally tr.nm-keyrow { cursor: pointer; }
 .nm-report-body .lk-tally tr.nm-keyrow:hover td { background: #EFF6FF; }
 .nm-ph-grid.n3 .nm-ph-slot.site { grid-column: 1 / -1; }
+
+/* 관망관리 레이어 모양 설정 (2026-12-08): 상태별 색 · 선 굵기 · 심볼 크기 */
+.nm-ic-btn.on { background: #EEF2FF; color: #4338CA; }
+.nm-sty { margin: 5px 0 4px 22px; padding: 7px 8px; border: 1px solid #E2E8F0; border-radius: 8px; background: #F8FAFC; display: flex; flex-direction: column; gap: 5px; font-size: 11.5px; color: #334155; }
+.nm-sty-cols { display: flex; flex-wrap: wrap; gap: 4px 10px; }
+.nm-sty-col { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+.nm-sty-col input[type=color] { width: 22px; height: 18px; padding: 0; border: 1px solid #CBD5E1; border-radius: 4px; background: none; cursor: pointer; }
+.nm-sty-col input[type=color]::-webkit-color-swatch-wrapper { padding: 1px; }
+.nm-sty-col input[type=color]::-webkit-color-swatch { border: none; border-radius: 3px; }
+.nm-sty-rng { display: flex; align-items: center; gap: 6px; }
+.nm-sty-rng span { flex: 0 0 56px; }
+.nm-sty-rng input { flex: 1 1 auto; min-width: 0; accent-color: #4F46E5; }
+.nm-sty-rng b { flex: 0 0 26px; text-align: right; font-size: 11px; color: #475569; }
+.nm-sty-foot { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.nm-sty-chk { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+.nm-sty-chk input { width: 13px; height: 13px; accent-color: #4F46E5; }
+.nm-sty-reset { border: 1px solid #CBD5E1; background: #FFFFFF; border-radius: 6px; padding: 2px 8px; font-size: 11px; cursor: pointer; color: #475569; }
+.nm-sty-reset:hover { background: #F1F5F9; }
+body.dark-mode .nm-sty { background: #1E293B; border-color: #334155; color: #E2E8F0; }
+body.dark-mode .nm-sty-reset { background: #0F172A; color: #E2E8F0; border-color: #475569; }
