@@ -13615,3 +13615,20 @@ body.qg-open .field-add-bar { top: calc(var(--qg-bottom, 56px) + 8px) !important
 .us-sheet-bar span { color: #64748B; font-weight: 700; }
 .nm-ph-gis { margin-left: 6px; border: 1px solid #BFDBFE; background: #EFF6FF; color: #1D4ED8; border-radius: 6px; padding: 2px 7px; font-size: 11.5px; font-weight: 700; cursor: pointer; vertical-align: middle; }
 .nm-ph-gis:disabled { opacity: .6; cursor: default; }
+
+/* ── 경계밸브 총괄조서·대장 (2026-12-08, 24년경계밸브 보고서 양식) ── */
+.nm-form.cols2 { grid-template-columns: 1fr 1fr; }
+.nm-report-body .bv-pages { min-width: 800px; padding: 4px 0 10px; }
+.nm-report-body .bv-pages .bv-page { margin: 0 auto 18px; box-shadow: 0 1px 8px rgba(0,0,0,.25); }
+.nm-report-body .bv-sum-wrap { min-width: 1040px; }
+.bv-card[data-id], .bv-tbl tr[data-bid], .bv-map[data-blkmap] { cursor: pointer; }
+.bv-card[data-id]:hover { outline: 2px solid #93C5FD; }
+.bv-card.on { outline: 3px solid #F59E0B !important; }
+.bv-tbl tr[data-bid]:hover td { background: #EFF6FF; }
+.bv-tbl tr.on td { background: #FEF3C7; }
+.bv-card.out, .bv-st tr.out td { opacity: 0.3; }
+.bv-st tr.nm-keyrow { cursor: pointer; }
+.bv-st tr.nm-keyrow:hover td { background: #EFF6FF; }
+.bv-st td.bv-pick, .bv-st th.bv-pick { width: 46px; white-space: nowrap; padding: 0 2px; }
+.bv-st td.bv-pick input { vertical-align: middle; margin: 0 2px 0 0; }
+.nm-ph-grid.n2 .nm-ph-slot { grid-column: auto; }
