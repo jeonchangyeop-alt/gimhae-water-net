@@ -3616,6 +3616,14 @@
             ${phSl.length ? `<div class="svm-note">zip 안 사진 ${impPhotos.size}장 · 사진 칸마다 파일 이름이 든 열을 고르세요(한 칸에 여러 장이면 ; 로 나눔).</div>
             <div class="nm-imp-grid">${phSl.map(sl => `<span>사진: ${esc(sl.t)}</span>${colSel('nmImpP_' + sl.k, phGuess(sl))}`).join('')}</div>` : ''}
             ${recI >= 0 ? `<label class="nm-imp-chk"><input type="checkbox" id="nmImpUpd" checked> 기록 ID(REC_ID)가 같은 기록은 이 파일 내용(속성·모양·상태)으로 고치기 <span class="nm-imp-sub">이 프로그램에서 내보낸 SHP·엑셀을 고쳐서 다시 넣을 때</span></label>` : ''}
+            ${(() => {   // 같은 번호의 기존 기록에 채우기 (예: SHP 로 먼저 넣은 누수 → 엑셀 대장 값 채움)
+                const sf = K.fields.find(x => x.k === 'sno'), sc = sf ? guessCol(headers, sf) : -1;
+                if (sc < 0) return '';
+                const nz = (s) => String(s || '').trim().replace(/\.0+$/, '').replace(/^0+(?=\d)/, '');
+                const ex = new Set(Object.values(data[k] || {}).filter(r => r && !r.deleted && r.f && r.f.sno).map(r => nz(r.f.sno)));
+                const hit = ex.size ? rows.filter(r => ex.has(nz(cellText(r[sc])))).length : 0;
+                return hit ? `<label class="nm-imp-chk"><input type="checkbox" id="nmImpMerge" checked> 같은 ${esc(sf.l.replace(/\s*\(.*$/, ''))}의 기존 기록 ${hit}건은 새로 만들지 않고 이 파일 값으로 채우기 <span class="nm-imp-sub">파일의 빈 칸은 원래 값 그대로, 위치는 그대로, 상태는 파일 값으로</span></label>` : '';
+            })()}
             <label class="nm-imp-chk"><input type="checkbox" id="nmImpSkip" checked> 이미 들어 있는 기록(같은 번호, 또는 같은 날짜·위치·내용)은 건너뛰기</label>
             ${addrFd ? `<label class="nm-imp-chk"><input type="checkbox" id="nmImpAddr" ${addrOn ? 'checked' : ''}> ${esc(addrFd.l.replace(/\s*\(.*$/, ''))} 칸이 비어 있으면 위치로 주소(지번) 찾아 채우기 <span class="nm-imp-sub">건당 약 0.1~0.3초</span></label>` : ''}
             <button type="button" class="svm-btn primary" id="nmImpRun"><i class="fa-solid fa-file-import"></i> ${rows.length}건 가져오기</button>
@@ -3663,6 +3671,12 @@
         const addrQ = [];   // 주소 찾을 기록 [저장 경로, 위도, 경도]
         const usedNos = new Set(Object.values(data[k] || {}).map(r => r && r.no).filter(Boolean));
         const noRe = new RegExp(`^${K.prefix}-\\d{4}-\\d{3,}$`);
+        // 같은 번호 기존 기록 색인 (sno → 기록 ID 들)
+        const doMerge = !!$('nmImpMerge') && $('nmImpMerge').checked;
+        const normSno = (s) => String(s || '').trim().replace(/\.0+$/, '').replace(/^0+(?=\d)/, '');
+        const snoIdx = new Map(), merged = new Set();
+        const snoYear = (id) => String(((data[k][id] || {}).f || {}).date || '').slice(0, 4);
+        if (doMerge) Object.keys(data[k] || {}).forEach(id => { const r = data[k][id]; const s = r && !r.deleted && r.f && normSno(r.f.sno); if (s) { if (!snoIdx.has(s)) snoIdx.set(s, []); snoIdx.get(s).push(id); } });
         const col = (key) => parseInt(($('nmImpC_' + key) || {}).value || '-1', 10);
         const loc = $('nmImpLoc').value;
         const xi = parseInt($('nmImpX').value, 10), yi = parseInt($('nmImpY').value, 10);
@@ -3685,6 +3699,16 @@
         const have = new Set();
         if (skipDup) Object.values(data[k] || {}).forEach(r => { if (r && !r.deleted) have.add(impSig(r.f)); });
         const phQueue = [];   // [id, {b:[zip 항목], a:[], s:[]}]
+        // 관리번호: 연도별로 이어서 부여 (이미 쓴 번호는 건너뜀)
+        const allocNo = (y) => {
+            let no;
+            do {
+                if (!usedNo.has(y)) { const n = nextNo(k, `${y}-01-01`); usedNo.set(y, parseInt(n.slice(-3), 10)); } else usedNo.set(y, usedNo.get(y) + 1);
+                no = `${K.prefix}-${y}-${String(usedNo.get(y)).padStart(3, '0')}`;
+            } while (usedNos.has(no));
+            usedNos.add(no);
+            return no;
+        };
         for (let i = 0; i < rows.length; i++) {
             const row = rows[i];
             const f = {};
@@ -3697,8 +3721,15 @@
                 if (fd.type === 'area' && isShp) v = v.replace(/\s+\/\s+/g, '\n');   // SHP 내보내기에서 여러 줄을 ' / ' 로 이었던 것을 다시 줄로
                 if (v) f[fd.k] = v;
             });
-            const recId = recI >= 0 ? cellText(row[recI]) : '';
-            const prevRaw = doUpd && recId && data[k] && data[k][recId] && !data[k][recId].deleted ? data[k][recId] : null;
+            let recId = recI >= 0 ? cellText(row[recI]) : '';
+            let prevRaw = doUpd && recId && data[k] && data[k][recId] && !data[k][recId].deleted ? data[k][recId] : null;
+            let fillOnly = false;
+            // 같은 번호(탐사번호 등)의 기존 기록에 채우기 (2026-12-08): 연도가 둘 다 있으면 같은 해만, 후보가 하나일 때만
+            if (!prevRaw && doMerge && f.sno) {
+                const y = String(f.date || '').slice(0, 4);
+                const cand = (snoIdx.get(normSno(f.sno)) || []).filter(id => !merged.has(id) && (!y || !snoYear(id) || snoYear(id) === y));
+                if (cand.length === 1) { recId = cand[0]; prevRaw = data[k][recId]; fillOnly = true; merged.add(recId); }
+            }
             if (!prevRaw && skipDup && have.has(impSig(f))) { skipped++; continue; }
             const stc = col('_st');
             const stv = stc >= 0 ? cellText(row[stc]) : '';
@@ -3749,7 +3780,7 @@
                 const sameNum = (a, b) => a !== '' && b !== '' && isFinite(+a) && isFinite(+b) && Math.abs(+a - +b) < 1e-6 * Math.max(1, Math.abs(+a));   // 2.0 = 2, 0.70000001 = 0.7
                 K.fields.forEach(fd => {
                     if (col(fd.k) < 0) return;
-                    if (!f[fd.k]) delete nf[fd.k];
+                    if (!f[fd.k]) { if (!fillOnly) delete nf[fd.k]; }   // 번호로 채울 때는 빈 칸이면 원래 값 그대로
                     else if (!(isNum(fd) && sameNum(String(nf[fd.k] ?? ''), f[fd.k]))) nf[fd.k] = f[fd.k];
                 });
                 const changes = {};
@@ -3757,12 +3788,15 @@
                 const nst = stc >= 0 && stv ? st : stKey(k, prev);
                 if (stKey(k, prev) !== nst) changes.st = { from: statusOf(k, prev.st).n, to: statusOf(k, nst).n };
                 let ng = prevRaw.g || null;
-                if (g && !sameGeom(prevRaw.g, g)) { ng = g; changes.g = { from: '', to: g.t === 'pt' ? '위치 이동' : '모양 바뀜' }; if (g.t === 'ln' && col('len') < 0 && K.fields.some(x => x.k === 'len')) nf.len = (Math.round(lengthM(g.c) * 10) / 10).toString(); }
+                if (g && !(fillOnly && prevRaw.g) && !sameGeom(prevRaw.g, g)) { ng = g; changes.g = { from: '', to: g.t === 'pt' ? '위치 이동' : '모양 바뀜' }; if (g.t === 'ln' && col('len') < 0 && K.fields.some(x => x.k === 'len')) nf.len = (Math.round(lengthM(g.c) * 10) / 10).toString(); }
                 if (!Object.keys(changes).length) { same++; continue; }
                 const out = { ...prevRaw, f: nf, st: nst, g: ng, at: now, by };
+                // 가져오기로 만든 기록의 관리번호 연도가 새 날짜와 다르면 그 해 번호로 다시 (예: 날짜 없이 L-2026 → 탐사일시 2025 → L-2025)
+                const ny = String(nf.date || '').slice(0, 4);
+                if (prevRaw.imp && /^\d{4}$/.test(ny) && out.no && out.no.split('-')[1] !== ny) { usedNos.delete(out.no); out.no = allocNo(ny); changes.no = { from: prevRaw.no, to: out.no }; }
                 updates[`${PATH}/${k}/${recId}`] = JSON.parse(JSON.stringify(out));
                 const hk = newKey(recId);
-                updates[`${BASE}/history/${recId}/${hk}`] = { at: now, by, layer: K.name, code: out.no || '', manage: k, created: false, changes, memo: `${isShp ? 'SHP' : '엑셀'} 가져오기로 고침`, photos: 0 };
+                updates[`${BASE}/history/${recId}/${hk}`] = { at: now, by, layer: K.name, code: out.no || '', manage: k, created: false, changes, memo: `${isShp ? 'SHP' : '엑셀'} 가져오기로 ${fillOnly ? '채움' : '고침'}`, photos: 0 };
                 updated++;
                 continue;
             }
@@ -3777,14 +3811,8 @@
             const y = String(f.date || '').slice(0, 4) || String(new Date().getFullYear());
             const mv = mngI >= 0 ? cellText(row[mngI]) : '';
             let no = '';
-            if (noRe.test(mv) && !usedNos.has(mv)) no = mv;
-            else {
-                do {
-                    if (!usedNo.has(y)) { const n = nextNo(k, `${y}-01-01`); usedNo.set(y, parseInt(n.slice(-3), 10)); } else usedNo.set(y, usedNo.get(y) + 1);
-                    no = `${K.prefix}-${y}-${String(usedNo.get(y)).padStart(3, '0')}`;
-                } while (usedNos.has(no));
-            }
-            usedNos.add(no);
+            if (noRe.test(mv) && !usedNos.has(mv)) { no = mv; usedNos.add(no); }
+            else no = allocNo(y);
             // 기록 ID: 내보낸 파일의 REC_ID 가 여기 없으면 그대로 씀(다른 곳에서 옮겨 올 때 연결 유지)
             const id = (recId && /^[A-Z][A-Z0-9]{4,}$/.test(recId) && !(data[k] || {})[recId] && !updates[`${PATH}/${k}/${recId}`]) ? recId : K.prefix + (base + i).toString(36).toUpperCase();
             if (doAddr && g && !f[addrFd.k]) { const c = centerOf(g); if (c) addrQ.push([`${PATH}/${k}/${id}`, c[0], c[1]]); }
