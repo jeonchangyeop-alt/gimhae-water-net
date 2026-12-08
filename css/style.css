@@ -12937,6 +12937,12 @@ textarea.nm-input { resize: vertical; }
 .nm-empty { text-align: center; color: #94A3B8; padding: 40px 0; }
 .nm-import-card { width: min(640px, 96vw); }
 .nm-imp-grid { display: grid; grid-template-columns: 110px 1fr; gap: 5px 8px; align-items: center; font-size: 12px; font-weight: 700; color: #475569; }
+.nm-imp-chk { display: flex; align-items: center; gap: 6px; margin: 8px 0; font-size: 12px; font-weight: 700; color: #334155; cursor: pointer; }
+.nm-imp-grid + .nm-imp-grid { margin-top: 6px; }
+.nm-imp-chk { flex-wrap: wrap; }
+.nm-imp-sub { font-weight: 400; color: #64748B; font-size: 11px; }
+.nm-imp-shp { background: #EFF6FF; border: 1px solid #BFDBFE; border-radius: 6px; padding: 6px 8px; color: #1E3A8A; }
+body.dark-mode .nm-imp-shp { background: #172554; border-color: #1E40AF; color: #DBEAFE; }
 @media (max-width: 768px) {
     .nm-form { grid-template-columns: 1fr; }
     .nm-report { padding: 0; }

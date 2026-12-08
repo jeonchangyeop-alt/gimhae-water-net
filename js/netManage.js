@@ -1804,7 +1804,7 @@
     }
 
     // ───────────────────────── 불용관 양식: 대장 '불용관정비LIST' · 조서 '불용관 정비대상 LIST' (2026-12-07) ─────────────────────────
-    function shortAddr(a) { return String(a || '').replace(/^\s*경상남도\s*/, '').replace(/^\s*김해시\s*/, '').trim(); }
+    function shortAddr(a) { return String(a || '').replace(/^\s*(경상남도|경남)\s*/, '').replace(/^\s*김해시\s*/, '').trim(); }
     function yymmdd(d) { const m = String(d || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? m[1].slice(2) + m[2] + m[3] : String(d || ''); }
     const dash = (v) => (v === undefined || v === null || String(v).trim() === '' ? '-' : String(v));
     function contentLines(s) { return String(s || '').split(/\r?\n/).map(x => x.replace(/^[\s·ㆍ•\-]+/, '').trim()).filter(Boolean); }
@@ -3268,8 +3268,11 @@
 
     // ───────────────────────── 기존 엑셀 가져오기 ─────────────────────────
     // TM(동부원점 EPSG:5187 / 중부원점 EPSG:5186, GRS80) → 위경도
-    function tmToWgs(x, y, lon0) {
-        const a = 6378137, f = 1 / 298.257222101, k0 = 1, FE = 200000, FN = 600000, lat0 = 38 * Math.PI / 180;
+    // P(선택) = {lon0, lat0, k0, fe, fn, a, f} : .prj 에서 읽은 TM 변수 (UTM-K·중부원점 50만 등)
+    function tmToWgs(x, y, lon0, P) {
+        P = P || {};
+        if (P.lon0 !== undefined && P.lon0 !== null) lon0 = P.lon0;
+        const a = P.a || 6378137, f = P.f || 1 / 298.257222101, k0 = P.k0 || 1, FE = P.fe ?? 200000, FN = P.fn ?? 600000, lat0 = (P.lat0 ?? 38) * Math.PI / 180;
         const e2 = 2 * f - f * f, ep2 = e2 / (1 - e2);
         const M = (phi) => a * ((1 - e2 / 4 - 3 * e2 * e2 / 64 - 5 * e2 ** 3 / 256) * phi - (3 * e2 / 8 + 3 * e2 * e2 / 32 + 45 * e2 ** 3 / 1024) * Math.sin(2 * phi) + (15 * e2 * e2 / 256 + 45 * e2 ** 3 / 1024) * Math.sin(4 * phi) - (35 * e2 ** 3 / 3072) * Math.sin(6 * phi));
         const M1 = M(lat0) + (y - FN) / k0;
@@ -3312,22 +3315,31 @@
         return k ? ftrIndex.get(k) || null : null;
     }
     function guessCol(headers, fd) {
-        const keys = { date: ['일자', '발견', '확인일', '날짜', '접수'], addr: ['주소', '위치', '소재'], blk: ['블록'], ref: ['관리번호', 'FTR'], mat: ['관종', '재질'], dia: ['관경', '구경', '口徑'],
+        // 0) 이 프로그램에서 내보낸 SHP: 필드 이름 = 항목 키 대문자 10자 (DATE·ADDR·GMAT …)
+        const fn0 = fieldName(fd), i0 = headers.findIndex(h => String(h).trim().toUpperCase() === fn0);
+        if (i0 >= 0) return i0;
+        if (fd.k === 'ref') { const j = headers.findIndex(h => /^FTR_IDN$/i.test(String(h).trim())); if (j >= 0 && !headers.some(h => String(h).replace(/\s/g, '').includes('관리번호'))) return j; }
+        const keys = { date: ['일자', '발견', '확인일', '날짜', '접수'], addr: ['주소', '위치', '소재'], blk: ['블록'], ref: ['관리번호', 'FTR_IDN', 'FTR'], mat: ['관종', '재질'], dia: ['관경', '구경', '口徑'], rnote: ['수리업체', '시공업체'],
             part: ['부위'], cause: ['원인'], detect: ['탐지'], qty: ['누수량'], rdate: ['복구일', '복구일자'], rmethod: ['복구방법', '복구 방법'], firm: ['업체', '시공'], cost: ['공사비', '금액', '비용'],
             memo: ['비고'], len: ['연장', '길이'], how: ['경위', '확인방법', '확인 방법'], flow: ['통수'], plan: ['조치방안', '조치 방안'], adate: ['조치일', '반영일'], ftype: ['유형'], content: ['내용'] }[fd.k] || [fd.l];
         // 1) 양식 이름과 같은 열 (누수 LIST: 탐사일시·구역번호·누수위치·누수관종·관경(mm) 등) 2) 괄호 뺀 이름 3) 비슷한 말
         const nz = (t) => String(t || '').replace(/\s/g, '');
         const lbl = nz(fd.l), lbl2 = nz(String(fd.l || '').replace(/\(.*?\)/g, ''));
+        if (fd.sec === 'gis' || fd.sec === 'field') {   // 불용관·관망도보완: '관망도현황 관종' / '현장현황 관종' 처럼 앞에 묶음 이름
+            const pre = fd.sec === 'gis' ? '관망도' : '현장', base = nz(fd.l);
+            const j = headers.findIndex(h => nz(h).includes(pre) && nz(h).replace(/\(.*?\)/g, '').endsWith(base));
+            if (j >= 0) return j;
+        }
         if (fd.k === 'rnote') { const idx = headers.map((h, j) => (nz(h) === '비고' ? j : -1)).filter(j => j >= 0); if (idx.length > 1) return idx[idx.length - 1]; }   // 누수복구 쪽 비고 = 두 번째 '비고'
         let i = lbl ? headers.findIndex(h => nz(h) === lbl) : -1;
         if (i < 0 && lbl2) i = headers.findIndex(h => nz(h).replace(/\(.*?\)/g, '') === lbl2);
-        if (i < 0) i = headers.findIndex(h => keys.some(kw => nz(h).includes(nz(kw))));
+        for (let q = 0; i < 0 && q < keys.length; q++) i = headers.findIndex(h => nz(h).toUpperCase().includes(nz(keys[q]).toUpperCase()));   // 비슷한 말은 앞의 것부터
         return i;
     }
     function cellText(v) {
         if (v === null || v === undefined) return '';
         if (v instanceof Date) return `${v.getFullYear()}-${String(v.getMonth() + 1).padStart(2, '0')}-${String(v.getDate()).padStart(2, '0')}`;
-        return String(v).trim();
+        return String(v).replace(/\r\n?/g, '\n').trim();   // 엑셀 줄바꿈 CRLF → LF
     }
     function normDate(s) {
         s = cellText(s);
@@ -3359,22 +3371,194 @@
     }
     function closeModal() { const m = $('nmModal'); if (m) m.remove(); }
 
+    // ───────── SHP 읽기 (2026-12-08): .shp(모양) + .dbf(속성) + .prj(좌표계) + .cpg(글자) → 표(열 = DBF 필드 + '도형(WKT)' 위경도) ─────────
+    // 좌표계: 경위도 · TM(Transverse_Mercator: 5186·5187·5185·5188·5181·UTM-K 5179 …, .prj 의 원점·가산값 그대로) · Web Mercator.
+    // Bessel(5174 등)은 7변수(towgs84 -115.80,474.99,674.11,1.16,-2.31,-1.63,6.43)로 GRS80 에 맞춤. .prj 가 없으면 좌표 범위로 판단(TM 이면 아래 '위치 찾기'에서 고름)
+    function prjInfo(prj) {
+        const s = String(prj || '');
+        if (!s.trim()) return null;
+        const num = (nm) => { const m = s.match(new RegExp('PARAMETER\\[\\s*"' + nm + '"\\s*,\\s*([-+0-9.eE]+)', 'i')); return m ? parseFloat(m[1]) : null; };
+        const sph = s.match(/SPHEROID\[\s*"([^"]*)"\s*,\s*([0-9.eE+]+)\s*,\s*([0-9.eE+]+)/i);
+        const a = sph ? parseFloat(sph[2]) : 6378137, invf = sph ? parseFloat(sph[3]) : 298.257222101;
+        const bessel = /bessel/i.test(sph ? sph[1] : s) || Math.abs(a - 6377397.155) < 1;
+        const name = (s.match(/^\s*\w+\[\s*"([^"]*)"/) || [])[1] || '';
+        if (!/PROJCS/i.test(s)) return { kind: 'geo', bessel, name };
+        if (/Auxiliary_Sphere|Pseudo.?Mercator|Popular_Visuali/i.test(s)) return { kind: 'merc', name };
+        if (/Transverse_Mercator/i.test(s)) {
+            return { kind: 'tm', bessel, name, P: { lon0: num('central_meridian') ?? 129, lat0: num('latitude_of_origin') ?? 38, k0: num('scale_factor') ?? 1, fe: num('false_easting') ?? 200000, fn: num('false_northing') ?? 600000, a, f: invf ? 1 / invf : 0 } };
+        }
+        return { kind: 'unk', name };
+    }
+    // Bessel 경위도 → GRS80(WGS84) 경위도 (지심좌표 + 7변수, 위치벡터 방식 = proj4 towgs84)
+    function besselToGrs(lat, lon) {
+        const d2r = Math.PI / 180, s2r = Math.PI / 648000;
+        const xyz = (la, lo, a, f) => { const e2 = 2 * f - f * f, N = a / Math.sqrt(1 - e2 * Math.sin(la) ** 2); return [N * Math.cos(la) * Math.cos(lo), N * Math.cos(la) * Math.sin(lo), N * (1 - e2) * Math.sin(la)]; };
+        const [X, Y, Z] = xyz(lat * d2r, lon * d2r, 6377397.155, 1 / 299.1528128);
+        const T = [-115.80, 474.99, 674.11], rx = 1.16 * s2r, ry = -2.31 * s2r, rz = -1.63 * s2r, M = 1 + 6.43e-6;
+        const x = T[0] + M * (X - rz * Y + ry * Z), y = T[1] + M * (rz * X + Y - rx * Z), z = T[2] + M * (-ry * X + rx * Y + Z);
+        const a = 6378137, f = 1 / 298.257222101, e2 = 2 * f - f * f, p = Math.hypot(x, y);
+        let la = Math.atan2(z, p * (1 - e2));
+        for (let i = 0; i < 6; i++) { const N = a / Math.sqrt(1 - e2 * Math.sin(la) ** 2); la = Math.atan2(z + e2 * N * Math.sin(la), p); }
+        return [la / d2r, Math.atan2(y, x) / d2r];
+    }
+    // .shp → [{t:'pt'|'ln'|'pg', parts:[[ [x,y], … ], …]} | null] (레코드 순서 = .dbf 순서)
+    function shpGeoms(buf) {
+        const dv = new DataView(buf), L = buf.byteLength, out = [];
+        let o = 100;
+        while (o + 12 <= L) {
+            const len = dv.getInt32(o + 4, false) * 2, c = o + 8;
+            o = c + len;
+            if (o > L) break;
+            const t = dv.getInt32(c, true);
+            const pt = (i) => [dv.getFloat64(i, true), dv.getFloat64(i + 8, true)];
+            if (t === 1 || t === 11 || t === 21) out.push({ t: 'pt', parts: [[pt(c + 4)]] });
+            else if (t === 8 || t === 18 || t === 28) { const n = dv.getInt32(c + 36, true); out.push(n ? { t: 'pt', parts: [[pt(c + 40)]] } : null); }
+            else if ([3, 13, 23, 5, 15, 25].includes(t)) {
+                const np = dv.getInt32(c + 36, true), n = dv.getInt32(c + 40, true), p0 = c + 44 + np * 4;
+                const st = []; for (let i = 0; i < np; i++) st.push(dv.getInt32(c + 44 + i * 4, true));
+                const parts = st.map((s, i) => { const e = i + 1 < np ? st[i + 1] : n, a = []; for (let j = s; j < e; j++) a.push(pt(p0 + j * 16)); return a; }).filter(a => a.length);
+                out.push(parts.length ? { t: t % 10 === 5 ? 'pg' : 'ln', parts } : null);
+            } else out.push(null);
+        }
+        return out;
+    }
+    // .dbf → {headers, rows, del}. 글자: .cpg(UTF-8·EUC-KR·949) → 없으면 UTF-8 로 읽어 보고 깨지면 EUC-KR(=CP949)
+    function dbfRead(buf, cpg) {
+        const dv = new DataView(buf), u8 = new Uint8Array(buf);
+        const n = dv.getUint32(4, true), hl = dv.getUint16(8, true), rl = dv.getUint16(10, true);
+        const fl = [];
+        for (let o = 32; o + 32 <= hl && u8[o] !== 0x0D; o += 32) {
+            let e = o; while (e < o + 11 && u8[e]) e++;
+            fl.push({ nb: u8.subarray(o, e), type: String.fromCharCode(u8[o + 11]).toUpperCase(), len: u8[o + 16] });
+        }
+        const c = String(cpg || '');
+        let enc = /utf-?8|65001/i.test(c) ? 'utf-8' : /949|euc|kr|ks_?c|korean|hangul/i.test(c) ? 'euc-kr' : '';
+        if (!enc) { try { new TextDecoder('utf-8', { fatal: true }).decode(u8.subarray(32, Math.min(u8.length, hl + rl * n))); enc = 'utf-8'; } catch (e) { enc = 'euc-kr'; } }
+        const td = new TextDecoder(enc), asc = new TextDecoder('ascii');
+        const headers = fl.map((f, i) => td.decode(f.nb).replace(/\0/g, '').trim() || `필드${i + 1}`);
+        const rows = [], del = [];
+        for (let r = 0; r < n; r++) {
+            const off = hl + r * rl;
+            if (off + rl > u8.length) break;
+            del.push(u8[off] === 0x2A);
+            let p = off + 1;
+            rows.push(fl.map(f => {
+                const raw = u8.subarray(p, p + f.len); p += f.len;
+                if (f.type === 'N' || f.type === 'F') { const s = asc.decode(raw).trim(); return s && !/^\*+$/.test(s) && isFinite(+s) ? +s : ''; }
+                if (f.type === 'D') { const s = asc.decode(raw).trim(); return /^\d{8}$/.test(s) && !/^0+$/.test(s) ? `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)}` : ''; }
+                if (f.type === 'L') { const s = asc.decode(raw).trim().toUpperCase(); return /^[YT]/.test(s) ? 'Y' : /^[NF]/.test(s) ? 'N' : ''; }
+                return td.decode(raw).replace(/\0/g, '').trim();
+            }));
+        }
+        return { headers, rows, del, enc };
+    }
+    // SHP 한 벌 → 표. 모양은 '도형(WKT)' 열(위경도, 좌표계를 모르는 TM 은 원래 숫자 그대로)
+    function shpToTable(set) {
+        const geoms = set.shp ? shpGeoms(set.shp) : [];
+        const d = set.dbf ? dbfRead(set.dbf, set.cpg) : { headers: [], rows: [], del: [], enc: '' };
+        let info = prjInfo(set.prj);
+        const first = (geoms.find(g => g) || { parts: [[[0, 0]]] }).parts[0][0];
+        const looksGeo = Math.abs(first[0]) <= 180 && Math.abs(first[1]) <= 90;
+        if (!info || info.kind === 'unk') info = looksGeo ? { kind: 'geo', name: info ? info.name : '', guess: true } : { kind: 'raw', name: info ? info.name : '' };
+        const R = 6378137;
+        const conv = info.kind === 'geo' ? (p) => (info.bessel ? besselToGrs(p[1], p[0]) : [p[1], p[0]])
+            : info.kind === 'tm' ? (p) => { const q = tmToWgs(p[0], p[1], info.P.lon0, info.P); return info.bessel ? besselToGrs(q[0], q[1]) : q; }
+            : info.kind === 'merc' ? (p) => [Math.atan(Math.sinh(p[1] / R)) * 180 / Math.PI, p[0] / R * 180 / Math.PI]
+            : null;
+        const fmt = (p) => { if (!conv) return `${p[0].toFixed(3)} ${p[1].toFixed(3)}`; const q = conv(p); return `${q[1].toFixed(7)} ${q[0].toFixed(7)}`; };
+        const tol = conv && info.kind !== 'geo' ? 0.001 : (conv ? 1e-8 : 0.001);
+        const cnt = { pt: 0, ln: 0, pg: 0, none: 0, multi: 0 };
+        const wkt = geoms.map(g => {
+            if (!g) { cnt.none++; return ''; }
+            cnt[g.t]++;
+            if (g.t === 'pt') return `POINT (${fmt(g.parts[0][0])})`;
+            // 선: 여러 토막은 이어 붙임(맞닿은 끝점은 한 번만) · 면: 바깥 테두리를 선으로
+            let pts = [];
+            if (g.t === 'pg') pts = g.parts[0].slice();
+            else {
+                if (g.parts.length > 1) cnt.multi++;
+                g.parts.forEach(a => { const l = pts[pts.length - 1]; pts.push(...(l && Math.abs(l[0] - a[0][0]) < tol && Math.abs(l[1] - a[0][1]) < tol ? a.slice(1) : a)); });
+            }
+            return pts.length >= 2 ? `LINESTRING (${pts.map(fmt).join(', ')})` : `POINT (${fmt(pts[0])})`;
+        });
+        const N = Math.max(wkt.length, d.rows.length), rows = [];
+        for (let i = 0; i < N; i++) {
+            if (d.del[i]) continue;
+            const r = (d.rows[i] || d.headers.map(() => '')).slice();
+            r.push(wkt[i] || '');
+            rows.push(r);
+        }
+        const lon0 = info.kind === 'raw' ? 129 : null;
+        const crs = info.kind === 'tm' ? `${info.name || 'TM'} (원점 ${info.P.lon0}°, ${info.P.fe}/${info.P.fn})${info.bessel ? ' · Bessel → GRS80' : ''}`
+            : info.kind === 'geo' ? `경위도${info.bessel ? ' (Bessel → GRS80)' : ''}${info.guess ? ' (좌표 범위로 판단)' : ''}` : info.kind === 'merc' ? 'Web Mercator' : '알 수 없음 (.prj 없음)';
+        return { headers: [...d.headers, '도형(WKT)'], rows, info: { crs, raw: info.kind === 'raw', lon0, cnt, enc: d.enc, noDbf: !set.dbf } };
+    }
+    // 파일 목록(낱개 또는 zip 안) 에서 .shp 마다 같은 이름의 .dbf·.prj·.cpg 를 찾아 시트로. srcs = [{name, ab(), tx()}]
+    async function shpWorkbook(srcs) {
+        const wb = XLSX.utils.book_new();
+        wb.__shp = {};
+        const stem = (n) => n.replace(/\.[^./\\]+$/, '').toLowerCase();
+        for (const s of srcs.filter(x => /\.shp$/i.test(x.name))) {
+            const b = stem(s.name), sib = (ext) => srcs.find(x => stem(x.name) === b && new RegExp('\\.' + ext + '$', 'i').test(x.name));
+            const dbf = sib('dbf'), prj = sib('prj'), cpg = sib('cpg');
+            const t = shpToTable({ shp: await s.ab(), dbf: dbf ? await dbf.ab() : null, prj: prj ? await prj.tx() : '', cpg: cpg ? await cpg.tx() : '' });
+            let nm = s.name.split(/[\\/]/).pop().replace(/\.shp$/i, '').replace(/[\[\]:*?/\\]/g, '').slice(0, 28) || 'SHP';
+            while (wb.SheetNames.includes(nm)) nm = nm.slice(0, 26) + '_' + wb.SheetNames.length;
+            XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([t.headers, ...t.rows]), nm);
+            wb.__shp[nm] = t.info;
+        }
+        return wb;
+    }
+
+    // 가져오기 (2026-12-08): 엑셀 또는 zip(엑셀 + 사진), SHP(.shp·.dbf·.prj·.cpg 낱개 또는 zip). 사진 열에는 zip 안 파일 이름(여러 장은 ; 로)
+    let impPhotos = null;
     function openImport(kk) {
         const k = kk || kind || 'leak';
         const K = KINDS[k];
-        const w = openModal('기존 엑셀 가져오기', `
+        impPhotos = null;
+        const w = openModal('기존 자료 가져오기', `
             <div class="svm-row"><span class="svm-lbl">넣을 곳</span><select class="svm-input" id="nmImpKind">${Object.keys(KINDS).map(x => `<option value="${x}" ${x === k ? 'selected' : ''}>${KINDS[x].name}</option>`).join('')}</select></div>
-            <div class="svm-note">예전에 엑셀로 작성한 ${K.name} 기록을 불러옵니다. 첫 줄이 제목줄(열 이름)인 표를 고르세요. (.xlsx·.xls·.csv)</div>
-            <input type="file" id="nmImpFile" accept=".xlsx,.xls,.csv" class="svm-input">
+            <div class="svm-note">예전에 작성한 ${K.name} 기록을 불러옵니다.<br>
+                · <b>엑셀</b>(.xlsx·.xls·.csv): 첫 줄이 제목줄(열 이름)인 표. 사진까지 넣으려면 엑셀과 사진을 함께 압축한 .zip(엑셀의 사진 열에 파일 이름).<br>
+                · <b>SHP</b>(QGIS 등): .shp·.dbf·.prj(·.cpg)를 <b>함께 골라</b> 주거나 묶은 .zip. 모양(점·선)과 속성이 그대로 기록이 되고, 조서·대장·SHP 내보내기에 쓰입니다. 이 프로그램에서 내보낸 SHP 를 고쳐서 다시 넣으면 같은 기록(REC_ID)을 고칩니다.</div>
+            <input type="file" id="nmImpFile" accept=".xlsx,.xls,.xlsm,.csv,.zip,.shp,.dbf,.prj,.cpg,.shx" multiple class="svm-input">
             <div id="nmImpStep"></div>`, [{ label: '닫기' }]);
         w.querySelector('#nmImpKind').onchange = (e) => openImport(e.target.value);
         w.querySelector('#nmImpFile').onchange = async (e) => {
-            const file = e.target.files && e.target.files[0];
-            if (!file) return;
+            const files = [...((e.target.files) || [])];
+            if (!files.length) return;
             if (typeof XLSX === 'undefined') { alert('엑셀 도구를 불러오지 못했습니다.'); return; }
-            const buf = await file.arrayBuffer();
-            const wb = XLSX.read(buf, { type: 'array', cellDates: true });
-            showImportMapping(k, file.name, wb);
+            let srcs = files.map(f => ({ name: f.name, ab: () => f.arrayBuffer(), tx: () => f.text() }));
+            let photos = null, label = files.length === 1 ? files[0].name : `${files[0].name.replace(/\.[^.]+$/, '')} 외 ${files.length - 1}개 파일`;
+            const zf = files.find(f => /\.zip$/i.test(f.name));
+            if (zf) {
+                if (typeof JSZip === 'undefined') { alert('압축 도구(JSZip)를 불러오지 못했습니다. 새로고침 후 다시 시도해 주세요.'); return; }
+                let zip;
+                try { zip = await JSZip.loadAsync(await zf.arrayBuffer()); } catch (er) { alert('zip 파일을 열지 못했습니다.'); return; }
+                // 파일 이름 끝의 \0 (일부 압축 프로그램·한글 이름) 은 떼고 봄
+                const nm = (f) => String(f.name || '').replace(/\0+$/, '');
+                const ents = Object.values(zip.files).filter(f => !f.dir && !/(^|\/)(__MACOSX|~\$)/.test(nm(f)));
+                srcs = ents.map(f => ({ name: nm(f), ab: () => f.async('arraybuffer'), tx: () => f.async('string') }));
+                photos = new Map();
+                ents.filter(f => /\.(jpe?g|png|gif|webp|bmp)$/i.test(nm(f))).forEach(f => photos.set(nm(f).split('/').pop().toLowerCase(), f));
+                label = zf.name;
+            }
+            const xl = srcs.find(s => /\.(xlsx|xlsm|xls|csv)$/i.test(s.name));
+            let wb;
+            try {
+                if (xl) {
+                    wb = XLSX.read(await xl.ab(), { type: 'array', cellDates: true, sheetRows: 50001 });
+                    if (zf) label = `${label} › ${xl.name.split('/').pop()}`;
+                } else if (srcs.some(s => /\.shp$/i.test(s.name))) {
+                    wb = await shpWorkbook(srcs);
+                } else {
+                    alert(srcs.some(s => /\.dbf$/i.test(s.name)) ? 'SHP 는 .shp 파일(모양)도 함께 골라 주세요. (.shp·.dbf·.prj·.cpg 를 한꺼번에 선택)' : (zf ? 'zip 안에 엑셀이나 SHP(.shp) 파일이 없습니다.' : '엑셀 또는 SHP(.shp·.dbf·.prj) 파일을 골라 주세요.'));
+                    return;
+                }
+            } catch (er) { console.warn('[NetManage] 가져오기 파일 읽기 실패', er); alert('파일을 읽지 못했습니다: ' + (er && er.message || er)); return; }
+            impPhotos = photos;
+            const st = $('nmImpStep'); if (st) { delete st.dataset.sheet; delete st.dataset.head; }
+            showImportMapping(k, label, wb);
         };
     }
     function showImportMapping(k, fileName, wb) {
@@ -3389,12 +3573,30 @@
         const colSel = (id, sel) => `<select class="svm-input nm-imp-col" id="${id}"><option value="-1">(없음)</option>${headers.map((h, i) => `<option value="${i}" ${i === sel ? 'selected' : ''}>${esc(h)}</option>`).join('')}</select>`;
         const findH = (kws) => headers.findIndex(h => kws.some(kw => String(h).toUpperCase().replace(/\s/g, '').includes(kw)));
         const latI = findH(['위도', 'LAT']), lngI = findH(['경도', 'LON', 'LNG']), xI = findH(['X좌표', 'X']), yI = findH(['Y좌표', 'Y']);
-        const stI = findH(['상태', '오탐유무', '복구여부', '처리', '진행']);
-        const defLoc = latI >= 0 && lngI >= 0 ? 'latlng' : (xI >= 0 && yI >= 0 ? 'tm' : (guessCol(headers, { k: 'ref' }) >= 0 ? 'ftr' : 'addr'));
+        const stI = findH(['STATUS', '상태', '오탐유무', '정비유무', '반영여부', '복구여부', '처리', '진행']);
+        const wktI = findH(['WKT', '도형']);
+        const shp = wb.__shp ? wb.__shp[sheetName] : null;
+        const exact = (nm) => headers.findIndex(h => String(h).trim().toUpperCase() === nm);
+        const recI = exact('REC_ID'), mngI = exact('MNG_NO');
+        const addrFd = K.fields.find(x => x.auto === 'addr');
+        const addrGuess = addrFd ? guessCol(headers, addrFd) : -1;
+        // 주소 열이 없거나 절반 넘게 비었으면 '위치로 주소 찾기'를 미리 켬
+        const addrOn = addrGuess < 0 || rows.filter(r => !cellText(r[addrGuess])).length > rows.length / 2;
+        const phSl = (K.photos && impPhotos && impPhotos.size) ? phSlotsOf(K) : [];
+        const phGuess = (sl) => {
+            const w0 = String(sl.t).replace(/\(.*?\)/g, '').trim().split(/\s+/)[0].replace(/사진$/, '');
+            return headers.findIndex(h => { const t = String(h).replace(/\s/g, ''); if (!t.includes('사진') && !/위치도|원경|근경/.test(t)) return false; const u = t.replace(/사진|[():\-_]/g, ''); return u && (u.includes(w0) || w0.includes(u)); });
+        };
+        const defLoc = shp ? (shp.raw ? 'tm' : 'none') : latI >= 0 && lngI >= 0 ? 'latlng' : (xI >= 0 && yI >= 0 ? 'tm' : (guessCol(headers, { k: 'ref' }) >= 0 ? 'ftr' : 'addr'));
+        const shpNote = shp ? (() => {
+            const c = shp.cnt, parts = [c.pt ? `점 ${c.pt}` : '', c.ln ? `선 ${c.ln}` : '', c.pg ? `면 ${c.pg}(테두리를 선으로)` : '', c.none ? `모양 없음 ${c.none}` : ''].filter(Boolean).join(' · ');
+            return `<div class="svm-note nm-imp-shp"><b>SHP</b> ${esc(sheetName)} · ${parts}${c.multi ? ` · 여러 토막 선 ${c.multi}개는 한 선으로 이어 붙임` : ''}<br>좌표계: ${esc(shp.crs)}${shp.raw ? ' → 아래 \'위치 찾기\'에서 TM 원점을 고르세요(김해 GIS 는 동부원점 5187)' : ''}${shp.noDbf ? '<br>속성 파일(.dbf)이 없어 모양만 가져옵니다.' : ` · 글자 ${esc(shp.enc === 'utf-8' ? 'UTF-8' : 'EUC-KR')}`}</div>`;
+        })() : '';
         step.innerHTML = `
-            <div class="svm-row"><span class="svm-lbl">시트</span><select class="svm-input" id="nmImpSheet">${wb.SheetNames.map(s => `<option ${s === sheetName ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select>
-                <span class="svm-lbl" style="flex-basis:60px">제목줄</span><input class="svm-input" id="nmImpHead" type="number" min="1" value="${headRow}" style="width:70px"></div>
-            <div class="svm-note">${esc(fileName)} · 자료 ${rows.length}줄. 양식 항목마다 엑셀의 어느 열인지 고르세요(이름이 비슷한 열은 미리 골라 두었습니다).</div>
+            <div class="svm-row"><span class="svm-lbl">${shp ? 'SHP' : '시트'}</span><select class="svm-input" id="nmImpSheet">${wb.SheetNames.map(s => `<option ${s === sheetName ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select>
+                <span class="svm-lbl" style="flex-basis:60px;${shp ? 'display:none' : ''}">제목줄</span><input class="svm-input" id="nmImpHead" type="number" min="1" value="${headRow}" style="width:70px;${shp ? 'display:none' : ''}"></div>
+            ${shpNote}
+            <div class="svm-note">${esc(fileName)} · 자료 ${rows.length}${shp ? '개' : '줄'}. 양식 항목마다 ${shp ? 'SHP 속성(필드)' : '엑셀의 어느 열'}인지 고르세요(이름이 비슷한 것은 미리 골라 두었습니다).</div>
             <div class="nm-imp-grid">${K.fields.map(fd => `<span>${esc(fd.l)}</span>${colSel('nmImpC_' + fd.k, guessCol(headers, fd))}`).join('')}
                 <span>상태</span>${colSel('nmImpC__st', stI)}</div>
             <div class="svm-note">상태 열의 글자가 ${K.status.map(x => `'${esc(x.n)}'`).join('·')} 중 하나이면 그대로, '완료'가 들어 있으면 ${esc((K.status.find(x => x.k === 'done') || K.status[0]).n)}, 그 밖에는 ${esc(K.status[0].n)}(으)로 넣습니다.</div>
@@ -3404,25 +3606,71 @@
                 <option value="tm5186">X·Y 좌표 열 (TM 중부원점 EPSG:5186)</option>
                 <option value="ftr" ${defLoc === 'ftr' ? 'selected' : ''}>관리번호로 관로·밸브 찾기</option>
                 <option value="addr" ${defLoc === 'addr' ? 'selected' : ''}>주소로 찾기 (부과 수용가 주소와 같은 곳)</option>
-                <option value="none">위치 없이 가져오기 (나중에 지정)</option></select></div>
+                <option value="none" ${defLoc === 'none' ? 'selected' : ''}>${shp ? 'SHP 모양만 (모양 없는 것은 위치 없이)' : '위치 없이 가져오기 (나중에 지정)'}</option></select></div>
             <div class="nm-imp-grid" id="nmImpXY">
                 <span>위도 / X</span>${colSel('nmImpX', defLoc === 'tm' ? xI : latI)}
                 <span>경도 / Y</span>${colSel('nmImpY', defLoc === 'tm' ? yI : lngI)}
+                <span>도형 (WKT)</span>${colSel('nmImpW', wktI)}
             </div>
-            <div class="svm-note">위치를 찾지 못한 줄도 '위치 없음'으로 가져오고, 목록에서 눌러 위치를 지정할 수 있습니다. 같은 파일을 두 번 가져오면 두 번 들어가니 주의하세요.</div>
+            <div class="svm-note">도형 열(WKT: POINT·LINESTRING, 위경도 또는 위에서 고른 TM)에 값이 있는 줄은 그 모양(선 포함)으로 넣고, 없는 줄은 위의 방법으로 찾습니다. 위치를 찾지 못한 줄도 '위치 없음'으로 가져오고, 목록에서 눌러 위치를 지정할 수 있습니다.</div>
+            ${phSl.length ? `<div class="svm-note">zip 안 사진 ${impPhotos.size}장 · 사진 칸마다 파일 이름이 든 열을 고르세요(한 칸에 여러 장이면 ; 로 나눔).</div>
+            <div class="nm-imp-grid">${phSl.map(sl => `<span>사진: ${esc(sl.t)}</span>${colSel('nmImpP_' + sl.k, phGuess(sl))}`).join('')}</div>` : ''}
+            ${recI >= 0 ? `<label class="nm-imp-chk"><input type="checkbox" id="nmImpUpd" checked> 기록 ID(REC_ID)가 같은 기록은 이 파일 내용(속성·모양·상태)으로 고치기 <span class="nm-imp-sub">이 프로그램에서 내보낸 SHP·엑셀을 고쳐서 다시 넣을 때</span></label>` : ''}
+            <label class="nm-imp-chk"><input type="checkbox" id="nmImpSkip" checked> 이미 들어 있는 기록(같은 번호, 또는 같은 날짜·위치·내용)은 건너뛰기</label>
+            ${addrFd ? `<label class="nm-imp-chk"><input type="checkbox" id="nmImpAddr" ${addrOn ? 'checked' : ''}> ${esc(addrFd.l.replace(/\s*\(.*$/, ''))} 칸이 비어 있으면 위치로 주소(지번) 찾아 채우기 <span class="nm-imp-sub">건당 약 0.1~0.3초</span></label>` : ''}
             <button type="button" class="svm-btn primary" id="nmImpRun"><i class="fa-solid fa-file-import"></i> ${rows.length}건 가져오기</button>
             <div id="nmImpResult" class="svm-note"></div>`;
         step.dataset.sheet = sheetName;
         step.dataset.head = String(headRow);
         $('nmImpSheet').onchange = (e) => { step.dataset.sheet = e.target.value; showImportMapping(k, fileName, wb); };
         $('nmImpHead').onchange = (e) => { step.dataset.head = String(Math.max(1, parseInt(e.target.value, 10) || 1)); showImportMapping(k, fileName, wb); };
-        $('nmImpRun').onclick = () => runImport(k, fileName, headers, rows);
+        $('nmImpRun').onclick = () => runImport(k, fileName, headers, rows, phSl, { recI, mngI, shp });
     }
-    async function runImport(k, fileName, headers, rows) {
+    // WKT(POINT·LINESTRING, MULTI 는 이어 붙임) → g. 값이 경위도 범위면 위경도(x=경도), 아니면 TM(lon0)
+    function parseWkt(str, lon0) {
+        const m = String(str || '').trim().match(/^(MULTI)?(POINT|LINESTRING)\s*\((.*)\)$/i);
+        if (!m) return null;
+        let pts = m[3].replace(/[()]/g, ' ').split(',').map(t => t.trim().split(/\s+/).map(Number)).filter(p => p.length >= 2 && isFinite(p[0]) && isFinite(p[1]));
+        if (!pts.length) return null;
+        pts = pts.map(p => (Math.abs(p[0]) <= 180 && Math.abs(p[1]) <= 90 ? [p[1], p[0]] : tmToWgs(p[0], p[1], lon0))).map(p => [r7(p[0]), r7(p[1])]);
+        if (!pts.every(p => p[0] > 33 && p[0] < 39 && p[1] > 124 && p[1] < 132)) return null;
+        if (/POINT/i.test(m[2])) return { t: 'pt', lat: pts[0][0], lng: pts[0][1] };
+        return pts.length >= 2 ? { t: 'ln', c: pts } : null;
+    }
+    // 같은 기록 판단: 번호(탐사번호 등)가 있으면 번호+연도, 없으면 날짜·주소·내용 첫 줄·구분
+    function impSig(f) {
+        f = f || {};
+        if (f.sno) return `n|${String(f.sno).trim()}|${String(f.date || '').slice(0, 4)}`;
+        return ['d', f.date || '', normAddr(f.addr || ''), String(f.content || f.memo || '').split('\n')[0].trim(), f.gubun || ''].join('|');
+    }
+    // 같은 모양인지 (위경도 1e-6° ≈ 0.1m 안)
+    function sameGeom(a, b) {
+        if (!a || !b || a.t !== b.t) return !a && !b;
+        const near = (p, q) => Math.abs(p[0] - q[0]) < 1e-6 && Math.abs(p[1] - q[1]) < 1e-6;
+        if (a.t === 'pt') return near([a.lat, a.lng], [b.lat, b.lng]);
+        return a.c && b.c && a.c.length === b.c.length && a.c.every((p, i) => near(p, b.c[i]));
+    }
+    async function runImport(k, fileName, headers, rows, phSl, opt) {
         const K = KINDS[k];
+        phSl = phSl || [];
+        opt = opt || {};
+        const recI = opt.recI ?? -1, mngI = opt.mngI ?? -1, isShp = !!opt.shp;
+        const doUpd = recI >= 0 && !!$('nmImpUpd') && $('nmImpUpd').checked;
+        const addrFd = K.fields.find(x => x.auto === 'addr');
+        const doAddr = !!addrFd && !!$('nmImpAddr') && $('nmImpAddr').checked && !!(mm() && mm().resolveAddressAt);
+        const autoFds = K.fields.filter(fd => ['mat', 'dia', 'dep'].includes(fd.auto));
+        let updated = 0, same = 0;
+        const addrQ = [];   // 주소 찾을 기록 [저장 경로, 위도, 경도]
+        const usedNos = new Set(Object.values(data[k] || {}).map(r => r && r.no).filter(Boolean));
+        const noRe = new RegExp(`^${K.prefix}-\\d{4}-\\d{3,}$`);
         const col = (key) => parseInt(($('nmImpC_' + key) || {}).value || '-1', 10);
         const loc = $('nmImpLoc').value;
         const xi = parseInt($('nmImpX').value, 10), yi = parseInt($('nmImpY').value, 10);
+        const wi = parseInt(($('nmImpW') || {}).value || '-1', 10);
+        const lon0 = loc === 'tm5186' ? 127 : 129;
+        const skipDup = !$('nmImpSkip') || $('nmImpSkip').checked;
+        const phc = {};
+        phSl.forEach(sl => { phc[sl.k] = parseInt(($('nmImpP_' + sl.k) || {}).value || '-1', 10); });
         const by = askName('가져오기');
         if (!by) return;
         const btn = $('nmImpRun');
@@ -3431,9 +3679,12 @@
         const now = new Date().toISOString();
         const doneSt = K.status.find(x => x.k === 'done') || K.status[K.status.length - 1];
         const updates = {};
-        let found = 0, noLoc = 0;
+        let found = 0, noLoc = 0, skipped = 0, phMiss = 0, added = 0;
         const base = Date.now();
         const usedNo = new Map();
+        const have = new Set();
+        if (skipDup) Object.values(data[k] || {}).forEach(r => { if (r && !r.deleted) have.add(impSig(r.f)); });
+        const phQueue = [];   // [id, {b:[zip 항목], a:[], s:[]}]
         for (let i = 0; i < rows.length; i++) {
             const row = rows[i];
             const f = {};
@@ -3443,21 +3694,27 @@
                 let v = cellText(row[c]);
                 if (fd.type === 'date') { v = normDate(row[c]); if (v && !/^\d{4}-\d{2}-\d{2}$/.test(v)) v = ''; }   // '미수리' 같은 글자는 날짜로 넣지 않음
                 if (fd.type === 'num' || fd.num) v = v.replace(/,/g, '').replace(/\s*(mm|m)$/i, '');   // '100mm' → 100, '6 m' → 6
+                if (fd.type === 'area' && isShp) v = v.replace(/\s+\/\s+/g, '\n');   // SHP 내보내기에서 여러 줄을 ' / ' 로 이었던 것을 다시 줄로
                 if (v) f[fd.k] = v;
             });
+            const recId = recI >= 0 ? cellText(row[recI]) : '';
+            const prevRaw = doUpd && recId && data[k] && data[k][recId] && !data[k][recId].deleted ? data[k][recId] : null;
+            if (!prevRaw && skipDup && have.has(impSig(f))) { skipped++; continue; }
             const stc = col('_st');
             const stv = stc >= 0 ? cellText(row[stc]) : '';
             const exact = K.status.find(x => stv && stv.includes(x.n));
             const st = exact ? exact.k : (stv && stv.includes('완료') ? doneSt.k : (k === 'leak' && /오탐|아님|없음/.test(stv) ? 'false' : K.status[0].k));
             let g = null, ref = null;
             try {
-                if ((loc === 'latlng') && xi >= 0 && yi >= 0) {
+                if (wi >= 0) g = parseWkt(cellText(row[wi]), lon0);
+                if (g) {}
+                else if ((loc === 'latlng') && xi >= 0 && yi >= 0) {
                     const la = parseFloat(cellText(row[xi])), ln = parseFloat(cellText(row[yi]));
                     if (la > 33 && la < 39 && ln > 124 && ln < 132) g = { t: 'pt', lat: r7(la), lng: r7(ln) };
                 } else if ((loc === 'tm' || loc === 'tm5186') && xi >= 0 && yi >= 0) {
                     const x = parseFloat(cellText(row[xi])), y = parseFloat(cellText(row[yi]));
                     if (x > 0 && y > 0) {
-                        const p = tmToWgs(x, y, loc === 'tm' ? 129 : 127);
+                        const p = tmToWgs(x, y, lon0);
                         if (p[0] > 33 && p[0] < 39 && p[1] > 124 && p[1] < 132) g = { t: 'pt', lat: r7(p[0]), lng: r7(p[1]) };
                     }
                 } else if (loc === 'ftr' && f.ref) {
@@ -3474,7 +3731,41 @@
                     const c = addrLookup(f.addr);
                     if (c) g = { t: 'pt', lat: r7(c.lat), lng: r7(c.lng) };
                 }
+                // 관리번호가 있으면 원본 시설과 연결만 (위치는 위에서 정한 것)
+                if (!ref && f.ref && loc !== 'ftr' && /^\s*\d+(\.0+)?\s*$/.test(f.ref)) {
+                    const it = await ftrLookup(f.ref);
+                    if (it) {
+                        const ri = refInfo(it); ref = { id: ri.id, layer: ri.layer, code: ri.code };
+                        if (!prevRaw) autoFds.forEach(fd => { if (!f[fd.k] && ri[fd.auto] && String(ri[fd.auto]).trim() !== '0') f[fd.k] = fd.auto === 'mat' ? (normMat(ri.mat) || ri.mat) : (isFinite(+ri[fd.auto]) ? String(Math.round(+ri[fd.auto] * 100) / 100) : String(ri[fd.auto])); });   // 관망도현황 관종·관경·심도는 연결한 관로에서
+                    }
+                }
+                if (f.ref) f.ref = f.ref.replace(/\.0+$/, '');
             } catch (e) {}
+            // 기록 ID 가 같은 기록 고치기 (파일에 있는 항목만 바꿈, 빈 칸 = 지움)
+            if (prevRaw) {
+                const prev = normRec(k, { id: recId, ...prevRaw });
+                const nf = { ...(prev.f || {}) };
+                const isNum = (fd) => fd.type === 'num' || !!fd.num;
+                const sameNum = (a, b) => a !== '' && b !== '' && isFinite(+a) && isFinite(+b) && Math.abs(+a - +b) < 1e-6 * Math.max(1, Math.abs(+a));   // 2.0 = 2, 0.70000001 = 0.7
+                K.fields.forEach(fd => {
+                    if (col(fd.k) < 0) return;
+                    if (!f[fd.k]) delete nf[fd.k];
+                    else if (!(isNum(fd) && sameNum(String(nf[fd.k] ?? ''), f[fd.k]))) nf[fd.k] = f[fd.k];
+                });
+                const changes = {};
+                K.fields.forEach(fd => { const a = String((prev.f || {})[fd.k] || ''), b = String(nf[fd.k] || ''); if (a !== b) changes[fd.k] = { from: a, to: b }; });
+                const nst = stc >= 0 && stv ? st : stKey(k, prev);
+                if (stKey(k, prev) !== nst) changes.st = { from: statusOf(k, prev.st).n, to: statusOf(k, nst).n };
+                let ng = prevRaw.g || null;
+                if (g && !sameGeom(prevRaw.g, g)) { ng = g; changes.g = { from: '', to: g.t === 'pt' ? '위치 이동' : '모양 바뀜' }; if (g.t === 'ln' && col('len') < 0 && K.fields.some(x => x.k === 'len')) nf.len = (Math.round(lengthM(g.c) * 10) / 10).toString(); }
+                if (!Object.keys(changes).length) { same++; continue; }
+                const out = { ...prevRaw, f: nf, st: nst, g: ng, at: now, by };
+                updates[`${PATH}/${k}/${recId}`] = JSON.parse(JSON.stringify(out));
+                const hk = newKey(recId);
+                updates[`${BASE}/history/${recId}/${hk}`] = { at: now, by, layer: K.name, code: out.no || '', manage: k, created: false, changes, memo: `${isShp ? 'SHP' : '엑셀'} 가져오기로 고침`, photos: 0 };
+                updated++;
+                continue;
+            }
             if (g) {
                 found++;
                 const c = centerOf(g);
@@ -3482,19 +3773,58 @@
                 if (g.t === 'ln' && !f.len && K.fields.some(x => x.k === 'len')) f.len = (Math.round(lengthM(g.c) * 10) / 10).toString();
             } else noLoc++;
             // 관리번호: 연도별로 이어서 부여
+            // (이 프로그램에서 내보낸 파일의 관리번호 MNG_NO 는 겹치지 않으면 그대로)
             const y = String(f.date || '').slice(0, 4) || String(new Date().getFullYear());
-            if (!usedNo.has(y)) { const n = nextNo(k, `${y}-01-01`); usedNo.set(y, parseInt(n.slice(-3), 10)); } else usedNo.set(y, usedNo.get(y) + 1);
-            const no = `${K.prefix}-${y}-${String(usedNo.get(y)).padStart(3, '0')}`;
-            const id = K.prefix + (base + i).toString(36).toUpperCase();
-            updates[`${PATH}/${k}/${id}`] = JSON.parse(JSON.stringify({ no, st, g, ref, f, createdAt: now, createdBy: by, at: now, by, imp: { file: fileName, row: i + 1 } }));
+            const mv = mngI >= 0 ? cellText(row[mngI]) : '';
+            let no = '';
+            if (noRe.test(mv) && !usedNos.has(mv)) no = mv;
+            else {
+                do {
+                    if (!usedNo.has(y)) { const n = nextNo(k, `${y}-01-01`); usedNo.set(y, parseInt(n.slice(-3), 10)); } else usedNo.set(y, usedNo.get(y) + 1);
+                    no = `${K.prefix}-${y}-${String(usedNo.get(y)).padStart(3, '0')}`;
+                } while (usedNos.has(no));
+            }
+            usedNos.add(no);
+            // 기록 ID: 내보낸 파일의 REC_ID 가 여기 없으면 그대로 씀(다른 곳에서 옮겨 올 때 연결 유지)
+            const id = (recId && /^[A-Z][A-Z0-9]{4,}$/.test(recId) && !(data[k] || {})[recId] && !updates[`${PATH}/${k}/${recId}`]) ? recId : K.prefix + (base + i).toString(36).toUpperCase();
+            if (doAddr && g && !f[addrFd.k]) { const c = centerOf(g); if (c) addrQ.push([`${PATH}/${k}/${id}`, c[0], c[1]]); }
+            // 사진: 파일 이름만 확인해 두고(장수), 올리기는 기록 저장 뒤 묶음으로
+            let ph;
+            if (phSl.length) {
+                const Q = { b: [], a: [], s: [] };
+                phSl.forEach(sl => {
+                    const c = phc[sl.k];
+                    if (c < 0) return;
+                    cellText(row[c]).split(/[;,\n]+/).map(x => x.trim()).filter(Boolean).slice(0, sl.n).forEach(nm => {
+                        const ent = impPhotos && impPhotos.get(nm.split(/[\\/]/).pop().toLowerCase());
+                        if (ent) Q[sl.k].push(ent); else phMiss++;
+                    });
+                });
+                if (Q.b.length + Q.a.length + Q.s.length) { phQueue.push([id, Q]); ph = { b: Q.b.length, a: Q.a.length, s: Q.s.length }; }
+            }
+            const rec = { no, st, g, ref, f, createdAt: now, createdBy: by, at: now, by, imp: { file: fileName, row: i + 1 } };
+            if (ph) rec.ph = ph;
+            updates[`${PATH}/${k}/${id}`] = JSON.parse(JSON.stringify(rec));
+            added++;
             if (i % 200 === 0) { res.textContent = `준비 중… ${i + 1}/${rows.length}`; await new Promise(r => setTimeout(r, 0)); }
         }
+        if (!added && !updated) { btn.disabled = false; res.innerHTML = `<b>새로 넣거나 고칠 기록이 없습니다.</b>${skipped ? ` 이미 들어 있는 기록 ${skipped}건을 건너뛰었습니다.` : ''}${same ? ` 기록 ID 가 같은 ${same}건은 바뀐 내용이 없습니다.` : ''}`; return; }
+        // 비어 있는 주소: 위치로 찾아 채움 (6곳씩 함께, 한 곳 5초까지)
+        if (addrQ.length) {
+            const m = mm();
+            await runPool(addrQ.map(([p, la, ln]) => async () => {
+                const ad = await Promise.race([m.resolveAddressAt(la, ln), new Promise(r => setTimeout(() => r(null), 5000))]);
+                let a = ad ? (K.addrPref === 'parcel' ? (ad.parcel || ad.road) : (ad.road || ad.parcel)) || (ad.nearRoad ? '인근 ' + ad.nearRoad : '') : '';
+                if (K.addrPref === 'parcel') a = shortAddr(a);
+                if (a && updates[p]) { updates[p].f = updates[p].f || {}; updates[p].f[addrFd.k] = a; }
+            }), 6, (d, n) => { res.textContent = `주소 찾는 중… ${d}/${n}`; });
+        }
         const key = newKey('IMPORT');
-        updates[`${BASE}/recent/${key}`] = { fid: 'IMPORT', at: now, by, layer: K.name, code: fileName, summary: `엑셀 가져오기 ${rows.length}건` };
+        const src = isShp ? 'SHP' : '엑셀';
+        updates[`${BASE}/recent/${key}`] = { fid: 'IMPORT', at: now, by, layer: K.name, code: fileName, summary: `${src} 가져오기${added ? ` ${added}건` : ''}${updated ? ` · 고침 ${updated}건` : ''}${phQueue.length ? ` (사진 ${phQueue.length}건)` : ''}` };
         res.textContent = '저장 중…';
         const result = await writeUpdates(updates);
-        btn.disabled = false;
-        if (result === 'error') { res.textContent = '저장하지 못했습니다. 잠시 후 다시 시도해 주세요.'; return; }
+        if (result === 'error') { btn.disabled = false; res.textContent = '저장하지 못했습니다. 잠시 후 다시 시도해 주세요.'; return; }
         Object.keys(updates).forEach(p => {
             if (!p.startsWith(PATH + '/')) return;
             const id = p.split('/').pop();
@@ -3502,7 +3832,38 @@
         });
         saveCache();
         refreshAll();
-        res.innerHTML = `<b>${rows.length}건을 가져왔습니다.</b> 위치 찾음 ${found}건 · 위치 없음 ${noLoc}건<br>${esc(resultMsg(result))}`;
+        // 사진: 기록 8건씩 줄여서(긴 변 1280px JPEG) 따로 저장
+        let phN = 0, phErr = 0;
+        if (phQueue.length) {
+            const db = getDb();
+            const mime = (n) => /\.png$/i.test(n) ? 'image/png' : /\.gif$/i.test(n) ? 'image/gif' : /\.webp$/i.test(n) ? 'image/webp' : /\.bmp$/i.test(n) ? 'image/bmp' : 'image/jpeg';
+            let batch = {};
+            const flush = async () => {
+                if (!Object.keys(batch).length) return;
+                if (db) {
+                    try { await Promise.race([db.ref().update(batch), new Promise((_, rj) => setTimeout(() => rj(new Error('timeout')), 60000))]); }
+                    catch (e) { phErr++; console.warn('[NetManage] 사진 저장 실패', e); }
+                }
+                batch = {};
+            };
+            for (let q = 0; q < phQueue.length; q++) {
+                const [id, Q] = phQueue[q];
+                const P = { b: [], a: [], s: [] };
+                for (const sk of ['b', 'a', 's']) {
+                    for (const ent of Q[sk]) {
+                        try { const ab = await ent.async('arraybuffer'); P[sk].push(await compressImg(new Blob([ab], { type: mime(String(ent.name).replace(/\0+$/, '')) }))); phN++; } catch (e) { phMiss++; }
+                    }
+                }
+                batch[`${PHOTO_PATH}/${id}`] = P;
+                if (!db) photoCache.set(id, P);
+                res.textContent = `사진 올리는 중… ${q + 1}/${phQueue.length}건 (${phN}장)`;
+                if ((q + 1) % 8 === 0) await flush();
+            }
+            await flush();
+            refreshAll();
+        }
+        btn.disabled = false;
+        res.innerHTML = `<b>${added ? `${added}건을 가져왔습니다.` : ''}${updated ? ` ${updated}건을 고쳤습니다.` : ''}</b>${added ? ` 위치 찾음 ${found}건 · 위치 없음 ${noLoc}건` : ''}${addrQ.length ? ` · 주소 찾기 ${addrQ.length}건` : ''}${same ? ` · 바뀐 내용 없음 ${same}건` : ''}${skipped ? ` · 이미 있어 건너뜀 ${skipped}건` : ''}${phQueue.length ? ` · 사진 ${phN}장${phMiss ? ` (못 찾은 파일 ${phMiss}개)` : ''}${phErr ? ` · 사진 저장 실패 ${phErr}묶음` : ''}` : ''}<br>${esc(resultMsg(result))}`;
     }
 
     function refreshAll() {
