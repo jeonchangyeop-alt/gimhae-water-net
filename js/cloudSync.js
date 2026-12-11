@@ -81,7 +81,20 @@ function getNormalizedBlockName(name, sheetName = '') {
  */
 const GAP_FILL_TOL = 0.35;      // 앞뒤 정상일 중앙값과의 차이 허용 비율
 const GAP_FILL_MAX_DAYS = 31;
-const LH_LOW = 0.8, LH_HIGH = 1.2, LH_TOL = 0.2;   // 적은 날·많은 날 짝 기준   // 이보다 긴 결측은 나누지 않음
+const LH_LOW = 0.8, LH_HIGH = 1.2, LH_TOL = 0.2;   // 적은 날·많은 날 짝 기준
+// 적은 날·많은 날 짝은 같은 종류의 날(평일끼리 / 토·일·공휴일끼리)과 비교해서도 적고 많아야 함 (2026-12-11 사용자 지적:
+// 활천5 2026-02-22(일) 314 · 02-23(월) 581 은 주말에 적게 쓰고 평일에 많이 쓴 실제 값인데 둘로 나눴음. 감독 엑셀도 그대로 둠)
+// 'daytype' = 위 조건 추가(기본) / 'old' = 예전 방식 / 'off' = 짝 나누기 안 함 (비교용, window.__LH_MODE 로 바꿈)
+let LH_MODE = 'daytype';
+// 공휴일(대체공휴일·선거일 포함). 새해마다 더해 넣어야 함 - 없으면 그 해 공휴일은 평일로 봄
+const KR_HOLIDAYS = new Set([
+    '2025-01-01', '2025-01-27', '2025-01-28', '2025-01-29', '2025-01-30', '2025-03-01', '2025-03-03', '2025-05-05', '2025-05-06',
+    '2025-06-03', '2025-06-06', '2025-08-15', '2025-10-03', '2025-10-05', '2025-10-06', '2025-10-07', '2025-10-08', '2025-10-09', '2025-12-25',
+    '2026-01-01', '2026-02-16', '2026-02-17', '2026-02-18', '2026-03-01', '2026-03-02', '2026-05-05', '2026-05-24', '2026-05-25',
+    '2026-06-03', '2026-06-06', '2026-08-15', '2026-08-17', '2026-09-24', '2026-09-25', '2026-09-26', '2026-10-03', '2026-10-05',
+    '2026-10-09', '2026-12-25'
+]);
+window.KR_HOLIDAYS = KR_HOLIDAYS;   // supplyReview.js 도 같은 목록으로 평일/휴일 구분
 let SUPPLY_GAP_FILL = {};        // {날짜: {계측명: {v, n, total, from, to, orig, nb}}}
 let SUPPLY_GAP_FILL_LOG = [];
 let GAP_FILL_OFF = false;        // true 면 나눠 채우기 전 값으로 계산 (보정 내역의 '기존' 값)
@@ -113,6 +126,8 @@ function computeSupplyGapFill() {
     for (let dt = new Date(p[0], p[1] - 1, p[2]); dt <= new Date(q[0], q[1] - 1, q[2]); dt.setDate(dt.getDate() + 1)) cal.push(toKey(dt));
     const meters = new Set();
     days.forEach(d => Object.keys(sd[d] || {}).forEach(m => meters.add(m)));
+    const lhMode = window.__LH_MODE || LH_MODE;
+    const offDay = cal.map(d => { const g = new Date(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10)).getDay(); return g === 0 || g === 6 || KR_HOLIDAYS.has(d); });
     const num = (v) => (typeof v === 'number' && isFinite(v) ? v : (typeof v === 'string' && v !== '' && !isNaN(+v) ? +v : null));
     const median = (a) => { if (!a.length) return null; const s = a.slice().sort((x, y) => x - y), h = s.length >> 1; return s.length % 2 ? s[h] : (s[h - 1] + s[h]) / 2; };
     meters.forEach(m => {
@@ -162,7 +177,17 @@ function computeSupplyGapFill() {
         // (가-3) 적은 날·많은 날 짝: 계측이 하루 늦게 따라잡아 하루는 적고(주변 0.8배 미만) 이웃한 날은 많을(1.2배 넘음) 때
         //       2~3일 합을 일수로 나눈 값이 앞뒤 정상일 중앙값 ±20% 안이면 그 값으로 (2026-12-04 사용자 요청, 감독 방식)
         //       예: 한림3 2026-08-04 491 · 08-05 2,373 → 각 1,432 / 07-22 437 · 07-23 0 · 07-24 3,317 → 각 1,251
-        for (let i = 0; i + 1 < cal.length; i++) {
+        // 같은 종류의 날(평일 / 휴일) 앞뒤 3주 중앙값 (짝으로 고른 날·이미 고친 날 제외)
+        const typeMedian = (k, g0, g1) => {
+            const v = [];
+            for (let j = Math.max(0, k - 21); j <= Math.min(cal.length - 1, k + 21); j++) {
+                if ((j >= g0 && j <= g1) || offDay[j] !== offDay[k] || !normal(j)) continue;
+                if (SUPPLY_GAP_FILL[cal[j]] && SUPPLY_GAP_FILL[cal[j]][m]) continue;
+                v.push(tot[j]);
+            }
+            return v.length >= 3 ? median(v) : null;
+        };
+        for (let i = 0; lhMode !== 'off' && i + 1 < cal.length; i++) {
             const nb = nbMedian(i - 1, i + 3);
             if (!nb || nb <= 0) continue;
             const free = (k) => tot[k] !== null && tot[k] >= 0 && !(SUPPLY_GAP_FILL[cal[k]] && SUPPLY_GAP_FILL[cal[k]][m]);
@@ -176,6 +201,16 @@ function computeSupplyGapFill() {
             for (let k = i; k < i + len; k++) sum += tot[k];
             const per = sum / len, o0 = tot[i];
             if (Math.abs(per - nb2) / nb2 > LH_TOL) continue;
+            if (lhMode === 'daytype') {
+                // 주말·공휴일에 적고 평일에 많은 것은 실제 사용 패턴 → 같은 종류의 날과 견줘도 적은 날·많은 날이어야 함
+                const ex = [];
+                for (let k = i; k < i + len; k++) ex.push(typeMedian(k, i, i + len - 1));
+                if (ex.some(e => !e || e <= 0)) continue;
+                const L = (k) => tot[k] < LH_LOW * ex[k - i], H = (k) => tot[k] > LH_HIGH * ex[k - i];
+                const ok = len === 2 ? ((L(i) && H(i + 1)) || (H(i) && L(i + 1))) : (L(i) && L(i + 1) && H(i + 2));
+                const exSum = ex.reduce((a, b) => a + b, 0);
+                if (!ok || Math.abs(sum - exSum) / exSum > LH_TOL) continue;
+            }
             const info = { v: Math.round(per), kind: 'fill', lh: true, n: len, total: sum, from: cal[i - 1] || cal[i], to: cal[i + len - 1], nb: Math.round(nb2) };
             for (let k = i; k < i + len; k++) {
                 (SUPPLY_GAP_FILL[cal[k]] = SUPPLY_GAP_FILL[cal[k]] || {})[m] = Object.assign({ orig: tot[k] }, info);

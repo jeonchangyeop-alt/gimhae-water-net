@@ -9,6 +9,8 @@
  *  - 급감(0.4배 미만, 하루·이틀만)                                           → 자동 제외
  *  - 야간최소가 같은 값으로 4일 이상 + 일공급량이 멈추기 전의 0.4배 미만         → 자동 제외 '계측 멈춤'
  *  - 일공급량 < 야간최소×24×0.7 (하위 블록 없는 계측만, 며칠 이어져도)     → 자동 제외 '일부만 들어옴' (물리적으로 불가)
+ *  - 단 급감·일부만 들어옴은 같은 종류의 날(평일끼리 / 토·일·공휴일끼리, 앞뒤 3주 중앙값)의 0.4배 이상이면 정상 값으로 씀
+ *    (2026-12-11 사용자 지적: 감독은 주말·공휴일 값을 빼지 않고 빠지거나 튀는 값만 보정. 우리 '급감' 137일 중 92일이 정상 주말 값이었음)
  * (담당자 판단 저장 기능은 남겨 두었지만 화면에서는 쓰지 않음: Firebase waterManager/supplyReview(_dev), 기록이 있으면 그것을 따름)
  */
 (function () {
@@ -144,6 +146,26 @@
             }
             s0 = e + 1;
         }
+        // 급감·일부만 들어옴: 같은 종류의 날(평일 / 토·일·공휴일)과 견주면 정상(0.4배 이상)인 날은 빼지 않음
+        //  - 주말·공휴일에 적게 쓰는 블록(산단 등)의 휴일 값, 야간최소가 부풀려진 평일 값이 여기서 살아남
+        //  - 하루 1~3 m³ 처럼 같은 종류의 날과 견줘도 크게 모자란 날은 그대로 제외
+        const hol = window.KR_HOLIDAYS || new Set();
+        const offDay = days.map(d => { const g = new Date(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10)).getDay(); return g === 0 || g === 6 || hol.has(d); });
+        const exSet = new Set();
+        res.forEach((r, d) => { if (r.auto === 'exclude') exSet.add(d); });
+        const idx = new Map(days.map((d, i) => [d, i]));
+        const back = [];
+        res.forEach((r, d) => {
+            if (r.kind !== 'drop' && r.kind !== 'partial') return;
+            const k = idx.get(d), a = [];
+            for (let j = Math.max(0, k - 21); j <= Math.min(n - 1, k + 21); j++) {
+                if (j === k || offDay[j] !== offDay[k] || v[j] === null || exSet.has(days[j])) continue;
+                a.push(v[j]);
+            }
+            const t = a.length >= 3 ? median(a) : null;
+            if (t && r.v >= DROP * t) back.push(d);
+        });
+        back.forEach(d => res.delete(d));
         cache.set(block, res);
         return res;
     }
