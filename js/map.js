@@ -6849,7 +6849,7 @@ class WaterMapManager {
         let y = e.containerPoint.y;
 
         if (x + 270 > rect.width) x = rect.width - 275;
-        if (y + 310 > rect.height) y = rect.height - 315;
+        if (y + 355 > rect.height) y = rect.height - 360;
 
         menu.style.left = `${Math.max(10, x)}px`;
         menu.style.top = `${Math.max(10, y)}px`;

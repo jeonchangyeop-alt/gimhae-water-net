@@ -5057,6 +5057,9 @@ window.showLocationOnRightPanel = function(item, nearbySummary, matchedBlock) {
                     <button type="button" class="btn-roadview-action" onclick="window.mapManager.openRoadview(${lat}, ${lng}, '${cleanTitle.replace(/'/g, "\\'")}')" title="이 위치 360° 로드뷰(거리뷰) 열기" style="white-space:nowrap; padding:6px 12px; font-size:12px; font-weight:700; display:inline-flex; align-items:center; gap:5px; background:#FEF3C7; border:1px solid #FCD34D; color:#B45309; border-radius:6px; cursor:pointer;">
                         <i class="fa-solid fa-street-view" style="font-size:13px; color:#D97706;"></i> <span>로드뷰</span>
                     </button>
+                    <button type="button" class="btn-nav-go" onclick="window.NavGo && window.NavGo.open(${lat}, ${lng}, '${cleanTitle.replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;')}')" title="이 위치로 길찾기 (내비 앱 / 관망도 목적지 모드)" style="white-space:nowrap; padding:6px 12px; font-size:12px; font-weight:700; display:inline-flex; align-items:center; gap:5px; background:#FFE4E6; border:1px solid #FDA4AF; color:#BE123C; border-radius:6px; cursor:pointer;">
+                        <i class="fa-solid fa-route" style="font-size:13px;"></i> <span>길찾기</span>
+                    </button>
                     <button type="button" class="btn-edit-toggle" onclick="window.mapManager.copyCoordToClipboard(${lat}, ${lng})" title="GPS 좌표 복사" style="white-space:nowrap; padding:6px 10px; font-size:12px; font-weight:600; display:inline-flex; align-items:center; gap:4px; background:#F8FAFC; border:1px solid #CBD5E1; color:#475569; border-radius:6px; cursor:pointer;">
                         <i class="fa-regular fa-copy"></i> <span>좌표 복사</span>
                     </button>
@@ -6733,6 +6736,20 @@ function initVWorldMapControls() {
                 const { lat, lng } = mapManager.contextMenuLatLng;
                 mapManager.hideContextMenu();
                 mapManager.openRoadview(lat, lng);
+            }
+        });
+    }
+
+    const mcmBtnNav = document.getElementById('mcmBtnNav');
+    if (mcmBtnNav) {
+        mcmBtnNav.addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (mapManager && mapManager.contextMenuLatLng && window.NavGo) {
+                const { lat, lng } = mapManager.contextMenuLatLng;
+                const main = document.querySelector('#mcmAddrBox .mcm-addr-main');
+                const t = main ? main.textContent.trim() : '';
+                mapManager.hideContextMenu();
+                window.NavGo.open(lat, lng, /주소 (정보 없음|확인 중)/.test(t) ? '' : t);
             }
         });
     }
