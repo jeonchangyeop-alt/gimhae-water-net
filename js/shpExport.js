@@ -3,10 +3,11 @@
  *
  * 화면의 레이어를 ESRI Shapefile(.shp .shx .dbf .prj .cpg)로 만들어 zip 하나로 내려받음
  *  - 좌표계: 원본 SHP 와 같은 KGD2002 동부원점(EPSG:5187), .prj 도 원본과 같은 내용
- *  - 속성 글자: UTF-8 (.cpg = UTF-8, QGIS·ArcGIS Pro 에서 한글 그대로 보임)
- *  - 필드 이름은 10자 이내 영문, 한글 항목명은 zip 안 '필드설명.txt' 에 적음
+ *  - 속성 글자: EUC-KR(CP949, .cpg = EUC-KR, 2026-12-08) = 원본 김해 GIS·누수탐사 SHP 와 같음 → 엑셀·ArcGIS·QGIS 에서 깨지지 않음
+ *    (예전 UTF-8 은 엑셀로 DBF 를 열면 깨졌음. opt.enc = 'utf-8' 이면 예전처럼)
+ *  - 필드 이름은 10바이트 이내(한글 5자), 뜻은 zip 안 '필드설명.txt' 에 적음
  *
- * ShpExport.download(zipName, layers)
+ * ShpExport.download(zipName, layers, opt)   opt = { enc:'euc-kr'|'utf-8', files:[{ path, data(Uint8Array) }] (사진 등 함께 넣을 파일) }
  *   layers = [{ name, type:'point'|'line'|'polygon', fields:[{ name, label, type:'C'|'N', dec? }], features:[{ g, p }] }]
  *     g: point → [lat,lng],  line → [[lat,lng],…],  polygon → [[lat,lng],…] (바깥 경계 1개)
  *     p: { 필드이름: 값 }
@@ -37,7 +38,33 @@
     }
 
     const enc = new TextEncoder();
-    function bytesOf(v) { return enc.encode(v === null || v === undefined ? '' : String(v)); }
+    // EUC-KR(CP949) 글자표: 브라우저에는 인코더가 없어 디코더로 한 번 만들어 둠 (약 2만 글자, 처음 한 번 약 20~40ms)
+    let krTable = null;
+    function krMap() {
+        if (krTable) return krTable;
+        krTable = new Map();
+        const td = new TextDecoder('euc-kr'), b = new Uint8Array(2);
+        for (let l = 0x81; l <= 0xFE; l++) for (let t = 0x41; t <= 0xFE; t++) {
+            if ((t > 0x5A && t < 0x61) || (t > 0x7A && t < 0x81)) continue;
+            b[0] = l; b[1] = t;
+            const c = td.decode(b);
+            if (c.length === 1 && c.charCodeAt(0) !== 0xFFFD && !krTable.has(c)) krTable.set(c, (l << 8) | t);
+        }
+        return krTable;
+    }
+    function krBytes(s) {
+        const m = krMap(), out = [];
+        for (const ch of s) {
+            const c = ch.codePointAt(0);
+            if (c < 0x80) out.push(c);
+            else { const v = m.get(ch); if (v) out.push(v >> 8, v & 255); else out.push(0x3F); }   // 표에 없는 글자는 ?
+        }
+        return Uint8Array.from(out);
+    }
+    let ENC = 'euc-kr';
+    function bytesOf(v) { const s = v === null || v === undefined ? '' : String(v); return ENC === 'utf-8' ? enc.encode(s) : krBytes(s); }
+    // 바이트 수 기준으로 자름 (글자 중간에서 자르지 않음)
+    function cutBytes(s, n) { s = String(s); while (s && bytesOf(s).length > n) s = s.slice(0, -1); return s; }
 
     function buildShp(layer) {
         const type = layer.type === 'point' ? 1 : layer.type === 'line' ? 3 : 5;
@@ -101,9 +128,9 @@
     }
 
     function buildDbf(layer) {
-        const fields = layer.fields.map(f => ({ ...f, name: String(f.name).slice(0, 10) }));
+        const fields = layer.fields.map(f => ({ ...f, key: f.name, name: cutBytes(f.name, 10) }));
         const vals = layer.features.map(ft => fields.map(f => {
-            const v = ft.p ? ft.p[f.name] : '';
+            const v = ft.p ? ft.p[f.key] : '';
             if (f.type === 'N') {
                 const n = parseFloat(String(v === undefined || v === null ? '' : v).replace(/,/g, ''));
                 return isNaN(n) ? '' : (f.dec ? n.toFixed(f.dec) : String(Math.round(n)));
@@ -158,10 +185,12 @@
 
     function safeName(s) { return String(s).replace(/[\\/:*?"<>|]/g, '_'); }
 
-    async function download(zipName, layers) {
+    async function download(zipName, layers, opt) {
         if (typeof JSZip === 'undefined') { alert('압축 도구(JSZip)를 불러오지 못했습니다. 새로고침 후 다시 시도해 주세요.'); return false; }
+        opt = opt || {};
+        ENC = opt.enc === 'utf-8' ? 'utf-8' : 'euc-kr';
         const zip = new JSZip();
-        const notes = [`${zipName}`, `만든 날: ${new Date().toLocaleString()}`, '좌표계: KGD2002 동부원점 (EPSG:5187), 속성 글자: UTF-8', ''];
+        const notes = [`${zipName}`, `만든 날: ${new Date().toLocaleString()}`, `좌표계: KGD2002 동부원점 (EPSG:5187), 속성 글자: ${ENC === 'utf-8' ? 'UTF-8' : 'EUC-KR (원본 김해 GIS 와 같음)'}`, ''];
         layers.forEach(layer => {
             const valid = { ...layer, features: layer.features.filter(f => f.g && (layer.type === 'point' ? isFinite(f.g[0]) : f.g.length >= (layer.type === 'polygon' ? 3 : 2))) };
             const nm = safeName(layer.name);
@@ -170,13 +199,16 @@
             zip.file(nm + '.shx', shx);
             zip.file(nm + '.dbf', buildDbf(valid));
             zip.file(nm + '.prj', PRJ_5187);
-            zip.file(nm + '.cpg', 'UTF-8');
+            zip.file(nm + '.cpg', ENC === 'utf-8' ? 'UTF-8' : 'EUC-KR');
             notes.push(`[${layer.name}] ${valid.features.length}개 (${layer.type === 'point' ? '점' : layer.type === 'line' ? '선' : '면'})`);
-            layer.fields.forEach(f => notes.push(`  ${String(f.name).slice(0, 10).padEnd(10)} ${f.label || ''}`));
+            layer.fields.forEach(f => notes.push(`  ${cutBytes(f.name, 10).padEnd(10)} ${f.label || ''}`));
             notes.push('');
         });
+        (opt.files || []).forEach(f => zip.file(f.path, f.data));
+        if ((opt.files || []).length) notes.push(`사진 ${opt.files.length}장: zip 안 '사진' 폴더. DBF 의 사진 칸에 파일 이름(여러 장은 ;)`);
         zip.file('필드설명.txt', '﻿' + notes.join('\r\n'));
         const blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
+        ENC = 'euc-kr';
         const a = document.createElement('a');
         a.href = URL.createObjectURL(blob);
         a.download = safeName(zipName) + '.zip';
@@ -186,7 +218,7 @@
         return true;
     }
 
-    window.ShpExport = { download, toTM, buildShp, buildDbf, PRJ_5187 };
+    window.ShpExport = { download, toTM, buildShp, buildDbf, PRJ_5187, bytesOf, cutBytes, setEnc: (e) => { ENC = e === 'utf-8' ? 'utf-8' : 'euc-kr'; } };
 
     // ───────────────────────── 3.관망도 [내보내기]: 원본 레이어를 SHP 로 ─────────────────────────
     // 기준: 'cur' = 현장 수정(위치 이동·삭제·속성 수정·블록 경계) 반영 / 'orig' = 원본 데이터셋 그대로

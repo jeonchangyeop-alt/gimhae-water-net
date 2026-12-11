@@ -48,7 +48,7 @@
                 { k: 'sno', l: '조사번호 (비우면 블록 경계를 따라 자동)', type: 'num', sec: 'base' },
                 { k: 'addr', l: '조사위치(주소)', type: 'text', auto: 'addr', wide: true, sec: 'base', ph: '예: 부원동 137-8' },
                 { k: 'blk', l: '블록명', type: 'text', auto: 'blk', sec: 'base' },
-                { k: 'ref', l: '밸브 관리번호', type: 'text', auto: 'ref', sec: 'base' },
+                { k: 'ref', shp: '밸브번호', l: '밸브 관리번호', type: 'text', auto: 'ref', sec: 'base' },
                 { k: 'blk2', l: '인접 블록', type: 'text', sec: 'base' },
                 { k: 'vtype', l: '종류', type: 'select', opts: ['제수밸브', '제수변(원형)', '감압밸브', '역지밸브', '기타'], auto: 'vtype', group: true, sec: 'valve' },
                 { k: 'state', l: '개폐여부', type: 'select', opts: ['CLOSE', 'OPEN', '반개', '확인불가'], auto: 'state', group: true, sec: 'valve' },
@@ -85,7 +85,7 @@
                 { k: 'gdia', l: '추정관경(mm)', type: 'select', opts: PIPE_DIAS, custom: true, num: true, auto: 'dia', sec: 'survey' },
                 { k: 'pave', l: '포장종류', type: 'select', opts: ['아스팔트', "Con'c", '보도', '우레탄', '비포장'], custom: true, group: true, sec: 'survey' },
                 { k: 'road', l: '도로폭(m)', type: 'select', opts: ['2', '3', '4', '6', '8', '10', '12', '15', '20'], custom: true, num: true, sec: 'survey' },
-                { k: 'ref', l: '대상 관리번호', type: 'text', auto: 'ref', sec: 'survey' },
+                { k: 'ref', shp: '대상번호', l: '대상 관리번호', type: 'text', auto: 'ref', sec: 'survey' },
                 { k: 'memo', l: '비고', type: 'area', wide: true, sec: 'survey', ph: '예: 급수2팀, 재탐사 필요' },
                 { k: 'rdate', l: '수리일자', type: 'date', sec: 'repair' },
                 { k: 'rmat', l: '누수관종', type: 'select', opts: [...PIPE_MATS, 'KP', 'XL'], custom: true, group: true, sec: 'repair' },
@@ -93,7 +93,7 @@
                 { k: 'part', l: '누수부위', type: 'select', opts: ['소켓', '밸브', '직관', '새들', '지수전', '분기', '곡관', '엘보', '플랜지', '캡', '불용관', '기타'], custom: true, group: true, sec: 'repair' },
                 { k: 'cause', l: '누수원인', type: 'select', opts: ['노후', '충격', '손괴', '하자', '전식', '심도부족', '불용관 미폐쇄', '기타'], custom: true, group: true, sec: 'repair' },
                 { k: 'rmethod', l: '수리내용', type: 'combo', opts: ['소켓 교체', '밸브 교체', '새들 교체', '직관 교체', '지수전 교체', '단관 설치', '분기 폐쇄', '플랜지 볼트 교체'], dyn: true, wide: true, sec: 'repair' },
-                { k: 'rnote', l: '비고 (수리업체 등)', type: 'combo', opts: [], dyn: true, wide: true, sec: 'repair' }
+                { k: 'rnote', shp: '수리업체', l: '비고 (수리업체 등)', type: 'combo', opts: [], dyn: true, wide: true, sec: 'repair' }
             ],
             sections: [{ k: 'survey', t: '누수탐사', cols: 2 }, { k: 'repair', t: '누수복구 내역 (수리 후 작성)', cols: 2 }]
         },
@@ -108,12 +108,12 @@
                 { k: 'addr', l: '위치(주소)', type: 'text', auto: 'addr', wide: true, sec: 'base', ph: '예: 장방리 1141-1' },
                 { k: 'gubun', l: '구분', type: 'select', opts: ['불용관', '노후관', '기타'], group: true, sec: 'base' },
                 { k: 'action', l: '정비 내용 (정비유무 괄호 안)', type: 'text', sec: 'base', ph: '예: 분기점 폐쇄' },
-                { k: 'gmat', l: '관종', type: 'text', auto: 'mat', sec: 'gis' },
-                { k: 'gdia', l: '관경', type: 'num', auto: 'dia', sec: 'gis' },
-                { k: 'gdep', l: '심도', type: 'num', auto: 'dep', sec: 'gis' },
-                { k: 'fmat', l: '관종', type: 'select', opts: PIPE_MATS, custom: true, group: true, sec: 'field' },
-                { k: 'fdia', l: '관경', type: 'select', opts: PIPE_DIAS, custom: true, num: true, sec: 'field' },
-                { k: 'fdep', l: '심도', type: 'num', sec: 'field' },
+                { k: 'gmat', shp: '관망도관종', l: '관종', type: 'text', auto: 'mat', sec: 'gis' },
+                { k: 'gdia', shp: '관망도관경', l: '관경', type: 'num', auto: 'dia', sec: 'gis' },
+                { k: 'gdep', shp: '관망도심도', l: '심도', type: 'num', auto: 'dep', sec: 'gis' },
+                { k: 'fmat', shp: '현장관종', l: '관종', type: 'select', opts: PIPE_MATS, custom: true, group: true, sec: 'field' },
+                { k: 'fdia', shp: '현장관경', l: '관경', type: 'select', opts: PIPE_DIAS, custom: true, num: true, sec: 'field' },
+                { k: 'fdep', shp: '현장심도', l: '심도', type: 'num', sec: 'field' },
                 { k: 'content', l: '내용 (한 줄에 한 항목, 첫 줄은 대장에 들어감)', type: 'area', rows: 5, wide: true, sec: 'content', ph: '예:\n장안사 일대 단수로 인한 누수탐사 진행\n누수수리 중 PE관 D50-D20 T소켓 발견 (불명관)\n불용관으로 추정되어 폐쇄 조치' }
             ],
             sections: [{ k: 'base', t: '기본' }, { k: 'gis', t: '관망도현황', cols: 3 }, { k: 'field', t: '현장현황', cols: 3 }, { k: 'content', t: '내용' }]
@@ -133,15 +133,15 @@
                 { k: 'gubun', l: '구분', type: 'select', opts: ['관망도 미상', '관망도 상이', '관로재원 상이', '신규밸브', '신규관로', '관로 철거', '밸브 철거'], custom: true, group: true, sec: 'base' },
                 { k: 'fac', l: '시설 종류', type: 'select', geom: 'pt', group: true, sec: 'base', opts: ['제수밸브', '소화전', '공기밸브', '퇴수밸브', '감압밸브', '역지밸브', '안전밸브', '유량계', '기타'] },
                 { k: 'len', l: '관로연장(m)', type: 'num', auto: 'len', sum: true, sec: 'base' },
-                { k: 'ref', l: '대상 관리번호', type: 'text', auto: 'ref', sec: 'base' },
-                { k: 'gmat', l: '관종', type: 'text', auto: 'mat', sec: 'gis' },
-                { k: 'gdia', l: '관경', type: 'num', auto: 'dia', sec: 'gis' },
-                { k: 'gdep', l: '심도', type: 'num', auto: 'dep', sec: 'gis' },
-                { k: 'fmat', l: '관종', type: 'select', opts: [...PIPE_MATS, 'SRS'], custom: true, group: true, sec: 'field' },
-                { k: 'fdia', l: '관경', type: 'select', opts: PIPE_DIAS, custom: true, num: true, sec: 'field' },
-                { k: 'fdep', l: '심도', type: 'num', sec: 'field' },
+                { k: 'ref', shp: '대상번호', l: '대상 관리번호', type: 'text', auto: 'ref', sec: 'base' },
+                { k: 'gmat', shp: '관망도관종', l: '관종', type: 'text', auto: 'mat', sec: 'gis' },
+                { k: 'gdia', shp: '관망도관경', l: '관경', type: 'num', auto: 'dia', sec: 'gis' },
+                { k: 'gdep', shp: '관망도심도', l: '심도', type: 'num', auto: 'dep', sec: 'gis' },
+                { k: 'fmat', shp: '현장관종', l: '관종', type: 'select', opts: [...PIPE_MATS, 'SRS'], custom: true, group: true, sec: 'field' },
+                { k: 'fdia', shp: '현장관경', l: '관경', type: 'select', opts: PIPE_DIAS, custom: true, num: true, sec: 'field' },
+                { k: 'fdep', shp: '현장심도', l: '심도', type: 'num', sec: 'field' },
                 { k: 'content', l: '보완내용 (한 줄에 한 항목, 첫 줄은 총괄조서에 들어감)', type: 'area', rows: 4, wide: true, sec: 'content', ph: '예:\n관망도 관종 기입 (PVC 40mm)\n누수수리 중 노후관 확인\n일부 관로 교체 (PE 40mm)' },
-                { k: 'adate', l: '관망도 반영일', type: 'date', sec: 'content' }
+                { k: 'adate', shp: '반영일', l: '관망도 반영일', type: 'date', sec: 'content' }
             ],
             sections: [{ k: 'base', t: '기본', cols: 2 }, { k: 'gis', t: '관망도현황', cols: 3 }, { k: 'field', t: '현장현황', cols: 3 }, { k: 'content', t: '보완내용' }]
         }
@@ -817,36 +817,44 @@
     }
 
     // ───────────────────────── SHP 내보내기 (관리 레이어·노후관 선정 결과) ─────────────────────────
-    function fieldName(fd) { return String(fd.k).toUpperCase().slice(0, 10); }
-    // SHP 내보내기(2026-12-07): 관리 레이어 × 모양(점·선)마다 SHP 한 벌, 작성한 항목은 모두 DBF 속성으로
-    // 필드 이름은 항목 키(대문자 10자), 뜻은 zip 안 '필드설명.txt'
-    function shpLayer(k, gt, list) {
+    function fieldName(fd) { return String(fd.k).toUpperCase().slice(0, 10); }   // 예전(2026-12-07~08 오전) 내보내기 필드 이름 = 항목 키 대문자
+    // SHP 필드 이름 (2026-12-08): 원본 SHP 처럼 한글, DBF 한계 10바이트(EUC-KR 한글 = 2바이트 → 5자). fd.shp 가 있으면 그 이름
+    const kLen = (s) => [...String(s)].reduce((n, ch) => n + (ch.charCodeAt(0) < 128 ? 1 : 2), 0);
+    const kCut = (s, n) => { let t = ''; for (const ch of String(s)) { if (kLen(t + ch) > n) break; t += ch; } return t; };
+    function shpFieldName(fd) { return fd.shp || kCut(String(fd.l || fd.k).replace(/\(.*?\)/g, '').replace(/[\s·.,/]+/g, ''), 10) || fieldName(fd); }
+    // 사진 칸 필드 이름: '사진' + 칸 이름 첫 말 (누수위치도 → 사진누수위, 보완전 → 사진보완전 …)
+    function phFieldName(sl) { const w0 = String(sl.t).replace(/\(.*?\)/g, '').trim().split(/\s+/)[0].replace(/^사진|사진$/g, ''); return kCut('사진' + w0, 10); }
+    // SHP 내보내기(2026-12-07, 12-08 한글 필드·EUC-KR·사진): 관리 레이어 × 모양(점·선)마다 SHP 한 벌, 작성한 항목은 모두 DBF 속성으로
+    // 필드 = 관리번호·상태 + 양식 항목(한글) + 선길이/X·Y좌표 + 사진 칸(파일 이름) + 연결 시설 + 등록·수정 + REC_ID(다시 가져올 때 같은 기록 고침)
+    function shpLayer(k, gt, list, phNames, fileName) {
         const K = KINDS[k];
         const fl = fieldsFor(K, gt);
         const num = (fd) => fd.type === 'num' || !!fd.num;
+        const sls = K.photos ? phSlotsOf(K) : [];
         const fields = [
-            { name: 'MNG_NO', label: '관리번호', type: 'C' },
-            { name: 'STATUS', label: (K.stLabel || '상태'), type: 'C' },
-            ...fl.map(fd => ({ name: fieldName(fd), label: fd.l + (fd.sec && K.sections ? ` [${(K.sections.find(x => x.k === fd.sec) || {}).t || ''}]` : ''), type: num(fd) ? 'N' : 'C', dec: num(fd) ? 2 : 0 })),
-            gt === 'ln' ? { name: 'LEN_M', label: '선 길이(m, 지도에서 계산)', type: 'N', dec: 1 } : null,
-            gt === 'pt' ? { name: 'X_5187', label: 'X 좌표 (EPSG:5187)', type: 'N', dec: 3 } : null,
-            gt === 'pt' ? { name: 'Y_5187', label: 'Y 좌표 (EPSG:5187)', type: 'N', dec: 3 } : null,
-            K.photos ? { name: 'PHOTO_N', label: K.phSlots ? '사진 장수 (' + K.phSlots.map(x => x.t).join('+') + ')' : '사진 장수 (보완전+보완후+현장)', type: 'N' } : null,
-            { name: 'REF_ID', label: '연결 시설 ID', type: 'C' },
-            { name: 'REF_CODE', label: '연결 시설 관리번호', type: 'C' },
-            { name: 'REF_LAYER', label: '연결 시설 레이어', type: 'C' },
-            { name: 'REG_DATE', label: '등록일', type: 'C' },
-            { name: 'REG_BY', label: '등록자', type: 'C' },
-            { name: 'UPD_DATE', label: '최근 수정일', type: 'C' },
-            { name: 'UPD_BY', label: '최근 수정자', type: 'C' },
-            { name: 'REC_ID', label: '기록 ID', type: 'C' }
+            { name: '관리번호', key: 'MNG_NO', label: '관리번호 (이 프로그램 기록 번호)', type: 'C' },
+            { name: K.stLabel || '상태', key: 'STATUS', label: (K.stLabel || '상태') + ' (' + K.status.map(x => x.n).join('/') + ')', type: 'C' },
+            ...fl.map(fd => ({ name: shpFieldName(fd), key: 'f:' + fd.k, label: fd.l + (fd.sec && K.sections ? ` [${(K.sections.find(x => x.k === fd.sec) || {}).t || ''}]` : ''), type: num(fd) ? 'N' : 'C', dec: num(fd) ? 2 : 0, fd })),
+            gt === 'ln' ? { name: '선길이', key: 'LEN_M', label: '선 길이(m, 지도에서 계산)', type: 'N', dec: 1 } : null,
+            gt === 'pt' ? { name: 'X좌표', key: 'X_5187', label: 'X 좌표 (EPSG:5187)', type: 'N', dec: 3 } : null,
+            gt === 'pt' ? { name: 'Y좌표', key: 'Y_5187', label: 'Y 좌표 (EPSG:5187)', type: 'N', dec: 3 } : null,
+            ...sls.map(sl => ({ name: phFieldName(sl), key: 'ph:' + sl.k, label: `사진 파일 이름: ${sl.t} (zip 안 '사진' 폴더, 여러 장은 ;)`, type: 'C', ph: true })),
+            K.photos ? { name: '사진수', key: 'PHOTO_N', label: '사진 장수 (' + sls.map(x => x.t).join('+') + ')', type: 'N' } : null,
+            { name: 'REF_ID', key: 'REF_ID', label: '연결 시설 ID', type: 'C' },
+            { name: 'REF_CODE', key: 'REF_CODE', label: '연결 시설 관리번호', type: 'C' },
+            { name: 'REF_LAYER', key: 'REF_LAYER', label: '연결 시설 레이어', type: 'C' },
+            { name: '등록일', key: 'REG_DATE', label: '등록일', type: 'C' },
+            { name: '등록자', key: 'REG_BY', label: '등록자', type: 'C' },
+            { name: '수정일', key: 'UPD_DATE', label: '최근 수정일', type: 'C' },
+            { name: '수정자', key: 'UPD_BY', label: '최근 수정자', type: 'C' },
+            { name: 'REC_ID', key: 'REC_ID', label: '기록 ID (다시 가져오면 이 기록을 고침, 지우거나 바꾸지 마세요)', type: 'C' }
         ].filter(Boolean);
+        // 이름 겹침 방지 (10바이트 안에서 끝에 숫자)
+        const seen = new Set();
+        fields.forEach(x => { let n = x.name, i = 2; while (seen.has(n)) n = kCut(x.name, 9 - String(i).length) + '_' + (i++); x.name = n; seen.add(n); });
         const one = (v) => String(v === undefined || v === null ? '' : v).replace(/\s*\r?\n\s*/g, ' / ').trim();
-        // 최소 폭: 글 50·긴 글 254·날짜 10·숫자 12 (빈 칸이어도 QGIS 등에서 이어서 입력할 수 있게)
-        fields.forEach(x => {
-            const fd = fl.find(y => fieldName(y) === x.name);
-            x.min = x.type === 'N' ? 12 : fd && fd.type === 'area' ? 254 : (fd && fd.type === 'date') || /_DATE$/.test(x.name) ? 10 : 50;
-        });
+        // 최소 폭: 글 50·긴 글 254·날짜 10·숫자 12 (빈 칸이어도 QGIS 등에서 이어서 입력할 수 있게), 사진 이름 칸 80
+        fields.forEach(x => { x.min = x.type === 'N' ? 12 : x.ph ? 80 : x.fd && x.fd.type === 'area' ? 254 : (x.fd && x.fd.type === 'date') || /_DATE$/.test(x.key) ? 10 : 50; });
         const features = list.map(r => {
             const f = r.f || {};
             const p = {
@@ -855,30 +863,64 @@
                 REG_DATE: String(r.createdAt || '').slice(0, 10), REG_BY: r.createdBy || '',
                 UPD_DATE: String(r.at || r.createdAt || '').slice(0, 10), UPD_BY: r.by || r.createdBy || '', REC_ID: r.id
             };
-            fl.forEach(fd => { p[fieldName(fd)] = one(f[fd.k]); });
+            fl.forEach(fd => { p['f:' + fd.k] = one(f[fd.k]); });
             if (gt === 'ln') p.LEN_M = lengthM(r.g.c);
             else if (window.ShpExport.toTM) { const t = window.ShpExport.toTM(r.g.lat, r.g.lng); p.X_5187 = t[0]; p.Y_5187 = t[1]; }
+            const pn = phNames && phNames.get(r.id);
+            sls.forEach(sl => { p['ph:' + sl.k] = pn && pn[sl.k] ? pn[sl.k].join(';') : ''; });
             if (K.photos) p.PHOTO_N = r.ph ? (r.ph.b || 0) + (r.ph.a || 0) + (r.ph.s || 0) : 0;
             return { g: gt === 'pt' ? [r.g.lat, r.g.lng] : r.g.c, p };
         });
         // 항목 숫자가 모두 정수면 소수 자리 없이 (관경 75.00 → 75)
         fields.forEach(fd => {
             if (fd.type !== 'N' || fd.dec !== 2) return;
-            const vs = features.map(ft => parseFloat(String(ft.p[fd.name] ?? '').replace(/,/g, ''))).filter(v => !isNaN(v));
+            const vs = features.map(ft => parseFloat(String(ft.p[fd.key] ?? '').replace(/,/g, ''))).filter(v => !isNaN(v));
             if (vs.length && vs.every(v => Number.isInteger(v))) fd.dec = 0;   // 값이 하나도 없으면 소수 2자리 그대로 (심도 1.2 등 나중 입력용)
         });
-        return { name: `${K.name}_${GEOM_NAME[gt]}`, type: gt === 'pt' ? 'point' : 'line', fields, features };
+        // ShpExport 는 p[name] 으로 읽음 → 키를 필드 이름으로 바꿔 넘김
+        features.forEach(ft => { const q = {}; fields.forEach(x => { q[x.name] = ft.p[x.key]; }); ft.p = q; });
+        return { name: fileName || `${K.name}_${GEOM_NAME[gt]}`, type: gt === 'pt' ? 'point' : 'line', fields: fields.map(x => ({ name: x.name, label: x.label, type: x.type, dec: x.dec, min: x.min })), features };
     }
     // sel = [{k, gt}], opt.visible = 지도에 보이는 것만(상태·점선 끄기·검색 반영)
     function shpRecords(k, gt, visibleOnly) {
         const src = visibleOnly ? visibleRecords(k).filter(r => r.kind === k) : records(k);
         return src.filter(r => geomOf(r) === gt && (gt === 'pt' ? isFinite(r.g.lat) : r.g.c && r.g.c.length >= 2));
     }
-    async function exportShp(sel, zipName, visibleOnly) {
+    // 사진: 저장된 사진을 받아 '사진/관리번호_칸번호.jpg' 로 (6건씩 함께 받음). onStep(n, N)
+    async function shpPhotos(groups, onStep) {
+        const files = [], names = new Map();
+        const todo = [];
+        groups.forEach(({ k, list }) => { if (KINDS[k].photos) list.forEach(r => { if (r.ph && (r.ph.b || r.ph.a || r.ph.s)) todo.push(r); }); });
+        const b64 = (u) => { const i = u.indexOf(','), bin = atob(u.slice(i + 1)), a = new Uint8Array(bin.length); for (let j = 0; j < bin.length; j++) a[j] = bin.charCodeAt(j); return a; };
+        await runPool(todo.map(r => async () => {
+            const P = await loadPhotos(r.id);
+            const base = String(r.no || r.id).replace(/[\\/:*?"<>|\s]/g, '_');
+            const nm = {};
+            ['b', 'a', 's'].forEach(sk => {
+                nm[sk] = [];
+                (P[sk] || []).forEach((u, i) => {
+                    if (!/^data:image\//.test(u)) return;
+                    const ext = /^data:image\/png/.test(u) ? 'png' : 'jpg';
+                    const fn = `${base}_${sk}${i + 1}.${ext}`;
+                    files.push({ path: '사진/' + fn, data: b64(u) });
+                    nm[sk].push(fn);
+                });
+            });
+            names.set(r.id, nm);
+        }), 6, onStep);
+        return { files, names };
+    }
+    // 한 관리 레이어에 점·선 중 한 모양만 내보내면 파일 이름은 '누수관리.shp' 하나 (둘 다면 '_점'·'_선')
+    async function exportShp(sel, zipName, visibleOnly, opt) {
         if (!window.ShpExport) { alert('SHP 내보내기 도구를 불러오지 못했습니다.'); return false; }
-        const layers = sel.map(x => ({ x, list: shpRecords(x.k, x.gt, visibleOnly) })).filter(o => o.list.length).map(o => shpLayer(o.x.k, o.x.gt, o.list));
-        if (!layers.length) { alert('내보낼 기록이 없습니다 (위치가 있는 기록만 내보냅니다).'); return false; }
-        return window.ShpExport.download(zipName, layers);
+        opt = opt || {};
+        const groups = sel.map(x => ({ ...x, list: shpRecords(x.k, x.gt, visibleOnly) })).filter(o => o.list.length);
+        if (!groups.length) { alert('내보낼 기록이 없습니다 (위치가 있는 기록만 내보냅니다).'); return false; }
+        const per = {}; groups.forEach(o => { per[o.k] = (per[o.k] || 0) + 1; });
+        let ph = { files: [], names: new Map() };
+        if (opt.photos !== false) ph = await shpPhotos(groups, opt.onStep);
+        const layers = groups.map(o => shpLayer(o.k, o.gt, o.list, ph.names, per[o.k] > 1 ? `${KINDS[o.k].name}_${GEOM_NAME[o.gt]}` : KINDS[o.k].name));
+        return window.ShpExport.download(zipName, layers, { files: ph.files });
     }
     function exportKindShp(k) { return exportShp([{ k, gt: 'ln' }, { k, gt: 'pt' }], `${KINDS[k].name}_SHP_${today()}`); }
     // 내보낼 레이어 고르기 창: 관리 레이어마다 선·점 줄, 고른 것을 zip 하나에 레이어별 SHP 로
@@ -896,12 +938,14 @@
         el.innerHTML = `<div class="svm-card nm-shp-dlg" role="dialog">
             <div class="svm-head"><b><i class="fa-solid fa-file-export"></i> 관리 레이어 SHP 내보내기</b><button type="button" class="svm-x" data-x>✕</button></div>
             <div class="svm-body">
-                <div class="nm-shp-note">레이어·모양(점·선)마다 SHP 파일이 따로 만들어지고 zip 하나로 받습니다. 입력창에 작성한 항목·상태·연결 시설·등록/수정 정보가 모두 속성(DBF)으로 들어갑니다. 좌표계 EPSG:5187, 글자 UTF-8.</div>
+                <div class="nm-shp-note">관리 레이어마다 SHP 파일 하나(점·선이 섞인 레이어는 점·선 두 파일)를 zip 하나로 받습니다. 입력창에 작성한 항목·상태·연결 시설·등록/수정 정보가 한글 필드 이름으로 모두 속성(DBF)에 들어갑니다. 좌표계 EPSG:5187, 글자 EUC-KR(원본 김해 GIS 와 같음 → 엑셀·QGIS·ArcGIS 에서 그대로 보임).<br>QGIS 에서 고친 뒤 [가져오기]로 다시 넣으면 REC_ID 가 같은 기록을 고칩니다.</div>
                 <table class="nm-shp-tbl"><thead><tr><th><input type="checkbox" id="nmShpAll"></th><th>레이어</th><th>모양</th><th>건수</th></tr></thead><tbody>
                 ${rows.map((r, i) => `<tr class="${r.n ? '' : 'dim'}"><td><input type="checkbox" data-i="${i}" ${r.on ? 'checked' : ''} ${r.n ? '' : 'disabled'}></td>
                     <td><span class="nm-dot" style="background:${KINDS[r.k].color}"></span> ${esc(KINDS[r.k].name)}</td><td><span class="nm-geo-ic ${r.gt}"></span> ${r.gt === 'ln' ? '선' : '점'}</td><td>${r.n}</td></tr>`).join('')}
                 </tbody></table>
                 <label class="nm-shp-opt"><input type="checkbox" id="nmShpVis"> 지도에 보이는 것만 (상태·점선 끄기·검색 반영)</label>
+                ${(() => { const n = Object.keys(KINDS).filter(k => KINDS[k].photos).reduce((a, k) => a + records(k).filter(r => r.ph && (r.ph.b || r.ph.a || r.ph.s)).length, 0);
+                    return `<label class="nm-shp-opt"><input type="checkbox" id="nmShpPh" ${n ? 'checked' : 'disabled'}> 사진도 함께 (zip 안 '사진' 폴더, DBF 사진 칸에 파일 이름 · 사진 있는 기록 ${n}건)</label>`; })()}
             </div>
             <div class="svm-foot"><button type="button" class="svm-btn" data-x>취소</button><button type="button" class="svm-btn primary" id="nmShpGo"><i class="fa-solid fa-download"></i> 내보내기</button></div>
         </div>`;
@@ -920,7 +964,11 @@
             if (!sel.length) { alert('내보낼 레이어를 고르세요.'); return; }
             const ks = [...new Set(sel.map(r => r.k))];
             const name = ks.length === 1 ? `${KINDS[ks[0]].name}_SHP_${today()}` : `관망관리_SHP_${today()}`;
-            if (await exportShp(sel, name, el.querySelector('#nmShpVis').checked)) close();
+            const go = el.querySelector('#nmShpGo'), ph = el.querySelector('#nmShpPh');
+            go.disabled = true;
+            const ok = await exportShp(sel, name, el.querySelector('#nmShpVis').checked, { photos: !!(ph && ph.checked), onStep: (d, n) => { go.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> 사진 받는 중 ${d}/${n}`; } });
+            go.disabled = false;
+            if (ok) close(); else go.innerHTML = '<i class="fa-solid fa-download"></i> 내보내기';
         };
     }
     function exportAgingShp() {
@@ -3316,6 +3364,7 @@
     }
     function guessCol(headers, fd) {
         // 0) 이 프로그램에서 내보낸 SHP: 필드 이름 = 항목 키 대문자 10자 (DATE·ADDR·GMAT …)
+        if (fd.shp) { const j = headers.findIndex(h => String(h).trim() === fd.shp); if (j >= 0) return j; }   // 한글 SHP 필드 이름 (2026-12-08)
         const fn0 = fieldName(fd), i0 = headers.findIndex(h => String(h).trim().toUpperCase() === fn0);
         if (i0 >= 0) return i0;
         if (fd.k === 'ref') { const j = headers.findIndex(h => /^FTR_IDN$/i.test(String(h).trim())); if (j >= 0 && !headers.some(h => String(h).replace(/\s/g, '').includes('관리번호'))) return j; }
@@ -3577,13 +3626,14 @@
         const wktI = findH(['WKT', '도형']);
         const shp = wb.__shp ? wb.__shp[sheetName] : null;
         const exact = (nm) => headers.findIndex(h => String(h).trim().toUpperCase() === nm);
-        const recI = exact('REC_ID'), mngI = exact('MNG_NO');
+        const recI = exact('REC_ID'), mngI = exact('MNG_NO') >= 0 ? exact('MNG_NO') : (recI >= 0 ? exact('관리번호') : -1);
         const addrFd = K.fields.find(x => x.auto === 'addr');
         const addrGuess = addrFd ? guessCol(headers, addrFd) : -1;
         // 주소 열이 없거나 절반 넘게 비었으면 '위치로 주소 찾기'를 미리 켬
         const addrOn = addrGuess < 0 || rows.filter(r => !cellText(r[addrGuess])).length > rows.length / 2;
         const phSl = (K.photos && impPhotos && impPhotos.size) ? phSlotsOf(K) : [];
         const phGuess = (sl) => {
+            const j0 = headers.findIndex(h => String(h).trim() === phFieldName(sl)); if (j0 >= 0) return j0;
             const w0 = String(sl.t).replace(/\(.*?\)/g, '').trim().split(/\s+/)[0].replace(/사진$/, '');
             return headers.findIndex(h => { const t = String(h).replace(/\s/g, ''); if (!t.includes('사진') && !/위치도|원경|근경/.test(t)) return false; const u = t.replace(/사진|[():\-_]/g, ''); return u && (u.includes(w0) || w0.includes(u)); });
         };
