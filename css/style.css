@@ -13870,3 +13870,13 @@ body.dark-mode .nm-cond-c { background: #0F172A; border-color: #334155; }
 .bs-fac.lc.nm .bs-fac-lbl b { color: #111827; }
 .bs-pl { display: inline-block; width: 8px; height: 8px; border-radius: 2px; background: #1D4ED8; border: 1.5px solid #FFFFFF; box-shadow: 0 0 0 1px #1E3A8A; box-sizing: content-box; }
 .bs-fac.pl .bs-fac-lbl { font-size: calc(14px * var(--bn-pl, 1)); font-weight: 800; color: #1E3A8A; border-color: #1D4ED8; background: rgba(239, 246, 255, 0.95); }
+
+/* ===================== 7. 수압분석 (자리만, 2026-12-12) ===================== */
+.pa-wrap { flex: 1 1 auto; display: flex; align-items: center; justify-content: center; background: #F1F5F9; }
+.pa-empty { display: flex; flex-direction: column; align-items: center; gap: 8px; color: #475569; text-align: center; padding: 24px; }
+.pa-empty i { font-size: 46px; color: #0EA5E9; }
+.pa-empty b { font-size: 20px; color: #0F172A; }
+.pa-empty span { font-size: 14px; }
+.pa-empty small { font-size: 12.5px; color: #64748B; max-width: 360px; }
+body.dark-mode .pa-wrap { background: #0F172A; }
+body.dark-mode .pa-empty b { color: #E2E8F0; }

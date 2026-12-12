@@ -142,6 +142,7 @@ function switchMainView(viewType, subTab = 'dash-overview') {
         'NET_FIX': document.getElementById('mapViewContainer'),
         'NET_ANALYSIS': document.getElementById('mapViewContainer'),
         'AGING_PIPE': document.getElementById('agingPipeViewContainer'),
+        'PRESSURE': document.getElementById('pressureViewContainer'),
         'BLOCK_MAP': document.getElementById('blockMapViewContainer'),
         'SCHEDULE': document.getElementById('scheduleViewContainer'),
         'ADMIN_MODE': document.getElementById('adminModeViewContainer'),
@@ -160,6 +161,7 @@ function switchMainView(viewType, subTab = 'dash-overview') {
         'NET_FIX': document.getElementById('btnMenuNetMgmt'),
         'AGING_PIPE': document.getElementById('btnMenuNetMgmt'),
         'NET_ANALYSIS': document.getElementById('btnMenuNetAnalysis'),
+        'PRESSURE': document.getElementById('btnMenuPressure'),
         'BLOCK_MAP': document.getElementById('btnMenuBlockMap'),
         'SCHEDULE': document.getElementById('btnMenuSchedule'),
         'ADMIN_MODE': document.getElementById('btnMenuAdmin'),
@@ -264,16 +266,22 @@ function switchMainView(viewType, subTab = 'dash-overview') {
             badge.style.background = 'rgba(245, 158, 11, 0.18)';
             badge.style.color = '#D97706';
         }
+    } else if (viewType === 'PRESSURE') {
+        if (badge) {
+            badge.textContent = '7. 수압분석 (준비 중)';
+            badge.style.background = 'rgba(14, 165, 233, 0.18)';
+            badge.style.color = '#0284C7';
+        }
     } else if (viewType === 'BLOCK_MAP') {
         if (window.BlockSheet) setTimeout(() => window.BlockSheet.onShow(), 50);
         if (badge) {
-            badge.textContent = '7. 블록현황도 모드';
+            badge.textContent = '8. 블록현황도 모드';
             badge.style.background = 'rgba(2, 132, 199, 0.18)';
             badge.style.color = '#0284C7';
         }
     } else if (viewType === 'SCHEDULE') {
         if (badge) {
-            badge.textContent = '8. 일정표 모드';
+            badge.textContent = '9. 일정표 모드';
             badge.style.background = 'rgba(139, 92, 246, 0.18)';
             badge.style.color = '#7C3AED';
         }
@@ -285,7 +293,7 @@ function switchMainView(viewType, subTab = 'dash-overview') {
         }
     } else if (viewType === 'STANDARDS') {
         if (badge) {
-            badge.textContent = '9. 기준 및 근거 (AI)';
+            badge.textContent = '10. 기준 및 근거 (AI)';
             badge.style.background = 'rgba(2, 132, 199, 0.18)';
             badge.style.color = '#0284C7';
         }
@@ -5818,7 +5826,15 @@ function initUIEvents() {
         });
     }
 
-    // [대메뉴 7: 블록현황도] 직접 클릭 시 7.블록현황도 화면으로 전환
+    // [대메뉴 7: 수압분석] 자리만 (직원이 만든 AI 브라우저 프로그램 기능을 옮겨 올 예정)
+    const btnMenuPressure = document.getElementById('btnMenuPressure');
+    if (btnMenuPressure) {
+        btnMenuPressure.addEventListener('click', () => {
+            switchMainView('PRESSURE');
+        });
+    }
+
+    // [대메뉴 8: 블록현황도] 직접 클릭 시 8.블록현황도 화면으로 전환
     const btnMenuBlockMap = document.getElementById('btnMenuBlockMap');
     if (btnMenuBlockMap) {
         btnMenuBlockMap.addEventListener('click', () => {
@@ -5826,7 +5842,7 @@ function initUIEvents() {
         });
     }
 
-    // [대메뉴 8: 일정표] 직접 클릭 시 8.일정표 화면으로 전환
+    // [대메뉴 9: 일정표] 직접 클릭 시 9.일정표 화면으로 전환
     const btnMenuSchedule = document.getElementById('btnMenuSchedule');
     if (btnMenuSchedule) {
         btnMenuSchedule.addEventListener('click', () => {
