@@ -31,6 +31,10 @@
 
     let opt = { base: 'base', cand: false, pw: 1, pd: 1, ls: 1, tt: 0.15 };   // pw 관 두께 배율, pd 관 진하기 배율, ls 라벨 크기 배율, tt 배경지도 투명도(0~0.95)
     try { opt = Object.assign(opt, JSON.parse(localStorage.getItem(LS_OPT) || '{}')); } catch (e) {}
+    // 지도에 보일 것 (2026-12-12 사용자 요청): 대수용가 위치(빨간 점)·라벨, 정수·배수지, 가압장, 유량계, 감압밸브, 경계밸브, 소블록 경계
+    const SHOW_DEF = { large: true, largeLbl: true, res: true, bst: true, mtr: true, prv: true, bv: true, sub: true };
+    opt.show = Object.assign({}, SHOW_DEF, opt.show || {});
+    const shown = (k) => opt.show[k] !== false;
     let edits = {};
     try { edits = JSON.parse(localStorage.getItem(LS_EDIT) || '{}') || {}; } catch (e) {}
     let current = null;       // 지금 블록 객체
@@ -278,8 +282,17 @@
         (map._bsFacs = map._bsFacs || []).push(mk);
         return mk;
     }
-    function facIcon(html, label, cls) {
-        return L.divIcon({ className: 'bs-fac-wrap', html: `<div class="bs-fac ${cls || ''}">${html}${label ? `<span class="bs-fac-lbl">${esc(label)}</span>` : ''}</div>`, iconSize: [0, 0], iconAnchor: [0, 0] });
+    function facIcon(html, label, cls, labelHtml) {
+        const lb = labelHtml || (label ? esc(label) : '');
+        return L.divIcon({ className: 'bs-fac-wrap', html: `<div class="bs-fac ${cls || ''}">${html}${lb ? `<span class="bs-fac-lbl">${lb}</span>` : ''}</div>`, iconSize: [0, 0], iconAnchor: [0, 0] });
+    }
+    // 대수용가 라벨: 이름(건물명)이 있으면 '이름 / (주소)' 두 줄, 없으면 주소 한 줄. 주소 앞 '경상남도 김해시' 는 뺌
+    const shortAddr = (a) => String(a || '').replace(/^\s*(경상남도|경남)\s*/, '').replace(/^김해시\s*/, '').trim();
+    function largeLabel(c) {
+        const name = String(c.name || '').trim();
+        const addr = shortAddr(c.addr) || shortAddr(c.oaddr);
+        if (name && addr) return `<b>${esc(name)}</b><br><small>(${esc(addr)})</small>`;
+        return esc(name || addr || c.cno || c.id);
     }
     const PRV_SVG = '<svg viewBox="0 0 24 24" width="100%" height="100%"><path d="M12 4 L20 12 L12 20 L4 12 Z" fill="#fff" stroke="#E11D2A" stroke-width="2"/><path d="M1 12 H23 M10 9 V15 M14 9 V15" stroke="#E11D2A" stroke-width="1.8"/></svg>';
     // 경계밸브 = 빨간 제수밸브 심볼 (닫힘 제수밸브와 같은 ⋈ 모양, 후보는 주황)
@@ -287,14 +300,19 @@
     const VALVE_SVG = valveSvg('#E11D2A');
     function addFacilities(map, S) {
         const sym = (t, s) => (typeof gisFacilitySymbolHtml === 'function' ? gisFacilitySymbolHtml(t, s) : '');
-        S.fac.reservoirs.forEach(r => {
+        // 대수용가(일평균 100톤 이상 또는 75mm 이상): 빨간 점 + (켜면) 이름/(주소) 라벨. 다른 시설 아래에 깔림
+        if (shown('large')) (S.st.large || []).forEach(c => {
+            if (!c.lat) return;
+            facMarker(map, [c.lat, c.lng], facIcon('<i class="bs-sym bs-lc"></i>', '', 'lc', shown('largeLbl') ? largeLabel(c) : ''), 7, 50);
+        });
+        if (shown('res')) S.fac.reservoirs.forEach(r => {
             const nm = (r.info && r.info.srv) || r.name;
             facMarker(map, [r.lat, r.lng], facIcon(`<i class="bs-sym" style="width:20px;height:20px">${sym(r.cde === 'SA113' ? 'SA113' : 'SA114', 20)}</i>`, nm, 'res'), 1, 300);
         });
-        S.fac.boosters.forEach(r => facMarker(map, [r.lat, r.lng], facIcon(`<i class="bs-sym" style="width:16px;height:16px">${sym('SA206', 16)}</i>`, r.name, 'bst'), 2, 250));
-        S.fac.prv.forEach(v => facMarker(map, [v.lat, v.lng], facIcon(`<i class="bs-sym" style="width:18px;height:18px">${PRV_SVG}</i>`, `감압밸브${v.dia ? ' Ø' + v.dia : ''}`, 'prv'), 3, 150));
+        if (shown('bst')) S.fac.boosters.forEach(r => facMarker(map, [r.lat, r.lng], facIcon(`<i class="bs-sym" style="width:16px;height:16px">${sym('SA206', 16)}</i>`, r.name, 'bst'), 2, 250));
+        if (shown('prv')) S.fac.prv.forEach(v => facMarker(map, [v.lat, v.lng], facIcon(`<i class="bs-sym" style="width:18px;height:18px">${PRV_SVG}</i>`, `감압밸브${v.dia ? ' Ø' + v.dia : ''}`, 'prv'), 3, 150));
         // 유량계는 감압밸브 위에 (심볼이 살짝만 겹치게 비키므로 둘 다 보임)
-        S.fac.meters.forEach(r => facMarker(map, [r.lat, r.lng], facIcon(`<i class="bs-sym" style="width:15px;height:15px">${sym('SA117', 15)}</i>`, r.name, 'mtr'), 4, 200));
+        if (shown('mtr')) S.fac.meters.forEach(r => facMarker(map, [r.lat, r.lng], facIcon(`<i class="bs-sym" style="width:15px;height:15px">${sym('SA117', 15)}</i>`, r.name, 'mtr'), 4, 200));
     }
     function valveBadge(no, cand) {
         return L.divIcon({ className: 'bs-fac-wrap', html: `<div class="bs-fac bv"><i class="bs-sym bs-bv">${valveSvg(cand ? '#F59E0B' : '#E11D2A')}</i><span class="bs-fac-lbl bv ${cand ? 'cand' : ''}">${no}</span></div>`, iconSize: [0, 0], iconAnchor: [0, 0] });
@@ -307,13 +325,22 @@
         const renderer = L.canvas({ padding: 0.2 });
         drawPipes(map, S, renderer, true);
         inverseMask(map, b.coordinates, renderer);
-        S.subs.forEach(o => {
-            L.polygon(o.coordinates, { renderer, interactive: false, fill: false, color: '#DC2626', weight: 2, dashArray: '6 5', opacity: 0.9 }).addTo(map);
-            const c = LE().bboxOf(o.coordinates);
-            facMarker(map, [(c[0] + c[1]) / 2, (c[2] + c[3]) / 2], facIcon('', o.name, 'sub'), 9, 0);
-        });
-        addFacilities(map, S);
-        valves.forEach(v => facMarker(map, [v.lat, v.lng], valveBadge(v.no, v.src === 'cand'), 5, 500));
+        // 켜고 끌 수 있는 것(소블록·시설물·경계밸브·대수용가)은 따로 모아 다시 그릴 수 있게 (지도 위치는 그대로)
+        const subGroup = L.layerGroup().addTo(map);
+        const overlays = () => {
+            (map._bsFacs || []).forEach(mk => map.removeLayer(mk));
+            map._bsFacs = [];
+            subGroup.clearLayers();
+            if (shown('sub')) S.subs.forEach(o => {
+                L.polygon(o.coordinates, { renderer, interactive: false, fill: false, color: '#DC2626', weight: 2, dashArray: '6 5', opacity: 0.9 }).addTo(subGroup);
+                const c = LE().bboxOf(o.coordinates);
+                facMarker(map, [(c[0] + c[1]) / 2, (c[2] + c[3]) / 2], facIcon('', o.name, 'sub'), 9, 0);
+            });
+            addFacilities(map, S);
+            if (shown('bv')) valves.forEach(v => facMarker(map, [v.lat, v.lng], valveBadge(v.no, v.src === 'cand'), 5, 500));
+        };
+        overlays();
+        map._bsOverlays = () => { overlays(); declutter(map); };
         const fit = () => {
             map.invalidateSize();
             map.fitBounds(L.latLngBounds(b.coordinates), { paddingTopLeft: [50, 50], paddingBottomRight: [50, STRIP_H + 40], animate: false });
@@ -396,20 +423,34 @@
                 <tr><th>경 계 밸 브</th>${ev('f_bv', valves.length ? `${valves.length}곳` : '-')}</tr>
             </table>
             <div class="bs-sec">범 례</div>
-            <div class="bs-legend">
-                <div><i class="bs-sym">${typeof gisFacilitySymbolHtml === 'function' ? gisFacilitySymbolHtml('SA113', 16) : ''}</i>정 수 장</div>
-                <div><i class="bs-sym">${typeof gisFacilitySymbolHtml === 'function' ? gisFacilitySymbolHtml('SA114', 16) : ''}</i>배 수 지</div>
-                <div><i class="bs-line" style="background:#E0157A;height:3px"></i>대구경관로 (500mm 초과)</div>
-                <div><i class="bs-line" style="background:#0047FF"></i>배 수 관 로</div>
-                <div><i class="bs-line" style="background:#1EA7FF"></i>급 수 관 로</div>
-                <div><i class="bs-sym">${typeof gisFacilitySymbolHtml === 'function' ? gisFacilitySymbolHtml('SA117', 15) : ''}</i>유 량 계</div>
-                <div><i class="bs-sym">${typeof gisFacilitySymbolHtml === 'function' ? gisFacilitySymbolHtml('SA206', 15) : ''}</i>가 압 장</div>
-                <div><i class="bs-sym">${PRV_SVG}</i>감 압 밸 브</div>
-                <div><i class="bs-sym">${VALVE_SVG}</i>경 계 밸 브</div>
-                <div><i class="bs-line dash" style="border-color:#111827"></i>블 록 경 계</div>
-                <div><i class="bs-line dash" style="border-color:#DC2626"></i>소 블 록 경 계</div>
-            </div>
+            <div class="bs-legend">${legendHtml()}</div>
             <div class="bs-foot">김해시 상수도 관망관리 · ${new Date().toISOString().slice(0, 10)}</div>`;
+    }
+
+    // 범례: 지도에 켠 것만
+    function legendHtml() {
+        const g = (t, s) => (typeof gisFacilitySymbolHtml === 'function' ? gisFacilitySymbolHtml(t, s) : '');
+        return [
+            shown('res') ? `<div><i class="bs-sym">${g('SA113', 16)}</i>정 수 장</div><div><i class="bs-sym">${g('SA114', 16)}</i>배 수 지</div>` : '',
+            '<div><i class="bs-line" style="background:#E0157A;height:3px"></i>대구경관로 (500mm 초과)</div>',
+            '<div><i class="bs-line" style="background:#0047FF"></i>배 수 관 로</div>',
+            '<div><i class="bs-line" style="background:#1EA7FF"></i>급 수 관 로</div>',
+            shown('mtr') ? `<div><i class="bs-sym">${g('SA117', 15)}</i>유 량 계</div>` : '',
+            shown('bst') ? `<div><i class="bs-sym">${g('SA206', 15)}</i>가 압 장</div>` : '',
+            shown('prv') ? `<div><i class="bs-sym">${PRV_SVG}</i>감 압 밸 브</div>` : '',
+            shown('bv') ? `<div><i class="bs-sym">${VALVE_SVG}</i>경 계 밸 브</div>` : '',
+            shown('large') ? '<div><i class="bs-sym"><i class="bs-lc"></i></i>대 수 용 가 <small>(일 100톤↑·75mm↑)</small></div>' : '',
+            '<div><i class="bs-line dash" style="border-color:#111827"></i>블 록 경 계</div>',
+            shown('sub') ? '<div><i class="bs-line dash" style="border-color:#DC2626"></i>소 블 록 경 계</div>' : ''
+        ].join('');
+    }
+    // 표시 켜고 끄기: 지도는 다시 만들지 않고 겹쳐 그린 것만 바꿈 (지도 위치 그대로)
+    function applyShow() {
+        const t0 = performance.now();
+        const m = maps[0];
+        if (m && m._bsOverlays) m._bsOverlays();
+        document.querySelectorAll('#bsStage .bs-legend').forEach(el => { el.innerHTML = legendHtml(); });
+        return performance.now() - t0;
     }
 
     // ───────────────────────── 경계밸브 상세도 카드 ─────────────────────────
@@ -735,6 +776,24 @@
             el.onchange = saveOpt;
             el.ondblclick = () => { el.value = def; opt[key] = def; show(); after(); saveOpt(); };
         };
+        // 표시: 대수용가·라벨은 막대에 바로, 나머지 시설물은 [시설물 ▾] 안
+        document.querySelectorAll('#blockMapViewContainer input[data-show]').forEach(ch => {
+            const k = ch.dataset.show;
+            ch.checked = shown(k);
+            ch.onchange = () => {
+                opt.show[k] = ch.checked;
+                saveOpt();
+                const lb = $('bsShowLbl');
+                if (lb) lb.disabled = !shown('large');
+                const ms = applyShow();
+                const msg = $('bsMsg');
+                if (msg) msg.dataset.show = `${Math.round(ms)}ms`;
+            };
+        });
+        const lb0 = $('bsShowLbl');
+        if (lb0) lb0.disabled = !shown('large');
+        const dd = $('bsShowFac');
+        if (dd) document.addEventListener('pointerdown', (e) => { if (dd.open && !dd.contains(e.target)) dd.open = false; });
         rng('bsTt', 'tt', applyTileOpacity, 0.15);
         applyTileOpacity();
         rng('bsPw', 'pw', restylePipes);
@@ -753,6 +812,7 @@
         open, onShow, render, print, printBlocks, supplySystem,
         // 나중에 경계밸브 SHP 를 넣을 때: [{lat, lng, id?, name?, dia?, note?}]
         setBoundaryValves: (list) => { extValves = list || null; if (current) render(); },
+        applyShow,
         _state: () => ({ current, opt, maps })
     };
 })();

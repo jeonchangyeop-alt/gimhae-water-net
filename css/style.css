@@ -13781,3 +13781,19 @@ body.dark-mode .nm-cond-c { background: #0F172A; border-color: #334155; }
     .qa-body { flex-direction: column; }
     .qa-list { width: auto; max-height: 90px; }
 }
+
+/* 블록현황도 표시 켜고 끄기·대수용가 (2026-12-12) */
+.bs-lc { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: #E11D2A; border: 1.5px solid #FFFFFF; box-shadow: 0 0 0 1px #7F1D1D; box-sizing: content-box; }
+.bs-fac.lc .bs-sym.bs-lc { width: 8px; height: 8px; }
+.bs-fac.lc .bs-fac-lbl { font-size: calc(10px * var(--bs-lbl, 1)); font-weight: 700; line-height: 1.25; border-color: #E11D2A; border-radius: 6px; padding: 1px 6px; text-align: left; color: #111827; }
+.bs-fac.lc .bs-fac-lbl b { font-weight: 800; color: #B91C1C; }
+.bs-fac.lc .bs-fac-lbl small { font-size: 0.88em; font-weight: 600; color: #374151; }
+.bs-legend .bs-lc { width: 9px; height: 9px; }
+.bs-legend small { color: #6B7280; font-size: 10.5px; }
+.bs-tb-chk input:disabled + * , .bs-tb-chk:has(input:disabled) { opacity: 0.5; }
+.bs-tb-dd { position: relative; }
+.bs-tb-dd > summary { list-style: none; cursor: pointer; font-size: 12.5px; color: #334155; border: 1px solid #CBD5E1; border-radius: 8px; padding: 5px 9px; background: #FFFFFF; user-select: none; }
+.bs-tb-dd > summary::-webkit-details-marker { display: none; }
+.bs-tb-dd[open] > summary { background: #EFF6FF; border-color: #93C5FD; }
+.bs-tb-dd-box { position: absolute; top: calc(100% + 4px); left: 0; z-index: 900; background: #FFFFFF; border: 1px solid #CBD5E1; border-radius: 10px; box-shadow: 0 10px 24px rgba(15, 23, 42, 0.18); padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; min-width: 170px; }
+.bs-tb-dd-box label { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: #1E293B; cursor: pointer; white-space: nowrap; }

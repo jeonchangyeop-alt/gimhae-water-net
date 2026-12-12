@@ -23,7 +23,7 @@
     <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0"></script>
     <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.0.1"></script>
     <!-- 커스텀 스타일 -->
-    <link rel="stylesheet" href="css/style.css?v=20261212B">
+    <link rel="stylesheet" href="css/style.css?v=20261212C">
 </head>
 <body>
 
@@ -2572,6 +2572,19 @@
                     <option value="none">배경 없음</option>
                 </select>
                 <label class="bs-tb-chk" title="블록 경계 5m 안의 제수변을 경계밸브 '후보'로 상세도에 넣음"><input type="checkbox" id="bsCand"> 경계밸브 후보 (경계 5m 안 제수변)</label>
+                <label class="bs-tb-chk" title="대수용가(일평균 100톤 이상 또는 구경 75mm 이상) 위치를 빨간 점으로"><input type="checkbox" data-show="large"> <i class="bs-lc"></i> 대수용가</label>
+                <label class="bs-tb-chk" title="대수용가 라벨: 이름(건물명)이 있으면 이름과 (주소) 두 줄"><input type="checkbox" data-show="largeLbl" id="bsShowLbl"> 대수용가 라벨</label>
+                <details class="bs-tb-dd" id="bsShowFac">
+                    <summary title="지도에 보일 시설물 고르기"><i class="fa-solid fa-layer-group"></i> 시설물 ▾</summary>
+                    <div class="bs-tb-dd-box">
+                        <label><input type="checkbox" data-show="res"> 정수장·배수지</label>
+                        <label><input type="checkbox" data-show="bst"> 가압장</label>
+                        <label><input type="checkbox" data-show="mtr"> 유량계</label>
+                        <label><input type="checkbox" data-show="prv"> 감압밸브</label>
+                        <label><input type="checkbox" data-show="bv"> 경계밸브 (지도)</label>
+                        <label><input type="checkbox" data-show="sub"> 소블록 경계</label>
+                    </div>
+                </details>
                 <span class="bs-tb-rng" title="관로 두께 (두 번 누르면 100%)">관 두께 <input type="range" id="bsPw" min="0.4" max="3" step="0.1"><em id="bsPwV"></em></span>
                 <span class="bs-tb-rng" title="관로 진하기 (두 번 누르면 100%)">관 진하기 <input type="range" id="bsPd" min="0.3" max="2.6" step="0.1"><em id="bsPdV"></em></span>
                 <span class="bs-tb-rng" title="시설물 라벨 크기 (두 번 누르면 100%)">라벨 크기 <input type="range" id="bsLs" min="0.6" max="2" step="0.05"><em id="bsLsV"></em></span>
@@ -3344,7 +3357,7 @@
 <script src="js/supplyAudit.js?v=20261211C"></script>
 <script src="js/supplyReview.js?v=20261211C"></script>
 <script src="js/mnfWatch.js?v=20261203E"></script>
-<script src="js/blockSheet.js?v=20261202U"></script>
+<script src="js/blockSheet.js?v=20261212A"></script>
 <script src="js/netAnalysis.js?v=20261204B"></script>
 <script src="js/navGo.js?v=20261211A"></script>
 <script src="js/app.js?v=20261212A"></script>
