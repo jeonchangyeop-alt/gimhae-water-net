@@ -269,11 +269,18 @@
             delete f._editLbl;
         }
     }
+    // 편집 세션(js/editSession.js): 저장 전 추가(pendingAdds)·저장 전 위치 변경(addedPatch)·저장 전 속성(currentOverlay)을 기기 쪽에만 덧씌움
+    const pendingAdds = {};      // id → { t, lat,lng | c, auto, init }
+    const addedPatch = {};       // id → { lat,lng | c | deleted }
+    const currentOverlay = {};   // fid → current 기록
     function rebuildAdded() {
         const next = new Map();
-        Object.keys(addedRaw || {}).forEach(id => {
-            const f = featureFromRec(id, addedRaw[id]);
-            if (f) next.set(id, f);
+        const ids = new Set([...Object.keys(addedRaw || {}), ...Object.keys(pendingAdds)]);
+        ids.forEach(id => {
+            const base = addedRaw[id] || pendingAdds[id];
+            const rec = addedPatch[id] ? { ...base, ...addedPatch[id] } : base;
+            const f = featureFromRec(id, rec);
+            if (f) { f._pending = !addedRaw[id] && !!pendingAdds[id]; next.set(id, f); }
         });
         addedObjs = next;
         addedActive = [...next.values()].filter(f => !f.deleted);
@@ -297,6 +304,7 @@
         db.ref(BASE + '/current').on('value', (snap) => {
             current = snap.val() || {};
             saveLocalCurrent();
+            Object.assign(current, currentOverlay);   // 저장 전 편집(편집 세션)은 계속 보이게
             applyAllToMap();
             if (selected && !selected._draft && ownsPanel(selected)) {
                 renderDetail(selected);
@@ -567,7 +575,7 @@
             <div class="fe-head">
                 <div class="fe-head-row">
                     <span class="fe-layer-tag">${esc(layer.name)}</span>
-                    ${layer.added ? `<span class="fe-new-tag">${f._draft ? '신규 등록' : '현장 추가'}</span>` : ''}
+                    ${layer.added ? `<span class="fe-new-tag">${f._draft ? '신규 등록' : f._pending ? '저장 전' : '현장 추가'}</span>` : ''}
                     <span class="fe-code">${esc(head.code)}</span>
                     ${head.codeName ? `<span class="fe-code-name">${esc(head.codeName)}</span>` : ''}
                 </div>
@@ -753,6 +761,30 @@
             alert(editMode ? '바뀐 값이 없습니다. 값을 고치거나 메모·사진을 추가해 주세요.' : '먼저 [수정]을 눌러 값을 고치거나, 메모·사진을 입력해 주세요.');
             return;
         }
+        {
+        const fid = f.id;
+        // 저장 전에 추가한 객체: 처음 값(init)을 바로 고침 (편집을 끌 때 함께 저장)
+        if (f._pending) {
+            const nv = {};
+            Object.keys(changes).forEach(k => { nv[k] = changes[k].to; });
+            patchPending(fid, { init: { ...(pendingAdds[fid].init || {}), ...nv } });
+            editMode = false;
+            const nf = addedObjs.get(fid);
+            if (nf) { selected = nf; renderDetail(nf); }
+            return;
+        }
+        // 편집 세션 중인 레이어: 모아 두었다가 편집을 끌 때 반영
+        const lk = layerKeyOf(f);
+        if (window.EditSession && window.EditSession.isOn(lk) && Object.keys(changes).length) {
+            const nv = {};
+            Object.keys(changes).forEach(k => { nv[k] = changes[k].to; });
+            queueAttrs([f], nv, memo);
+            editMode = false;
+            renderDetail(f);
+            if (window.QgEdit) window.QgEdit.say('속성 수정을 모아 두었습니다 · 편집을 끌 때 반영');
+            return;
+        }
+        }
         if (!by) {
             alert('수정자 이름을 입력해 주세요.');
             document.getElementById('inputSurveyor')?.focus();
@@ -850,7 +882,7 @@
     function newKey(fid) {
         const db = getDb();
         try { if (db) return db.ref(BASE + '/history/' + fid).push().key; } catch (e) {}
-        return 'L' + Date.now().toString(36);
+        return 'L' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
     }
     function resultMsg(result) {
         return result === 'ok' ? '클라우드에 저장되어 모든 직원에게 공유됩니다.'
@@ -940,6 +972,11 @@
     async function deleteAdded(f) {
         const layer = layerOf(f);
         if (!layer || !layer.added) return;
+        if (f._pending) {   // 저장 전에 추가한 것: 그냥 지움 (추가 작업도 함께 없어짐)
+            removePending(f.id);
+            if (window.EditSession) window.EditSession.drop(o => o.fid === f.id);
+            return;
+        }
         if (!confirm(`${layer.name}(현장 추가) 항목을 지도에서 삭제할까요?\n삭제한 기록은 수정 이력에 남습니다.`)) return;
         let by = (document.getElementById('inputSurveyor')?.value || '').trim();
         if (!by) by = (prompt('삭제하는 사람 이름을 입력해 주세요.') || '').trim();
@@ -1076,9 +1113,164 @@
         }
     }
 
+    // ───────────────────────── 편집 세션 (js/editSession.js) ─────────────────────────
+    function layerKeyOf(f) {
+        if (!f) return null;
+        if (f._added) return f._vis || null;
+        const e = window.gisEditLayerById ? window.gisEditLayerById(f.id) : null;
+        return e ? e.layer : null;
+    }
+    function addPending(id, rec) {
+        pendingAdds[id] = plain(rec);
+        rebuildAdded();
+        return addedObjs.get(id) || null;
+    }
+    function patchPending(id, patch) {
+        if (!pendingAdds[id]) return;
+        Object.keys(patch).forEach(k => {
+            const v = JSON.parse(JSON.stringify(patch[k]));
+            if (k === 'auto' && pendingAdds[id].auto) Object.assign(pendingAdds[id].auto, v);
+            else pendingAdds[id][k] = v;
+        });
+        rebuildAdded();
+    }
+    function removePending(id) {
+        if (!pendingAdds[id]) return;
+        delete pendingAdds[id];
+        delete addedPatch[id];
+        if (selected && selected.id === id) { selected = null; if (typeof window.closeSidePanel === 'function') window.closeSidePanel(); }
+        const m = window.mapManager;
+        if (m && m.gisSelection && m.gisSelection.item && m.gisSelection.item.id === id) m.clearGisSelection();
+        rebuildAdded();
+    }
+    // 저장 전 추가 1건 → 클라우드 저장 내용 (편집을 끌 때 만들어짐: 그때의 위치·값·등록자)
+    function buildAddUpdates(id, by, now) {
+        const p = pendingAdds[id];
+        if (!p) return null;
+        const layer = addTypeOf(p.t);
+        if (!layer) return null;
+        const auto = { ...(p.auto || {}) };
+        delete auto.addrPending;
+        const rec = plain({ ...p, auto, createdAt: now, createdBy: by });
+        const head = headerInfo({ id, t: p.t, init: p.init || {} }, layer, {});
+        const key = newKey(id);
+        const u = {};
+        u[BASE + '/added/' + id] = rec;
+        u[BASE + '/history/' + id + '/' + key] = { at: now, by, memo: '', created: true, photos: 0, layer: layer.name, code: head.code };
+        u[BASE + '/recent/' + key] = { fid: id, at: now, by, layer: layer.name, code: head.code, summary: '신규 등록' };
+        pendingAdds[id]._saved = rec;
+        return u;
+    }
+    function commitPending(id) {
+        const p = pendingAdds[id];
+        if (!p) return;
+        addedRaw[id] = p._saved || plain(p);
+        delete pendingAdds[id];
+        saveLocalAdded();
+        rebuildAdded();
+    }
+    // 저장된 현장 추가 객체의 저장 전 위치 변경·삭제 (덧씌우기, null = 지움)
+    function setAddedPatch(id, patch, replace) {
+        if (patch) addedPatch[id] = { ...(replace ? {} : (addedPatch[id] || {})), ...JSON.parse(JSON.stringify(patch)) };
+        else delete addedPatch[id];
+        rebuildAdded();
+    }
+
+    // 여러 객체 속성 함께 수정: 항목 목록 + 객체별 지금 값 (공통 값은 채우고, 다르면 비움)
+    function attrForm(items) {
+        const rows = [];
+        items.forEach(f => {
+            const layer = layerOf(f);
+            if (!layer || !FIELDS[layer.kind]) return;
+            const at = attrOf(f, layer);
+            rows.push({ f, layer, eff: effectiveValues(f, layer, at).eff });
+        });
+        if (!rows.length) return null;
+        // 객체마다 항목 묶음이 다르면(예: 원본 밸브 + 새로 넣은 밸브) 모두에 있는 항목만
+        let fields = FIELDS[rows[0].layer.kind].slice();
+        rows.forEach(r => { const ks = new Set(FIELDS[r.layer.kind].map(x => x.key)); fields = fields.filter(fd => ks.has(fd.key)); });
+        const common = {};
+        fields.forEach(fd => {
+            const vs = new Set(rows.map(r => String(r.eff[fd.key] === undefined || r.eff[fd.key] === null ? '' : r.eff[fd.key])));
+            common[fd.key] = vs.size === 1 ? { same: true, v: [...vs][0] } : { same: false, n: vs.size };
+        });
+        return { fields, common, rows, skipped: items.length - rows.length, layerName: rows[0].layer.name };
+    }
+    // 속성 변경을 편집 세션에 넣음 (객체마다 1건). nv = { 항목: 새 값 }
+    function queueAttrs(items, nv, memo) {
+        const ES = window.EditSession;
+        let n = 0;
+        items.forEach(f => {
+            const layer = layerOf(f);
+            if (!layer || !FIELDS[layer.kind]) return;
+            const keys = Object.keys(nv).filter(k => FIELDS[layer.kind].some(fd => fd.key === k));
+            if (!keys.length) return;
+            if (f._pending) {   // 저장 전 추가: 처음 값을 바로 고침
+                const init = { ...(pendingAdds[f.id] && pendingAdds[f.id].init || {}) };
+                keys.forEach(k => { init[k] = nv[k]; });
+                patchPending(f.id, { init });
+                n++;
+                return;
+            }
+            const at = attrOf(f, layer);
+            const { orig, eff } = effectiveValues(f, layer, at);
+            const changes = {};
+            keys.forEach(k => { if (String(nv[k]) !== String(eff[k] === undefined || eff[k] === null ? '' : eff[k])) changes[k] = { from: String(eff[k] || ''), to: String(nv[k]), orig: String(orig[k] || '') }; });
+            if (!Object.keys(changes).length) return;
+            const fid = f.id;
+            const before = current[fid] ? JSON.parse(JSON.stringify(current[fid])) : null;
+            const hadOverlay = Object.prototype.hasOwnProperty.call(currentOverlay, fid) ? currentOverlay[fid] : undefined;
+            const prev = current[fid] || {};
+            const fields = { ...(prev.fields || {}) };
+            Object.keys(changes).forEach(k => { if (changes[k].to === String(orig[k] || '')) delete fields[k]; else fields[k] = changes[k].to; });
+            const fieldLabel = (k) => (FIELDS[layer.kind].find(x => x.key === k) || {}).label || k;
+            const summary = Object.keys(changes).map(k => `${fieldLabel(k)} ${changes[k].from || '-'}→${changes[k].to || '-'}`).join(', ');
+            const head = headerInfo(f, layer, at);
+            const cur = { fields, at: '', by: '', count: (prev.count || 0) + 1, layer: layer.name };
+            current[fid] = cur;
+            currentOverlay[fid] = cur;
+            applyToMap(fid, false);
+            n++;
+            ES.queue({
+                layer: layerKeyOf(f), kind: 'attr', fid, label: `${layer.name} ${at.ftr || fid} 속성`,
+                build: (by, now) => {
+                    const key = newKey(fid);
+                    const c2 = { ...currentOverlay[fid] || cur, at: now, by };
+                    const u = {};
+                    u[BASE + '/current/' + fid] = c2;
+                    u[BASE + '/history/' + fid + '/' + key] = { at: now, by, memo: memo || '', changes, photos: 0, layer: layer.name, code: head.code };
+                    u[BASE + '/recent/' + key] = { fid, at: now, by, layer: layer.name, code: head.code, summary };
+                    return u;
+                },
+                after: (by, now) => {
+                    if (currentOverlay[fid]) current[fid] = { ...currentOverlay[fid], at: now, by };
+                    delete currentOverlay[fid];
+                    saveLocalCurrent();
+                },
+                revert: () => {
+                    if (hadOverlay !== undefined) currentOverlay[fid] = hadOverlay; else delete currentOverlay[fid];
+                    if (before) current[fid] = before; else delete current[fid];
+                    applyToMap(fid);
+                    if (selected && selected.id === fid && ownsPanel(selected)) renderDetail(selected);
+                }
+            });
+        });
+        redrawMap();
+        if (selected && ownsPanel(selected) && items.includes(selected)) renderDetail(selected);
+        return n;
+    }
+
     rebuildAdded();
 
     window.FacilityEditor = {
+        // 편집 세션 (js/editSession.js)
+        layerKeyOf, addPending, patchPending, removePending, buildAddUpdates, commitPending, setAddedPatch,
+        isPending: (id) => !!pendingAdds[id],
+        getAddedPatch: (id) => (addedPatch[id] ? JSON.parse(JSON.stringify(addedPatch[id])) : null),
+        getAddedRaw: (id) => addedRaw[id] || null,
+        attrForm, queueAttrs,
+        focus: focusFacility,
+        itemById,
         handles: (f) => !!layerOf(f),
         // 현장 추가
         addedFeatures: () => addedActive,

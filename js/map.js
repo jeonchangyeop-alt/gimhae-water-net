@@ -2235,10 +2235,12 @@ function initGisCanvasLayerClass() {
                         const isSp = a.t === 'sp';
                         const gen = a.t && a.t.startsWith('g:') && !/^g:pipes/.test(a.t);   // 관로가 아닌 일반 선 레이어 (2026-12-12)
                         const w = isSp ? 2 : (a.dia > 250 ? 3 : 2.4);
-                        // 현장 추가 표시: 분홍 테두리
-                        ctx.strokeStyle = 'rgba(236, 72, 153, 0.55)';
+                        // 현장 추가 표시: 분홍 테두리 (저장 전 편집 = 주황 점선)
+                        ctx.strokeStyle = a._pending ? 'rgba(249, 115, 22, 0.8)' : 'rgba(236, 72, 153, 0.55)';
                         ctx.lineWidth = w + 5;
+                        if (a._pending) ctx.setLineDash([7, 5]);
                         ctx.stroke(path);
+                        if (a._pending) ctx.setLineDash([]);
                         ctx.strokeStyle = gen ? '#7C3AED' : isSp ? ((mm.pipeColors && mm.pipeColors.servicePipes) || '#00E5FF')
                             : (a.dia > 250 ? ((mm.pipeColors && mm.pipeColors.d500) || '#DC2626') : ((mm.pipeColors && mm.pipeColors.d250) || '#0040FF'));
                         ctx.lineWidth = w;
@@ -2250,14 +2252,16 @@ function initGisCanvasLayerClass() {
                         if (a.lat < minLat || a.lat > maxLat || a.lng < minLng || a.lng > maxLng) continue;
                         const px = a._nx * scale - originX, py = a._ny * scale - originY;
                         const zs = zoom >= 17 ? 1.25 : 1.0;
-                        // 현장 추가 표시: 분홍 원
+                        // 현장 추가 표시: 분홍 원 (저장 전 편집 = 주황 점선 원)
                         ctx.beginPath();
                         ctx.arc(px, py, 9 * zs, 0, Math.PI * 2);
-                        ctx.fillStyle = 'rgba(236, 72, 153, 0.18)';
+                        ctx.fillStyle = a._pending ? 'rgba(249, 115, 22, 0.16)' : 'rgba(236, 72, 153, 0.18)';
                         ctx.fill();
-                        ctx.lineWidth = 1.5;
-                        ctx.strokeStyle = 'rgba(236, 72, 153, 0.9)';
+                        ctx.lineWidth = a._pending ? 2 : 1.5;
+                        ctx.strokeStyle = a._pending ? 'rgba(234, 88, 12, 0.95)' : 'rgba(236, 72, 153, 0.9)';
+                        if (a._pending) ctx.setLineDash([3, 2.5]);
                         ctx.stroke();
+                        if (a._pending) ctx.setLineDash([]);
                         const ge = a.t && a.t.startsWith('g:') ? gisEditLayerOf(a.t.slice(2)) : null;
                         if (ge) {
                             // 일반 점 레이어 (정수·배수지·가압장·유량계·새 레이어): 그 레이어 심볼, 없으면 보라 점
@@ -3610,6 +3614,75 @@ class WaterMapManager {
         if (!best) return null;
         const facility = { ...best, category: bestE.cat ? bestE.cat(best) : bestE.name, facilityType: bestE.ftype || best.facilityType || 'FACILITY' };
         return { item: best, sel: geom === 'point' ? { kind: 'point', lat: best.lat, lng: best.lng, item: best } : { kind: 'line', item: best }, facility };
+    }
+
+    // 항목 1개 → 선택 결과({item, sel, facility}) (편집 막대 선택 도구, 2026-12-12)
+    hitOfItem(it) {
+        if (!it) return null;
+        if (it._added) {
+            const FE = window.FacilityEditor;
+            return { item: it, sel: it._geom === 'point' ? { kind: 'point', lat: it.lat, lng: it.lng, item: it } : { kind: 'line', item: it }, facility: { ...it, facilityType: FE ? FE.facilityTypeOf(it) : 'FACILITY' } };
+        }
+        const e = gisEditLayerById(it.id);
+        const isPt = it.lat !== undefined && !(it.coordinates || it.c);
+        const ft = !e ? 'FACILITY' : e.layer === 'billing' ? 'CONSUMER' : e.layer === 'valves' ? 'VALVE' : /^pipes|^servicePipes/.test(e.layer) ? 'PIPE' : (e.ftype || 'FACILITY');
+        const cat = !e ? '' : e.layer === 'billing' ? '부과 수용가' : e.layer === 'valves' ? (it.cat || '제수변') : /^pipes|^servicePipes/.test(e.layer) ? '상수관로' : (e.cat ? e.cat(it) : e.name);
+        return { item: it, sel: isPt ? { kind: 'point', lat: it.lat, lng: it.lng, item: it } : { kind: 'line', item: it }, facility: { ...it, category: cat, facilityType: ft } };
+    }
+
+    /**
+     * 화면 사각형(지도 컨테이너 픽셀 p0~p1) 안에 들어온 한 레이어의 항목들 (편집 막대 선택 도구, 2026-12-12)
+     * 점 = 사각형 안, 선 = 꼭지점이 안에 있거나 선분이 사각형 변을 지남. 지도 회전도 맞춤(네 모서리 → 경위도 범위로 거른 뒤 픽셀로 확인)
+     */
+    itemsInRect(layerKey, p0, p1) {
+        const mp = this.map, g = this.gisData;
+        const e = gisEditLayerOf(layerKey);
+        if (!mp || !g || !e) return [];
+        const x0 = Math.min(p0.x, p1.x), x1 = Math.max(p0.x, p1.x), y0 = Math.min(p0.y, p1.y), y1 = Math.max(p0.y, p1.y);
+        const cs = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(q => mp.containerPointToLatLng(q));
+        const minLat = Math.min(...cs.map(c => c.lat)), maxLat = Math.max(...cs.map(c => c.lat));
+        const minLng = Math.min(...cs.map(c => c.lng)), maxLng = Math.max(...cs.map(c => c.lng));
+        const inPx = (q) => q.x >= x0 && q.x <= x1 && q.y >= y0 && q.y <= y1;
+        const segHits = (a, b) => {   // 선분 a-b 가 사각형과 만나는지 (Liang–Barsky)
+            let t0 = 0, t1 = 1;
+            const dx = b.x - a.x, dy = b.y - a.y;
+            const P = [-dx, dx, -dy, dy], Q = [a.x - x0, x1 - a.x, a.y - y0, y1 - a.y];
+            for (let i = 0; i < 4; i++) {
+                if (P[i] === 0) { if (Q[i] < 0) return false; continue; }
+                const r = Q[i] / P[i];
+                if (P[i] < 0) { if (r > t1) return false; if (r > t0) t0 = r; }
+                else { if (r < t0) return false; if (r < t1) t1 = r; }
+            }
+            return true;
+        };
+        const out = [];
+        const test = (it) => {
+            if (!it || it._deleted) return;
+            if (it.lat !== undefined && !(it.coordinates || it.c)) {
+                if (it.lat < minLat || it.lat > maxLat || it.lng < minLng || it.lng > maxLng) return;
+                if (inPx(mp.latLngToContainerPoint([it.lat, it.lng]))) out.push(it);
+                return;
+            }
+            const c = it.coordinates || it.c;
+            if (!c || c.length < 2) return;
+            let bLat0 = Infinity, bLat1 = -Infinity, bLng0 = Infinity, bLng1 = -Infinity;
+            for (let i = 0; i < c.length; i++) {
+                const la = c[i][0], ln = c[i][1];
+                if (la < bLat0) bLat0 = la; if (la > bLat1) bLat1 = la;
+                if (ln < bLng0) bLng0 = ln; if (ln > bLng1) bLng1 = ln;
+            }
+            if (bLat1 < minLat || bLat0 > maxLat || bLng1 < minLng || bLng0 > maxLng) return;
+            let prev = mp.latLngToContainerPoint(c[0]);
+            if (inPx(prev)) { out.push(it); return; }
+            for (let i = 1; i < c.length; i++) {
+                const q = mp.latLngToContainerPoint(c[i]);
+                if (inPx(q) || segHits(prev, q)) { out.push(it); return; }
+                prev = q;
+            }
+        };
+        if (e.data && Array.isArray(g[e.data])) g[e.data].forEach(test);
+        if (window.FacilityEditor) window.FacilityEditor.addedFeatures().forEach(a => { if (a._vis === layerKey) test(a); });
+        return out;
     }
 
     // 마커(정수·배수지·가압장·유량계)를 눌렀는데 편집·그리기 도구가 돌고 있으면 지도 클릭으로 넘김 → 도구가 그 위치를 받음

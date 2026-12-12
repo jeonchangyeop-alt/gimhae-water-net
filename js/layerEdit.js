@@ -39,6 +39,9 @@
     let blockRaw = {};
     try { geomRaw = JSON.parse(localStorage.getItem(LS_GEOM) || '{}') || {}; } catch (e) { geomRaw = {}; }
     try { blockRaw = JSON.parse(localStorage.getItem(LS_BLOCKS) || '{}') || {}; } catch (e) { blockRaw = {}; }
+    // 편집 세션(js/editSession.js): 저장 전 위치·모양 변경은 덧씌우기로만 둠 (클라우드 값 = *Cloud)
+    let geomCloud = JSON.parse(JSON.stringify(geomRaw)), blockCloud = JSON.parse(JSON.stringify(blockRaw));
+    const geomOverlay = {}, blockOverlay = {};
     let overlapOn = false; // 기본: 중첩 금지
     let snapOn = true;
     try { overlapOn = localStorage.getItem(LS_OVERLAP) === 'true'; } catch (e) {}
@@ -238,13 +241,15 @@
         if (!db) return;
         listening = true;
         db.ref(BASE + '/geom').on('value', (snap) => {
-            geomRaw = snap.val() || {};
-            try { localStorage.setItem(LS_GEOM, JSON.stringify(geomRaw)); } catch (e) {}
+            geomCloud = snap.val() || {};
+            try { localStorage.setItem(LS_GEOM, JSON.stringify(geomCloud)); } catch (e) {}
+            geomRaw = Object.assign({}, geomCloud, geomOverlay);   // 저장 전 편집(편집 세션)은 계속 보이게
             whenMapReady(applyAllGeom);
         }, () => { listening = false; });
         db.ref(BASE + '/blocks').on('value', (snap) => {
-            blockRaw = snap.val() || {};
-            try { localStorage.setItem(LS_BLOCKS, JSON.stringify(blockRaw)); } catch (e) {}
+            blockCloud = snap.val() || {};
+            try { localStorage.setItem(LS_BLOCKS, JSON.stringify(blockCloud)); } catch (e) {}
+            blockRaw = Object.assign({}, blockCloud, blockOverlay);
             whenMapReady(refreshBlocksOnMap);
         });
     }
@@ -1020,9 +1025,18 @@
         history(updates, t.id, by, { at: now, hist: { deleted: true, block: true } }, '블록경계', `블록 삭제 (${t.item.name})`);
         return () => { blockRaw[t.id] = rec; };
     }
-    function persistLocal() {
-        try { localStorage.setItem(LS_GEOM, JSON.stringify(geomRaw)); } catch (e) {}
-        try { localStorage.setItem(LS_BLOCKS, JSON.stringify(blockRaw)); } catch (e) {}
+    // 기기 저장: 저장 전 편집(덧씌우기)은 빼고 저장된 것만
+    function persistLocal(noRedraw) {
+        const strip = (raw, ov, cloud) => {
+            const o = { ...raw };
+            Object.keys(ov).forEach(k => { if (k in cloud) o[k] = cloud[k]; else delete o[k]; });
+            return o;
+        };
+        Object.keys(geomRaw).forEach(k => { if (!(k in geomOverlay)) geomCloud[k] = geomRaw[k]; });
+        Object.keys(blockRaw).forEach(k => { if (!(k in blockOverlay)) blockCloud[k] = blockRaw[k]; });
+        try { localStorage.setItem(LS_GEOM, JSON.stringify(strip(geomRaw, geomOverlay, geomCloud))); } catch (e) {}
+        try { localStorage.setItem(LS_BLOCKS, JSON.stringify(strip(blockRaw, blockOverlay, blockCloud))); } catch (e) {}
+        if (noRedraw) return;
         applyAllGeom();
         refreshBlocksOnMap();
     }
@@ -1032,11 +1046,98 @@
         return `${t.layerName} ${t.id}${e && e.marker && t.item.name ? ' (' + t.item.name + ')' : ''}`;
     }
 
+    // ───────────────────────── 편집 세션 ─────────────────────────
+    function sesLayer(t) {
+        if (t.kind === 'block') return 'blocks';
+        if (t.src === 'added') return t.item && t.item._vis;
+        const info = prefixInfo(t.id);
+        return t.layerKey || (info ? info[4] : null);
+    }
+    function sesActive(ts) {
+        const ES = window.EditSession;
+        return !!(ES && ts.length && ts.every(t => ES.isOn(sesLayer(t))));
+    }
+    const isPend = (t) => t.src === 'added' && window.FacilityEditor && window.FacilityEditor.isPending(t.id);
+    // 편집 세션 작업은 누가·언제를 저장할 때 정함 → 자리표시 글자를 넣어 두었다가 바꿈
+    const PH_BY = '\u0001BY\u0001', PH_AT = '\u0001AT\u0001';
+    const fill = (u, by, now) => JSON.parse(JSON.stringify(u).split(JSON.stringify(PH_BY).slice(1, -1)).join(JSON.stringify(by).slice(1, -1)).split(JSON.stringify(PH_AT).slice(1, -1)).join(now));
+    // 대상 1개의 저장 내용(u)을 편집 세션에 넣고 기기 쪽에 덧씌움
+    function sesQueue(t, u, kind, label) {
+        const ES = window.EditSession, FE = window.FacilityEditor;
+        const id = t.id;
+        const build = (by, now) => fill(u, by, now);
+        if (t.kind === 'block' || t.src === 'orig') {
+            const isB = t.kind === 'block';
+            const overlay = isB ? blockOverlay : geomOverlay;
+            const rec = u[BASE + (isB ? '/blocks/' : '/geom/') + id];
+            const had = Object.prototype.hasOwnProperty.call(overlay, id), prev = overlay[id];
+            const raw = () => (isB ? blockRaw : geomRaw), cloud = () => (isB ? blockCloud : geomCloud);
+            const redraw = () => { if (isB) refreshBlocksOnMap(); else applyAllGeom(); };
+            overlay[id] = rec; raw()[id] = rec; redraw();
+            ES.queue({
+                layer: sesLayer(t), kind, fid: id, label, build,
+                after: (by, now) => {
+                    const saved = fill(rec, by, now);
+                    if (overlay[id] === rec) { delete overlay[id]; raw()[id] = saved; }
+                    cloud()[id] = saved;
+                    persistLocal(true);
+                },
+                revert: () => {
+                    if (had) overlay[id] = prev; else delete overlay[id];
+                    const b = had ? prev : cloud()[id];
+                    if (b) raw()[id] = b; else delete raw()[id];
+                    redraw();
+                }
+            });
+            return;
+        }
+        // 저장된 현장 추가 객체
+        const pre = BASE + '/added/' + id + '/';
+        const patch = {};
+        Object.keys(u).forEach(k => { if (k.startsWith(pre)) patch[k.slice(pre.length)] = u[k]; });
+        const prevP = FE.getAddedPatch(id);
+        FE.setAddedPatch(id, patch);
+        ES.queue({
+            layer: sesLayer(t), kind, fid: id, label, build,
+            after: (by, now) => { FE.patchAddedLocal(id, fill(patch, by, now)); FE.setAddedPatch(id, prevP, true); },
+            revert: () => FE.setAddedPatch(id, prevP, true)
+        });
+    }
+    const geomPatch = (t, geom) => (t.kind === 'point' ? { lat: r7(geom.lat), lng: r7(geom.lng) } : { c: geom.map(p => [r7(p[0]), r7(p[1])]) });
+    function reselect() {
+        const fresh = (t) => {
+            const it = t.src === 'block' ? blockById(t.id) : t.src === 'added' ? (window.FacilityEditor && window.FacilityEditor.getAdded(t.id)) : datasetItem(t.id);
+            return it && !it._deleted && !it.deleted ? { ...t, item: it } : null;
+        };
+        if (ed.mode === 'multi') {
+            const ts = ed.multi.map(x => fresh(x.t)).filter(Boolean);
+            if (ts.length >= 2) enterMulti(ts); else if (ts.length) select(ts[0]); else toPick();
+        } else {
+            const t = fresh(ed.target);
+            if (t) select(t); else toPick();
+        }
+    }
+
     async function saveEdit() {
         if (!ed) return;
         if (ed.mode === 'draw') { finishDraw(); return; }
         if (!ed.dirty || (ed.mode !== 'edit' && ed.mode !== 'multi')) return;
         const list = ed.mode === 'multi' ? ed.multi.filter(x => JSON.stringify(x.geom) !== JSON.stringify(x.orig)) : [{ t: ed.target, geom: ed.geom }];
+        // 편집 세션 중인 레이어: 클라우드에 바로 쓰지 않고 모음 (편집을 끌 때 반영)
+        if (sesActive(list.map(x => x.t))) {
+            const by = PH_BY, now = PH_AT;
+            const exclude = new Set(list.map(x => x.t.id));
+            for (const x of list) {
+                if (isPend(x.t)) { window.FacilityEditor.patchPending(x.t.id, geomPatch(x.t, x.geom)); continue; }
+                const u = {};
+                let b;
+                try { b = await buildSave(x.t, x.geom, by, now, u, exclude); } catch (err) { alert(err.message); return; }
+                sesQueue(x.t, u, 'geom', `${nameOf(x.t)} ${b.summary}`);
+            }
+            flash('모아 두었습니다 · 편집을 끌 때 반영');
+            reselect();
+            return;
+        }
         const by = askName('수정');
         if (!by) return;
         const now = new Date().toISOString();
@@ -1074,6 +1175,19 @@
         if (!ed || (ed.mode !== 'edit' && ed.mode !== 'multi')) return;
         const list = ed.mode === 'multi' ? ed.multi.map(x => x.t) : [ed.target];
         const what = list.length === 1 ? nameOf(list[0]) : `선택한 ${list.length}개(${list.slice(0, 3).map(nameOf).join(', ')}${list.length > 3 ? ' …' : ''})`;
+        if (sesActive(list)) {
+            const by = PH_BY, now = PH_AT;   // QGIS 처럼 묻지 않고 지움 (편집을 끌 때 반영, 그 전에는 Ctrl+Z)
+            list.forEach(t => {
+                if (isPend(t)) { window.FacilityEditor.removePending(t.id); window.EditSession.drop(o => o.fid === t.id); return; }
+                const u = {};
+                buildDelete(t, by, now, u);
+                sesQueue(t, u, 'del', `${nameOf(t)} 삭제`);
+            });
+            if (list.some(t => t.kind === 'block') && typeof window.closeSidePanel === 'function') window.closeSidePanel();
+            flash(`${what} 지움 (저장 전 · 편집을 끌 때 반영, Ctrl+Z 되돌리기)`);
+            toPick();
+            return;
+        }
         if (!confirm(`${what} 을(를) 지도에서 삭제할까요?\n삭제한 기록은 수정 이력에 남고, 관리자가 되살릴 수 있습니다.`)) return;
         const by = askName('삭제');
         if (!by) return;
@@ -1119,6 +1233,14 @@
         const updates = {};
         updates[BASE + '/blocks/' + id] = rec;
         history(updates, id, by, { at: now, hist: { created: true, block: true } }, '블록경계', `블록 추가 (${name})`);
+        if (window.EditSession && window.EditSession.isOn('blocks')) {
+            sesQueue({ kind: 'block', id }, updates, 'add', `블록 추가 (${name})`);
+            end();
+            const m0 = mm();
+            if (m0 && typeof m0.highlightBlock === 'function') m0.highlightBlock(name);
+            if (window.QgEdit) window.QgEdit.say(`블록 '${name}' 추가 · 저장 전 · 편집을 끌 때 반영`);
+            return;
+        }
         const result = await writeUpdates(updates);
         if (result === 'error') { alert('저장하지 못했습니다. 잠시 후 다시 시도해 주세요.'); return; }
         blockRaw[id] = rec;
@@ -1246,6 +1368,14 @@
             if (!ts.length) return;
             begin('pick');
             if (ts.length >= 2) enterMulti(ts); else select(ts[0]);
+        },
+        // 편집 막대 선택 도구(js/qgSelect.js): 고른 것들을 지움 (편집 중이면 편집 세션에 모음)
+        deleteItems: (items) => {
+            const ts = (items || []).map(targetFor).filter(Boolean);
+            if (!ts.length) return;
+            begin('pick');
+            if (ts.length >= 2) enterMulti(ts); else select(ts[0]);
+            return deleteSelected();
         },
         blockById,
         blockByName,

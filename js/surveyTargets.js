@@ -1064,7 +1064,7 @@
     else init();
 
     // 지도 도구 사용 중(현장 추가 그리기·조사항목 선택)에는 시설·블록 클릭 선택을 막음
-    window.__gisToolBusy = () => selecting || !!(window.FieldAdd && window.FieldAdd.isDrawing()) || !!(window.LayerEdit && window.LayerEdit.isBusy()) || !!(window.NetManage && window.NetManage.isPlacing());
+    window.__gisToolBusy = () => selecting || !!(window.QgSelect && window.QgSelect.isOn()) || !!(window.FieldAdd && window.FieldAdd.isDrawing()) || !!(window.LayerEdit && window.LayerEdit.isBusy()) || !!(window.NetManage && window.NetManage.isPlacing());
 
     // 지도에서 조사항목 원을 눌렀을 때 (레이어를 꺼 두어도 원은 보이므로 따로 찾음)
     function hitTest(ll) {

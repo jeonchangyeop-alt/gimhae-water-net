@@ -3976,6 +3976,8 @@
 
     window.NetManage = {
         KINDS,
+        hasRecord: (id) => !!recById(id),
+        openRecord: (id) => openRecord(id, true),
         setView,
         isActive: () => !!kind,
         isPlacing: () => !!placing,

@@ -23,7 +23,7 @@
     <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0"></script>
     <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.0.1"></script>
     <!-- 커스텀 스타일 -->
-    <link rel="stylesheet" href="css/style.css?v=20261212A">
+    <link rel="stylesheet" href="css/style.css?v=20261212B">
 </head>
 <body>
 
@@ -113,6 +113,12 @@
             <button id="btnMenuAdmin" class="btn-admin-mode" title="관리자 모드 (기초자료 배포·데이터 관리)">
                 <i class="fa-solid fa-user-shield"></i>
                 <span class="btn-admin-text">관리자</span>
+            </button>
+            <!-- 수정사항: 직원별 추가·수정·삭제 내역, 숫자 = 마지막으로 본 뒤 새 변경 (js/changeLog.js, 2026-12-12) -->
+            <button id="btnChangeLog" class="btn-change-log" title="수정사항 (직원별 추가·수정·삭제 내역)">
+                <i class="fa-solid fa-clipboard-list"></i>
+                <span class="btn-cl-text">수정사항</span>
+                <span class="cl-count" id="changeLogCount">00</span>
             </button>
             <!-- 화면 테마 토글 버튼 (밤/낮모드) -->
             <button id="btnThemeToggle" class="btn-theme-toggle" title="화면 테마 전환 (밤/낮모드)">
@@ -3312,7 +3318,7 @@
 <script src="js/offlineStore.js?v=20261112f"></script>
 <!-- 김해시 실제 관망 GIS 공간데이터셋 (WGS84 변환) -->
 <script src="data/gimhae_gis_dataset.js?v=20261201C"></script>
-<script src="js/map.js?v=20261212C"></script>
+<script src="js/map.js?v=20261212D"></script>
 <!-- 수용가 부과량 데이터 (file:// 환경 CORS 차단 방지 및 고속 로드) -->
 <script defer src="data/consumer_charge_data.js"></script>
 <!-- 1. 유량 및 유수율 관리(수정작업) 100% 검증 기준 데이터셋 -->
@@ -3322,15 +3328,18 @@
 <script src="js/targetManager.js?v=20261121C"></script>
 <!-- 9. 기준 및 근거 AI 어시스턴트 (노트북LM Grounded Engine) -->
 <script src="js/standardsLm.js?v=20261113Q"></script>
-<script src="js/facilityEditor.js?v=20261212A"></script>
+<script src="js/facilityEditor.js?v=20261212B"></script>
 <script src="js/floatDrag.js?v=20261130B"></script>
-<script src="js/fieldAdd.js?v=20261212B"></script>
-<script src="js/layerEdit.js?v=20261212A"></script>
-<script src="js/qgEdit.js?v=20261212B"></script>
+<script src="js/editSession.js?v=20261212A"></script>
+<script src="js/fieldAdd.js?v=20261212C"></script>
+<script src="js/layerEdit.js?v=20261212B"></script>
+<script src="js/qgEdit.js?v=20261212C"></script>
+<script src="js/qgSelect.js?v=20261212A"></script>
+<script src="js/changeLog.js?v=20261212A"></script>
 <script src="js/blockInfo.js?v=20261202P"></script>
 <script src="js/shpExport.js?v=20261212A"></script>
-<script src="js/netManage.js?v=20261208W"></script>
-<script src="js/surveyTargets.js?v=20261204C"></script>
+<script src="js/netManage.js?v=20261212A"></script>
+<script src="js/surveyTargets.js?v=20261212A"></script>
 <script src="js/modernManage.js?v=20261202G"></script>
 <script src="js/supplyAudit.js?v=20261211C"></script>
 <script src="js/supplyReview.js?v=20261211C"></script>
@@ -3338,7 +3347,7 @@
 <script src="js/blockSheet.js?v=20261202U"></script>
 <script src="js/netAnalysis.js?v=20261204B"></script>
 <script src="js/navGo.js?v=20261211A"></script>
-<script src="js/app.js?v=20261211A"></script>
+<script src="js/app.js?v=20261212A"></script>
 
 <script>
     // 카카오톡 인앱 브라우저 감지 시 안내 및 크롬 전환

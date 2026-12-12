@@ -4891,7 +4891,7 @@ window.showMultiSelection = function (hits) {
         <div class="ms-counts">${Object.keys(counts).map(k => `<span>${esc(k)} <b>${counts[k]}</b></span>`).join('')}</div>
         <ul class="ms-list">${hits.map((h, i) => `<li data-i="${i}"><span class="ms-layer">${esc(layerOfHit(h))}</span><span class="ms-name">${label(h)}</span><span class="ms-id">${esc(h.item.id || '')}</span></li>`).join('')}</ul>
         <div class="fe-hint"><i class="fa-solid fa-circle-info"></i> Shift 를 누른 채 시설물을 누르면 더하거나 뺍니다. 항목을 누르면 그 시설물의 상세정보를 봅니다.</div>
-        <div class="blk-actions"><button type="button" class="fe-btn-wide" id="msBtnEdit"><i class="fa-solid fa-up-down-left-right"></i> 레이어 수정 (함께 이동·삭제)</button></div>`;
+        <div class="blk-actions"><button type="button" class="fe-btn-wide" id="msBtnAttr"><i class="fa-solid fa-table-list"></i> 속성 함께 수정 (같은 값만 보임)</button><button type="button" class="fe-btn-wide" id="msBtnEdit"><i class="fa-solid fa-up-down-left-right"></i> 레이어 수정 (함께 이동·삭제)</button></div>`;
     container.querySelectorAll('.ms-list li').forEach(li => {
         li.onclick = () => {
             const h = hits[Number(li.dataset.i)];
@@ -4903,6 +4903,8 @@ window.showMultiSelection = function (hits) {
             onFacilitySelected(h.facility);
         };
     });
+    const ab = document.getElementById('msBtnAttr');
+    if (ab) ab.onclick = () => { if (window.QgSelect) window.QgSelect.openAttr(hits.map(h => h.item)); };
     const eb = document.getElementById('msBtnEdit');
     if (eb) eb.onclick = () => {
         if (!window.LayerEdit) return;

@@ -338,7 +338,8 @@
     }
 
     // ───────────────────────── 그리기 진행 ─────────────────────────
-    function start(t) {
+    // opts.batch: 편집 막대에서 시작 (2026-12-12) → 입력창 없이 클릭마다 계속 추가, 편집 세션(js/editSession.js)에 모음
+    function start(t, opts) {
         const mp = map();
         if (!mp || !typeOf(t)) return;
         if (st) stop();
@@ -348,7 +349,8 @@
         if (window.FacilityEditor && window.FacilityEditor.cancelDraft) window.FacilityEditor.cancelDraft();
         toggleMenu(false);
         if (typeof window.closeSidePanel === 'function') window.closeSidePanel();
-        st = { t, type: typeOf(t), pts: [], phase: 'draw', group: L.layerGroup().addTo(mp), line: null, rubber: null, ind: null, markers: [] };
+        st = { t, type: typeOf(t), pts: [], phase: 'draw', group: L.layerGroup().addTo(mp), line: null, rubber: null, ind: null, markers: [], batch: !!(opts && opts.batch), added: 0 };
+        if (window.FacilityEditor) window.FacilityEditor.loadAttrs();   // 자동 기입(관로 관리번호)용, 미리 불러 둠
         if (mp.doubleClickZoom) mp.doubleClickZoom.disable();
         mp.getContainer().classList.add('field-add-drawing');
         // 아래 '…추가 · 스냅·내 위치·취소·완료' 막대는 띄우지 않음 (2026-12-12 사용자 요청, 편집 막대만 씀)
@@ -427,6 +429,12 @@
     }
 
     function undo() {
+        if (st && st.batch && !st.pts.length && window.EditSession) {   // 그리는 중인 점이 없으면 마지막 추가를 되돌림
+            const lk = window.FacilityEditor && window.FacilityEditor.addTypeOf(st.t);
+            const o = window.EditSession.undoLast(lk ? lk.vis : null);
+            if (o && window.QgEdit) window.QgEdit.say(`되돌림: ${o.label || ''}`);
+            return;
+        }
         if (!st || !st.pts.length) return;
         st.pts.pop();
         redrawPreview();
@@ -461,9 +469,11 @@
         if (type.geom === 'point' ? st.pts.length < 1 : st.pts.length < 2) return;
         const FE = window.FacilityEditor;
         if (!FE) return;
+        const pts = st.pts.slice();
+        const batch = !!st.batch;
+        if (batch) { st.pts = []; redrawPreview(); setHint(); }   // 바로 다음 점·선을 그릴 수 있게
         await FE.loadAttrs();
         const m = mm();
-        const pts = st.pts.slice();
         const id = 'ADD-' + Date.now().toString(36).toUpperCase() + Math.random().toString(36).slice(2, 5).toUpperCase();
         const mid = type.geom === 'point' ? pts[0] : pts[Math.floor((pts.length - 1) / 2)];
         let midLat = mid.lat, midLng = mid.lng;
@@ -519,6 +529,8 @@
             });
         }
 
+        if (batch) { addBatch(id, t, type, pts, auto, init, midLat, midLng); return; }
+
         const draft = {
             id, t, _draft: true, _added: true, _geom: type.geom, auto, init,
             facilityType: (FE.facilityTypeOf && FE.facilityTypeOf({ _added: true, t })) || 'PIPE'
@@ -563,6 +575,46 @@
             if (ad && ad.nearRoad) draft.auto.nearRoad = ad.nearRoad;
             delete draft.auto.addrPending;
             FE.refreshDraftAddress(draft);
+        }
+    }
+
+    // ───────────────────────── 연속 추가 (편집 세션) ─────────────────────────
+    const r7 = (x) => Math.round(Number(x) * 1e7) / 1e7;
+    function addBatch(id, t, type, pts, auto, init, midLat, midLng) {
+        const FE = window.FacilityEditor, ES = window.EditSession;
+        if (!FE || !ES) return;
+        const rec = { t, auto, init };
+        if (type.geom === 'point') { rec.lat = r7(pts[0].lat); rec.lng = r7(pts[0].lng); }
+        else rec.c = pts.map(p => [r7(p.lat), r7(p.lng)]);
+        FE.addPending(id, rec);
+        const AT = FE.addTypeOf(t);
+        ES.queue({
+            layer: AT ? AT.vis : null, kind: 'add', fid: id, label: `${type.name} 추가`,
+            build: (by, now) => FE.buildAddUpdates(id, by, now),
+            after: () => FE.commitPending(id),
+            revert: () => FE.removePending(id)
+        });
+        if (st && st.t === t) st.added++;
+        const n = ES.count(AT ? AT.vis : null);
+        if (window.QgEdit) window.QgEdit.say(`${type.name} 추가 · 저장 전 ${n}건 · 편집을 끌 때 반영 (Ctrl+Z 되돌리기)`, 2500);
+        addrLater(id, midLat, midLng);
+    }
+    // 주소는 인터넷 조회라 뒤에서 채움 (동시에 3곳까지)
+    const addrQ = [];
+    let addrBusy = 0;
+    function addrLater(id, lat, lng) { addrQ.push({ id, lat, lng }); pumpAddr(); }
+    function pumpAddr() {
+        const m = mm(), FE = window.FacilityEditor;
+        while (addrBusy < 3 && addrQ.length) {
+            const j = addrQ.shift();
+            if (!m || typeof m.resolveAddressAt !== 'function' || !FE || !FE.isPending(j.id)) continue;
+            addrBusy++;
+            const timeout = new Promise(r => setTimeout(() => r(null), 5000));
+            Promise.race([m.resolveAddressAt(j.lat, j.lng), timeout]).catch(() => null).then(ad => {
+                addrBusy--;
+                if (FE.isPending(j.id)) FE.patchPending(j.id, { auto: { road: (ad && ad.road) || '', parcel: (ad && ad.parcel) || '', nearRoad: (ad && ad.nearRoad) || '', addrPending: false } });
+                pumpAddr();
+            });
         }
     }
 

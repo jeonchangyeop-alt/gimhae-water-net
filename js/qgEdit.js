@@ -8,7 +8,12 @@
  *   (레이어 목록과 모양은 map.js gisEditLayers() 한 곳, 새 레이어도 점이면 점·선이면 선으로 편집됨 2026-12-12)
  *   폴리곤 추가    : 블록경계에 새 블록 그리기                                   → js/layerEdit.js (draw)
  *   꼭지점 도구    : 편집 중인 레이어 것만 골라 점 이동·삭제, 선·블록 꼭지점 수정 → js/layerEdit.js (pick)
+ *   객체 선택      : 현재 레이어 객체를 누르기·사각형으로 고름 (js/qgSelect.js), Delete 지우기
+ *   객체 속성      : 고른 객체(여러 개면 함께) 속성 수정 창 (같은 값은 보이고 다른 값은 빈칸)
+ *   편집 저장      : 지금까지 모은 편집을 저장 (편집은 계속), 숫자 = 저장 전 건수
  *   스냅           : 꼭지점·선에 붙이기 (fieldAdd·layerEdit 같이 켜고 끔)
+ * 편집 세션(2026-12-12, js/editSession.js): 편집 중인 레이어의 추가·이동·삭제·속성은 모았다가 ✏ 로 끄거나 막대를 닫을 때
+ *   "수정 내용을 반영하겠습니까?" 예/아니오/취소. 점·선 추가는 입력창 없이 계속 찍힘(속성은 나중에). Ctrl+Z = 마지막 변경 되돌리기.
  * 도구는 '현재 레이어'가 편집 중일 때만 켜지고, 레이어 종류에 맞지 않는 도구는 흐리게(사용 안 함) 표시됨 (QGIS 와 같음).
  * 관망관리 화면(2026-12-07): 관리 레이어(경계밸브현황·누수관리·불용관관리·관망도보완) 이름을 누르면 그것이 현재 레이어('nm:종류')가 되고,
  *   점·선 객체 추가 → js/netManage.js startPlacing('pt'|'ln') → 관망도현황(관로 제원) 자동 기입 입력창. 관망 레이어 이름을 누르면 다시 GIS 레이어.
@@ -38,6 +43,9 @@
         line: '<svg viewBox="0 0 24 24" width="20" height="20"><path d="M3 20L8.5 11.5 13.5 16.5 19 10" fill="none" stroke="#2563EB" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/><g fill="#fff" stroke="#1E3A8A" stroke-width="1"><rect x="1.8" y="18.8" width="2.6" height="2.6"/><rect x="7.2" y="10.2" width="2.6" height="2.6"/><rect x="12.2" y="15.2" width="2.6" height="2.6"/></g>' + STAR + '</svg>',
         polygon: '<svg viewBox="0 0 24 24" width="20" height="20"><path d="M3.5 18.5L5.5 8.5 13 6.5 18.5 14 11.5 21z" fill="#A7F3D0" stroke="#047857" stroke-width="1.6" stroke-linejoin="round"/>' + STAR + '</svg>',
         vertex: '<svg viewBox="0 0 24 24" width="20" height="20"><path d="M2.5 19L8 9.5 14.5 15 21 5" fill="none" stroke="#475569" stroke-width="2" stroke-linejoin="round"/><g fill="#fff" stroke="#334155" stroke-width="1"><rect x="1.2" y="17.7" width="2.6" height="2.6"/><rect x="19.7" y="3.7" width="2.6" height="2.6"/><rect x="13.2" y="13.7" width="2.6" height="2.6"/></g><rect x="6.2" y="7.7" width="3.6" height="3.6" fill="#EF4444" stroke="#7F1D1D" stroke-width="1"/><path d="M8 2.5v3M8 2.5l-1.3 1.3M8 2.5l1.3 1.3M2.6 9.5h2.4M2.6 9.5l1.2-1.2M2.6 9.5l1.2 1.2" stroke="#7F1D1D" stroke-width="1" fill="none" stroke-linecap="round"/></svg>',
+        select: '<svg viewBox="0 0 24 24" width="20" height="20"><rect x="9.5" y="2.5" width="12" height="9" fill="#FDE68A" fill-opacity=".55" stroke="#B45309" stroke-width="1.2" stroke-dasharray="2.2 1.6"/><path d="M4 4l11 5.2-4.6 1.4 3 5.6-2 1.1-3-5.6L5 14.8z" fill="#fff" stroke="#111827" stroke-width="1.3" stroke-linejoin="round" transform="translate(-1 4)"/></svg>',
+        attr: '<svg viewBox="0 0 24 24" width="20" height="20"><rect x="3" y="4" width="18" height="16" rx="1.5" fill="#fff" stroke="#334155" stroke-width="1.3"/><path d="M3 8.5h18M3 12.5h18M3 16.5h18M9 4v16" stroke="#334155" stroke-width="1"/><rect x="3.6" y="4.6" width="16.8" height="3.4" fill="#93C5FD"/><path d="M14 13.6l4.6-4.6 1.8 1.8-4.6 4.6-2.4.6z" fill="#F5C518" stroke="#6B4E00" stroke-width=".9"/></svg>',
+        save: '<svg viewBox="0 0 24 24" width="20" height="20"><path d="M4 3.5h12.5L20.5 7.5V20a.5.5 0 0 1-.5.5H4a.5.5 0 0 1-.5-.5V4a.5.5 0 0 1 .5-.5z" fill="#3B82F6" stroke="#1E3A8A" stroke-width="1.1"/><rect x="7" y="3.8" width="9" height="5.6" fill="#E5E7EB" stroke="#1E3A8A" stroke-width=".9"/><rect x="12.6" y="4.8" width="2" height="3.6" fill="#1E3A8A"/><rect x="6.5" y="12.5" width="11" height="7.5" fill="#fff" stroke="#1E3A8A" stroke-width=".9"/></svg>',
         magnet: '<svg viewBox="0 0 24 24" width="20" height="20"><path d="M5 3.5h4.5v8.5a2.5 2.5 0 0 0 5 0V3.5H19V12a7 7 0 0 1-14 0z" fill="#DC2626" stroke="#7F1D1D" stroke-width="1" stroke-linejoin="round"/><rect x="5" y="3.5" width="4.5" height="3.6" fill="#CBD5E1" stroke="#475569" stroke-width="1"/><rect x="14.5" y="3.5" width="4.5" height="3.6" fill="#CBD5E1" stroke="#475569" stroke-width="1"/></svg>',
         pencilSmall: '<svg viewBox="0 0 24 24" width="13" height="13"><path d="M4 20l1.3-4.8L16.4 4.1a1.7 1.7 0 0 1 2.4 0l1.1 1.1a1.7 1.7 0 0 1 0 2.4L8.8 18.7z" fill="#F5C518" stroke="#6B4E00" stroke-width="1.6" stroke-linejoin="round"/><path d="M4 20l1.3-4.8 3.5 3.5z" fill="#F6DFB0" stroke="#6B4E00" stroke-width="1.2"/></svg>'
     };
@@ -74,9 +82,10 @@
     const fa = () => window.FieldAdd;
     const le = () => window.LayerEdit;
 
-    // 지금 돌아가는 도구: 'point' | 'line' | 'polygon' | 'vertex' | null
+    // 지금 돌아가는 도구: 'point' | 'line' | 'polygon' | 'vertex' | 'select' | null
     function tool() {
         const F = fa(), E = le(), N = nm();
+        if (window.QgSelect && window.QgSelect.isOn()) return 'select';
         if (N && N.isPlacing && N.isPlacing()) return N.placingMode() === 'pt' ? 'point' : 'line';
         if (F && F.isDrawing && F.isDrawing()) {
             const st = F._state();
@@ -96,13 +105,17 @@
         bar.className = 'qg-edit-bar';
         bar.style.display = 'none';
         bar.innerHTML = `
-            <button type="button" class="qg-btn" data-qg="edit" title="편집 전환 (현재 레이어)">${ICONS.pencil}</button>
+            <button type="button" class="qg-btn" data-qg="edit" title="편집 전환 (현재 레이어) · 끌 때 수정 내용 반영 여부를 물음">${ICONS.pencil}</button>
+            <button type="button" class="qg-btn qg-save" data-qg="save" title="편집 저장 (지금까지 고친 것을 저장, 편집은 계속)">${ICONS.save}<span class="qg-badge" id="qgSaveN" style="display:none"></span></button>
             <span class="qg-sep"></span>
             <button type="button" class="qg-btn" data-qg="point" title="점 객체 추가">${ICONS.point}</button>
             <button type="button" class="qg-btn" data-qg="line" title="선 객체 추가">${ICONS.line}</button>
             <button type="button" class="qg-btn" data-qg="polygon" title="폴리곤(블록) 객체 추가">${ICONS.polygon}</button>
             <span class="qg-sep"></span>
             <button type="button" class="qg-btn" data-qg="vertex" title="꼭지점 도구: 점 이동·삭제, 선·블록 꼭지점 수정">${ICONS.vertex}</button>
+            <span class="qg-sep"></span>
+            <button type="button" class="qg-btn" data-qg="select" title="객체 선택: 누르기·사각형 끌기 (Shift 더하기, Ctrl 빼기, Delete 지우기)">${ICONS.select}</button>
+            <button type="button" class="qg-btn" data-qg="attr" title="고른 객체 속성 (여러 개면 함께 수정)">${ICONS.attr}</button>
             <span class="qg-sep"></span>
             <button type="button" class="qg-btn" data-qg="snap" title="스냅 (꼭지점·선에 붙이기)">${ICONS.magnet}</button>
             <span class="qg-layer" id="qgEditLayer"></span>
@@ -138,6 +151,7 @@
     // 돌아가는 도구 끝내기 (그린 내용이 있으면 물어봄) → 끝냈으면 true
     function stopTools(ask) {
         const F = fa(), E = le(), N = nm();
+        if (window.QgSelect && window.QgSelect.isOn()) window.QgSelect.stop(true);
         if (N && N.isPlacing && N.isPlacing()) {
             if (ask && N.placingPts() && !confirm('그리던 내용을 취소할까요?')) return false;
             N.stopPlacing();
@@ -155,8 +169,23 @@
         return true;
     }
 
-    function setOpen(v) {
+    // 편집 끝내기: 모아 둔 편집이 있으면 반영 여부를 물음 → 끝냈으면 true
+    async function finishEditing(keys) {
+        keys = keys.filter(k => !k.startsWith('nm:'));
+        const ES = window.EditSession;
+        if (!ES || !keys.length || !ES.count(keys)) return true;
+        return ES.finishLayers(keys, keys.map(layerName).join(', '));
+    }
+    let closing = false;
+    async function setOpen(v) {
         if (!v && !stopTools(true)) return;
+        if (!v && open) {
+            if (closing) return;
+            closing = true;
+            let ok;
+            try { ok = await finishEditing([...editing]); } finally { closing = false; }
+            if (!ok) { sync(); return; }
+        }
         open = !!v;
         build();
         const bar = $('qgEditBar');
@@ -192,12 +221,34 @@
             if (!capOf(key)) { say(`'${layerName(key)}' 레이어는 편집할 수 없습니다`); return; }
             if (editing.has(key)) {
                 if (!stopTools(true)) return;
-                editing.delete(key);
+                finishEditing([key]).then(ok => { if (ok) editing.delete(key); sync(); });
+                return;
             } else {
                 editing.add(key);
                 ensureVisible(key);
                 say(`'${layerName(key)}' 편집 중 · 위 도구를 고르세요`);
             }
+            sync();
+            return;
+        }
+        if (kind === 'save') {
+            const ES = window.EditSession;
+            const keys = [...editing].filter(k => !k.startsWith('nm:'));
+            if (!ES || !ES.count(keys)) { say('저장할 편집이 없습니다'); return; }
+            if (!stopTools(true)) return;
+            ES.saveNow(keys, keys.map(layerName).join(', ')).then(sync);
+            return;
+        }
+        if (kind === 'attr') {
+            if (window.QgSelect) window.QgSelect.openAttr();
+            return;
+        }
+        if (kind === 'select' && key && !key.startsWith('nm:') && capOf(key)) {
+            // 선택은 편집을 켜지 않아도 됨 (속성 창은 바로 저장)
+            if (tool() === 'select') { stopTools(false); sync(); return; }
+            if (!stopTools(true)) return;
+            toolLayer = key;
+            window.QgSelect && window.QgSelect.start(key);
             sync();
             return;
         }
@@ -221,11 +272,12 @@
         }
         if (kind === 'point' || kind === 'line') {
             if (cap.geom !== kind || !cap.add) return;
-            fa() && fa().start(cap.add);
+            // 편집 세션: 입력창 없이 계속 추가 (속성은 나중에 선택 → 속성 창에서)
+            fa() && fa().start(cap.add, { batch: true });
             const touch = (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) || ('ontouchstart' in window);
-            say(kind === 'point' ? '지도에서 위치를 누르면 바로 입력창이 열립니다 · Esc 취소'
-                : touch ? '꼭지점을 차례로 누르고, 선 도구를 다시 누르면 완료'
-                : '꼭지점을 차례로 누르고, 두 번 누르기·오른쪽 클릭·Enter 또는 선 도구를 다시 누르면 완료 · Backspace 되돌리기 · Esc 취소', 6000);
+            say(kind === 'point' ? '지도를 누를 때마다 점이 추가됩니다 · 속성은 나중에 · 편집을 끌 때 반영 · Ctrl+Z 되돌리기 · Esc 도구 끝'
+                : touch ? '꼭지점을 차례로 누르고, 선 도구를 다시 누르면 선 하나 완료 → 이어서 다음 선'
+                : '꼭지점을 차례로 누르고, 두 번 누르기·오른쪽 클릭·Enter 로 선 하나 완료 → 이어서 다음 선 · Backspace 꼭지점 되돌리기 · Esc 도구 끝', 6000);
         } else if (kind === 'polygon') {
             if (cap.geom !== 'polygon') return;
             le() && le().start('block');
@@ -286,6 +338,15 @@
         set('line', isEd && (cap.geom === 'line' || cap.geom === 'both') && !!cap.add, now === 'line');
         set('polygon', isEd && cap.geom === 'polygon', now === 'polygon');
         set('vertex', isEd && !cap.nm, now === 'vertex');
+        set('select', !!cap && !cap.nm, now === 'select');
+        const QS = window.QgSelect, m0 = mm();
+        const nSel = QS && QS.isOn() ? QS.selected().length : (m0 && m0.multiSel && m0.multiSel.length) || (m0 && m0.gisSelection ? 1 : 0);
+        set('attr', !!nSel, false);
+        const ES = window.EditSession;
+        const nOps = ES ? ES.count([...editing].filter(k => !k.startsWith('nm:'))) : 0;
+        set('save', nOps > 0, false);
+        const bn = $('qgSaveN');
+        if (bn) { bn.textContent = nOps > 99 ? '99+' : String(nOps); bn.style.display = nOps ? '' : 'none'; }
         set('snap', true, snap);
         const lab = $('qgEditLayer');
         if (lab) lab.innerHTML = key ? `${isEd ? '<b>편집 중</b> · ' : ''}${layerName(key)}` : '<i>레이어를 고르세요</i>';
@@ -303,6 +364,25 @@
         document.addEventListener('glc-active-layer', () => { nmFocus = false; onLayerChange(); });
         document.addEventListener('nm-active-layer', () => { nmFocus = true; onLayerChange(); });
         document.addEventListener('glc-drawer-change', () => setTimeout(place, 300));
+        document.addEventListener('edit-session-change', () => sync());
+        // Ctrl+Z: 편집 중인 레이어의 마지막 변경 되돌리기 (그리던 꼭지점이 있으면 꼭지점부터)
+        document.addEventListener('keydown', (e) => {
+            if (!open || !(e.ctrlKey || e.metaKey) || (e.key !== 'z' && e.key !== 'Z') || e.shiftKey) return;
+            const tag = (e.target && e.target.tagName) || '';
+            if (/INPUT|TEXTAREA|SELECT/.test(tag) || (e.target && e.target.isContentEditable) || document.querySelector('.svm-backdrop')) return;
+            const F = fa(), st = F && F.isDrawing && F.isDrawing() ? F._state() : null;
+            e.preventDefault();
+            e.stopPropagation();   // fieldAdd 의 Ctrl+Z 처리와 겹치지 않게
+            if (st && st.pts && st.pts.length) { F.undo(); return; }
+            const E = le();
+            if (E && E.isBusy && E.isBusy() && E._state().ed && E._state().ed.dirty) { say('수정 중인 모양은 [취소]로 되돌리세요'); return; }
+            const ES = window.EditSession;
+            const key = active();
+            const keys = [...editing].filter(k => !k.startsWith('nm:'));
+            let o = ES && editing.has(key) ? ES.undoLast(key) : null;
+            if (!o && ES) { for (let i = ES._ops.length - 1; i >= 0; i--) if (keys.includes(ES._ops[i].layer)) { o = ES.undoLast(ES._ops[i].layer); break; } }
+            say(o ? `되돌림: ${o.label || ''} · 남은 저장 전 ${ES.count(keys)}건` : '되돌릴 편집이 없습니다');
+        }, true);
         window.addEventListener('resize', place);
         const fab = $('btnFieldAdd');
         if (fab) fab.addEventListener('pointerup', () => setTimeout(place, 0));
@@ -318,6 +398,7 @@
         isOpen: () => open,
         tool,
         sync,
+        say,
         // 꼭지점 도구가 고를 수 있는 레이어 (편집 막대로 연 경우만, 그 밖에는 제한 없음)
         onlyLayer: () => { const k = active(); return open && k && !k.startsWith('nm:') && editing.has(k) ? k : null; },
         editing: () => [...editing],
