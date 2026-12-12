@@ -6468,7 +6468,7 @@ function ensurePressureFrame() {
         fr.id = 'paFrame';
         fr.className = 'pa-frame';
         fr.title = '스마트 수압 분석 시스템';
-        fr.src = 'pressure/index.html?v=20261212C';
+        fr.src = 'pressure/index.html?v=20261212D';
         fr.addEventListener('load', () => {
             const ld = document.getElementById('paLoading');
             if (ld) ld.remove();

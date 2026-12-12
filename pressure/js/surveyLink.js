@@ -5,6 +5,9 @@
  *   (원자료 = 수압계 파일의 시각·수압 그대로 → 1분 정리·결측 보정은 이 프로그램이 파일과 똑같이 함)
  * - 데이터셋: 이름 '블록_P1', 표고 = 수압계 설치 표고, 결과표 위치 = 주소, 블록(소) = 블록명, 배수지·H.W.L = 계통·계통표고
  * - 같은 지점을 다시 불러오면 새로 만들지 않고 그 데이터셋을 바꿈(surveyId)
+ * - 자동 연동(sync): 화면을 열 때(pa-ready)·4번에서 자료를 올리거나 지점을 고칠 때 → 새로 올린 자료는 데이터셋으로 넣고,
+ *   이미 있는 데이터셋은 지점 정보·자료를 맞춤. 여기서 지운 데이터셋은 그 지점에 새 자료가 올라올 때만 다시 넣음
+ *   (localStorage survey_link_synced_v1 = {지점: {up 올린 시각, at 수정 시각}})
  */
 (function () {
   'use strict';
@@ -13,7 +16,8 @@
   }
   const esc = (s) => String(s === undefined || s === null ? '' : s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 
-  async function load(ids) {
+  async function load(ids, opt) {
+    opt = opt || {};
     const ps = PS();
     if (!ps) return 0;
     let n = 0;
@@ -45,11 +49,19 @@
         };
         AppState.datasets.push(ds);
       }
-      AppState.selectedReportDsId = ds.id;
+      if (!opt.quiet) AppState.selectedReportDsId = ds.id;
       DB.save(ds);
+      markSynced(id, m);
       n++;
     }
-    if (!n) { showToast('불러올 현장조사 수압자료가 없습니다.', 'error'); return 0; }
+    if (!n) { if (!opt.quiet) showToast('불러올 현장조사 수압자료가 없습니다.', 'error'); return 0; }
+    if (opt.quiet) {
+      recalculateAllDatasets();
+      renderAll();
+      showToast(`4.현장조사 수압자료 ${n}개를 연동했습니다.`, 'info');
+      updateButton();
+      return n;
+    }
     if (sysEl.size === 1) {   // 불러온 지점의 계통표고가 하나면 기준 정수장(계통) 표고로
       const v = [...sysEl][0];
       AppState.plantElevation = v;
@@ -63,6 +75,31 @@
     showToast(`현장조사 수압자료 ${n}개를 불러왔습니다.${sysEl.size === 1 ? ` (기준 표고 = 계통표고 ${[...sysEl][0]} m)` : ''}`, 'success');
     updateButton();
     return n;
+  }
+
+  const LS_SYNC = 'survey_link_synced_v1' + (/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname) ? '_dev' : '');
+  function synced() { try { return JSON.parse(localStorage.getItem(LS_SYNC) || '{}') || {}; } catch (e) { return {}; } }
+  function markSynced(id, m) {
+    const s = synced();
+    s[id] = { up: (m.stats && (m.stats.up || m.stats.file + m.stats.t0)) || '', at: m.at || '' };
+    try { localStorage.setItem(LS_SYNC, JSON.stringify(s)); } catch (e) {}
+  }
+  let syncing = null;
+  async function sync() {
+    const ps = PS();
+    if (!ps || !window.__paReady) return 0;
+    if (syncing) return syncing;
+    syncing = (async () => {
+      const s = synced();
+      const has = new Set(AppState.datasets.map(d => d.surveyId).filter(Boolean));
+      const ids = ps.list().filter(r => r.stats && r.stats.n).filter(r => {
+        const up = r.stats.up || (r.stats.file + r.stats.t0), prev = s[r.id] || {};
+        if (has.has(r.id)) return prev.at !== (r.at || '') || prev.up !== up;   // 있는 데이터셋: 지점·자료가 바뀌었으면 맞춤
+        return prev.up !== up;                                                  // 없는 것: 새 자료일 때만 (여기서 지운 것은 다시 안 넣음)
+      }).map(r => r.id);
+      return ids.length ? load(ids, { quiet: true }) : 0;
+    })();
+    try { return await syncing; } finally { syncing = null; }
   }
 
   function openPicker() {
@@ -116,12 +153,13 @@
     const bar = document.createElement('div');
     bar.className = 'svlink-bar';
     bar.innerHTML = `<button type="button" class="btn btn-primary btn-sm" id="btnSurveyLink">🗺️ 현장조사 수압자료 <span class="svlink-n">0</span></button>
-      <span class="svlink-hint">4.현장조사 → 수압측정에서 올린 지점 자료를 불러옵니다 (블록·측정지점·주소·표고·계통표고 포함)</span>`;
+      <span class="svlink-hint">4.현장조사 수압측정 지점에 올린 자료는 자동으로 연동됩니다 (블록·측정지점·주소·표고·계통표고 포함). 지운 것은 여기서 다시 불러오기</span>`;
     card.appendChild(bar);
     document.getElementById('btnSurveyLink').onclick = openPicker;
     updateButton();
     setInterval(updateButton, 5000);
+    if (window.__paReady) sync(); else document.addEventListener('pa-ready', () => sync(), { once: true });
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
-  window.__surveyLink = { load, openPicker, updateButton };
+  window.__surveyLink = { load, openPicker, updateButton, sync };
 })();

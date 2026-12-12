@@ -13917,14 +13917,14 @@ body.pz-placing .leaflet-container { cursor: crosshair !important; }
 .pz-list { margin-top: 6px; max-height: 260px; overflow: auto; }
 .pz-blk { font-size: 11px; font-weight: 700; color: var(--text-muted, #475569); margin: 6px 0 2px; }
 .pz-blk small { font-weight: 400; }
-.pz-item { display: grid; grid-template-columns: 9px 28px 1fr auto 64px; gap: 5px; align-items: center; padding: 4px 4px; border-radius: 6px; font-size: 12px; cursor: pointer; }
+.pz-item { display: grid; grid-template-columns: 9px 24px minmax(0, 1fr) auto 44px 20px; gap: 4px; align-items: center; padding: 4px 4px; border-radius: 6px; font-size: 12px; cursor: pointer; }
 .pz-item:hover, .pz-item.on { background: rgba(37,99,235,.12); }
 .pz-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--c); }
 .pz-ad { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted, #64748B); font-size: 11px; }
 .pz-v { font-weight: 700; color: #2563EB; text-align: right; white-space: nowrap; }
 .pz-v small { display: block; font-weight: 400; font-size: 10px; color: var(--text-muted, #64748B); }
 .pz-v.none { font-weight: 400; font-size: 11px; color: var(--text-muted, #64748B); grid-column: span 2; text-align: left; }
-.pz-spark { width: 64px; height: 24px; }
+.pz-spark { width: 44px; height: 22px; }
 .pz-tag { background: #2563EB !important; color: #fff !important; }
 .pz-st { padding: 1px 6px; border-radius: 4px; font-size: 11px; font-weight: 700; color: var(--c); background: color-mix(in srgb, var(--c) 14%, transparent); }
 .pz-ref { font-size: 12px; color: var(--text-muted, #475569); margin: 4px 0; }
@@ -13953,3 +13953,12 @@ body.pz-placing .leaflet-container { cursor: crosshair !important; }
 .pz-up { cursor: pointer; }
 .pz-msg { font-size: 11px; color: var(--text-muted, #475569); margin-top: 4px; min-height: 14px; }
 .pz-save { margin-top: 10px; width: 100%; }
+
+/* 수압측정 = 선택 대상 (2026-12-12) */
+.pz-box.on { border-color: #2563EB; box-shadow: 0 0 0 2px rgba(37,99,235,.18); }
+.pz-hint { margin-top: 5px; font-size: 11px; color: #1D4ED8; line-height: 1.45; }
+.pz-iup { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 22px; border-radius: 5px; color: #2563EB; cursor: pointer; }
+.pz-iup:hover { background: rgba(37,99,235,.15); }
+.pz-movebar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 4px 0 2px; }
+.pz-movebar small { font-size: 11px; color: var(--text-muted, #64748B); }
+#pzMove.on { background: #2563EB; color: #fff; border-color: #2563EB; }

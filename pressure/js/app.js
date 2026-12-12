@@ -601,6 +601,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     updateWorkspaceList();
     renderHeadAnalysis();
   }
+  // [김해 관망관리 반영 2026-12-12] 저장된 데이터셋 복원이 끝남 → 4.현장조사 수압측정 자료 연동(js/surveyLink.js)
+  window.__paReady = true;
+  document.dispatchEvent(new Event('pa-ready'));
 });
 
 function initChart() {

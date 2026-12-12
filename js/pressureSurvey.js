@@ -1,11 +1,13 @@
 /**
  * 김해관망관리 - 4.현장조사 · 수압측정 (2026-12-12 사용자 요청)
  *
- * - 현장조사 레이어 창 '수압측정' 상자: [＋ 측정 지점] → 지도를 누르면(밸브·소화전·수용가를 누르면 그 시설에 붙음)
- *   블록명·측정지점(P1, P2 … 블록마다 다음 번호)·주소(카카오)·표고(소화전은 표고 자료, 아니면 open-meteo 90m)·
- *   계통(계통도에서 위 배수지/정수장)·계통표고(그 배수지 H.W.L)가 자동으로 들어감. 모두 고칠 수 있음.
- * - [측정 자료 올리기]: 수압계 엑셀·CSV 를 7.수압분석 프로그램의 읽기·기종 판별·1분 정리(결측 보정)로 그대로 처리해
- *   기간·평균·최고·최저·결측 보정 수와 시간별 그래프를 바로 보여 줌.
+ * - 현장조사 레이어 창 '선택 대상'에서 [수압측정]을 고르면(setActive) 지도를 누를 때마다 그 자리에 측정 지점(절점)이 생기고
+ *   바로 저장됨(밸브·소화전·수용가를 누르면 그 시설에 붙음). 블록명·측정지점(P1, P2 … 블록마다 다음 번호)·주소(카카오)·
+ *   표고(소화전은 표고 자료, 아니면 open-meteo 90m)·계통(계통도에서 위 배수지/정수장)·계통표고(그 배수지 H.W.L)가 자동.
+ * - 옮기기(현장에 소화전이 없거나 고장일 때): 수압측정을 고른 상태에서 지점을 끌기 / 정보창 [위치 옮기기](지도에서 새 자리 누르기) /
+ *   [내 위치로](GPS). 옮기면 블록·주소·표고·계통을 다시 채우고 옮긴 기록(moves)을 남김.
+ * - [측정 자료 올리기](정보창 또는 목록 줄의 ⬆): 수압계 엑셀·CSV 를 7.수압분석 프로그램의 읽기·기종 판별·1분 정리(결측 보정)로
+ *   그대로 처리해 바로 저장 → 기간·평균·최고·최저·결측 보정 수와 시간별 그래프. 7.수압분석에 자동으로 연동(pressure/js/surveyLink.js sync).
  * - 저장: {BASE}/survey/pressure/{PZ-…} = 지점 정보 + 요약(stats·spark), {BASE}/survey/pressure_data/{PZ-…} = 원자료(시각·수압)
  * - 7.수압분석 STEP 01 [현장조사 수압자료] 또는 여기 [7.수압분석에서 보기]로 그 자료를 데이터셋으로 불러옴
  *   (이름 '블록_P1', 표고 = 수압계 설치 표고, 주소 = 결과표 위치, 계통표고 = 기준 정수장 표고).
@@ -27,9 +29,13 @@
     let raw = {};
     try { raw = JSON.parse(localStorage.getItem(LS) || '{}') || {}; } catch (e) { raw = {}; }
     let shown = localStorage.getItem(LS_SHOW) !== 'false';
-    let placing = false;
+    const LS_ACT = 'survey_pressure_target_v1';
+    let active = localStorage.getItem(LS_ACT) === '1';   // 선택 대상 = 수압측정 (지도를 누르면 지점 생성)
+    let moveId = null;                // [위치 옮기기]: 다음에 누른 자리로 옮길 지점
     let selId = null;
-    let draft = null;                 // 저장 전 새 지점 {id, ...}
+    const creating = new Map();       // 만드는 중(주소·표고 채우는 중)인 새 지점 id → rec
+    let dragPos = null;               // 끄는 중 {id, lat, lng}
+    let suppressClick = false;
     const dataCache = new Map();      // id → {t0, t:[초], v:[], gname}
     const procCache = new Map();      // id → 1분 정리 결과 요약 (그래프용)
 
@@ -47,7 +53,7 @@
         db.ref(BASE() + '/survey/pressure').on('value', (snap) => {
             raw = snap.val() || {};
             try { localStorage.setItem(LS, JSON.stringify(raw)); } catch (e) {}
-            renderBox(); redraw(); refreshPanel();
+            renderBox(); redraw(); refreshPanel(true); syncPa();
         }, () => { listening = false; });
     }
     let tries = 0;
@@ -66,12 +72,12 @@
         return Object.keys(raw).filter(id => raw[id] && !raw[id].deleted).map(id => ({ id, ...raw[id] }))
             .sort((a, b) => String(a.blk || '').localeCompare(String(b.blk || ''), 'ko') || pnoNum(a.pno) - pnoNum(b.pno));
     }
-    function nextPno(blk) {
+    function nextPno(blk, exceptId) {
         let mx = 0;
-        list().forEach(r => { if ((r.blk || '') === (blk || '')) mx = Math.max(mx, pnoNum(r.pno)); });
+        list().concat([...creating.values()]).forEach(r => { if (r.id !== exceptId && (r.blk || '') === (blk || '')) mx = Math.max(mx, pnoNum(r.pno)); });
         return 'P' + (mx + 1);
     }
-    const recOf = (id) => (draft && draft.id === id ? draft : (raw[id] ? { id, ...raw[id] } : null));
+    const recOf = (id) => (creating.has(id) && !raw[id] ? creating.get(id) : (raw[id] ? { id, ...raw[id] } : null));
 
     // ───────── 자동 채우기 ─────────
     const normBlk = (n) => String(n || '').replace(/\s+/g, '').replace(/블록$/, '').replace(/^([가-힣]{2,})동(\d)/, '$1$2');
@@ -269,9 +275,9 @@
     function redraw() { const m = mm(); if (m && m.gisCanvasLayer) m.gisCanvasLayer.redraw(); }
     function draw(ctx, o) {
         if (!shown || o.zoom < 12) return;
-        const pts = list();
-        if (draft) pts.push(draft);
+        const pts = list().concat([...creating.values()].filter(c => !raw[c.id]));
         if (!pts.length) return;
+        if (dragPos) pts.forEach((p, i) => { if (p.id === dragPos.id) pts[i] = { ...p, lat: dragPos.lat, lng: dragPos.lng }; });
         const zs = o.zoom >= 18 ? 1.3 : o.zoom >= 16 ? 1.12 : 1;
         const r = 7 * zs;
         ctx.save();
@@ -282,6 +288,7 @@
             const n = window.gisProjectLatLngToNorm(p.lat, p.lng);
             const x = n[0] * o.scale - o.originX, y = n[1] * o.scale - o.originY;
             const has = !!(p.stats && p.stats.n);
+            if (dragPos && p.id === dragPos.id) { ctx.beginPath(); ctx.arc(x, y, r + 9, 0, Math.PI * 2); ctx.setLineDash([4, 3]); ctx.lineWidth = 2; ctx.strokeStyle = '#DC2626'; ctx.stroke(); ctx.setLineDash([]); }
             if (p.id === selId) { ctx.beginPath(); ctx.arc(x, y, r + 5, 0, Math.PI * 2); ctx.fillStyle = 'rgba(250,204,21,.55)'; ctx.fill(); }
             ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
             ctx.fillStyle = has ? '#2563EB' : '#FFFFFF'; ctx.fill();
@@ -302,36 +309,40 @@
         if (!m || !m.map || !shown) return null;
         const cp = m.map.latLngToContainerPoint(ll);
         let best = null, bd = isTouch() ? 22 : 13;
-        const pts = list(); if (draft) pts.push(draft);
+        const pts = list().concat([...creating.values()].filter(c => !raw[c.id]));
         pts.forEach(p => { const q = m.map.latLngToContainerPoint([p.lat, p.lng]); const d = Math.hypot(q.x - cp.x, q.y - cp.y); if (d < bd) { bd = d; best = p.id; } });
         return best;
     }
     // map.js 지도 클릭 처리 맨 앞에서 부름 → true 면 다른 선택을 하지 않음
     function onMapClick(e) {
         if (!svMode()) return false;
-        if (placing) { place(e.latlng); return true; }
-        if (window.__gisToolBusy && window.__gisToolBusy()) return false;
+        if (suppressClick) { suppressClick = false; return true; }   // 끌어 옮긴 뒤 따라오는 클릭
+        if (moveId) { const id = moveId; stopPlace(); moveTo(id, e.latlng, '지도에서 새 위치'); return true; }
+        if (!active && window.__gisToolBusy && window.__gisToolBusy()) return false;
         const id = hit(e.latlng);
-        if (!id) return false;
-        openPanel(id);
-        return true;
+        if (id) { openPanel(id); return true; }
+        if (active) { if (window.__gisToolBusy && window.__gisToolBusy()) return false; createAt(e.latlng); return true; }
+        return false;
     }
+    function say(t, ms) { if (window.QgEdit && window.QgEdit.say) window.QgEdit.say(t, ms || 4000); }
 
-    // ───────── 지점 추가 ─────────
-    function startPlace() {
-        if (!svMode()) return;
-        placing = true;
-        document.body.classList.add('pz-placing');
-        const b = $('pzAdd'); if (b) b.classList.add('on');
-        if (window.QgEdit && window.QgEdit.say) window.QgEdit.say('수압 측정 위치를 누르세요 (밸브·소화전·수용가를 누르면 그 시설에 붙음) · Esc 취소', 5000);
+    // ───────── 선택 대상 = 수압측정 ─────────
+    function setActive(on) {
+        on = !!on;
+        if (on === active) { applyActiveLook(); return; }
+        active = on;
+        try { localStorage.setItem(LS_ACT, on ? '1' : '0'); } catch (e) {}
+        if (on && !shown) { shown = true; try { localStorage.setItem(LS_SHOW, 'true'); } catch (e) {} }
+        if (!on) stopPlace();
+        applyActiveLook();
+        renderBox(); redraw();
+        document.dispatchEvent(new CustomEvent('pz-active-change', { detail: { on } }));
+        if (on && svMode()) say('수압측정: 지도를 누르면 측정 지점이 생깁니다 (소화전·밸브를 누르면 그 시설에 붙음) · 지점을 끌면 옮겨짐', 6000);
     }
-    function stopPlace() {
-        placing = false;
-        document.body.classList.remove('pz-placing');
-        const b = $('pzAdd'); if (b) b.classList.remove('on');
-    }
-    async function place(ll) {
-        stopPlace();
+    function applyActiveLook() { document.body.classList.toggle('pz-placing', !!((active || moveId) && svMode())); }
+
+    // 누른 자리에 점 시설(소화전·밸브·수용가)이 있으면 그 시설에 붙임
+    function snapAt(ll) {
         const m = mm();
         let lat = ll.lat, lng = ll.lng, ref = null;
         try {
@@ -342,15 +353,144 @@
                 ref = { id: h.item.id, code: at.ftr ? String(Math.round(at.ftr)) : h.item.id, layer: h.item.cat || (h.facility && h.facility.category) || '' };
             }
         } catch (e) {}
-        draft = { id: 'PZ-' + Date.now().toString(36).toUpperCase(), lat, lng, ref, st: 'plan', date: new Date().toISOString().slice(0, 10), _draft: true };
-        if (ref) draft.memo = `${ref.layer || '시설'} ${ref.code} 에 설치`;
-        selId = draft.id;
-        await autoFill(draft, 'blk');
-        openPanel(draft.id);
+        return { lat, lng, ref };
+    }
+    const lastBy = () => { try { return localStorage.getItem('last_surveyor_name') || ''; } catch (e) { return ''; } };
+    const isAutoMemo = (s) => !s || /에 설치$/.test(String(s));
+
+    // ───────── 지점 만들기: 누르는 즉시 점이 보이고, 주소·표고를 채운 뒤 바로 저장 ─────────
+    async function createAt(ll) {
+        const s = snapAt(ll);
+        const id = 'PZ-' + Date.now().toString(36).toUpperCase() + Math.random().toString(36).slice(2, 4).toUpperCase();
+        const rec = { id, lat: s.lat, lng: s.lng, ref: s.ref, st: 'plan', date: new Date().toISOString().slice(0, 10), by: lastBy(), _draft: true };
+        if (s.ref) rec.memo = `${s.ref.layer || '시설'} ${s.ref.code} 에 설치`;
+        creating.set(id, rec);
+        await autoFill(rec, 'blk');
+        selId = id;
+        openPanel(id);
         redraw();
-        await autoFill(draft, 'addr');
-        await autoFill(draft, 'elev');
-        if (selId === draft.id) refreshPanel(true);
+        await Promise.all([autoFill(rec, 'addr'), autoFill(rec, 'elev')]);
+        creating.delete(id);
+        if (raw[id]) { redraw(); return; }   // 그새 [저장]을 눌렀으면 그대로 둠
+        const out = { ...rec }; delete out.id; delete out._draft;
+        const now = new Date().toISOString();
+        out.at = now; out.createdAt = now; out.createdBy = rec.by || '';
+        // 채우는 동안 사람이 정보창에 적은 값은 살림
+        if (selId === id && panelOwned()) { const v = formVals(true); Object.keys(v).forEach(k => { out[k] = v[k]; }); }
+        await persist(id, out, '[수압측정] 지점 등록');
+        if (selId === id && panelOwned()) render();
+    }
+
+    // ───────── 옮기기 ─────────
+    function startPlace(id) {   // [위치 옮기기]: 다음에 지도를 누른 자리로
+        if (!svMode() || !raw[id || selId]) return;
+        moveId = id || selId;
+        applyActiveLook();
+        const b = $('pzMove'); if (b) b.classList.add('on');
+        say('옮길 위치를 지도에서 누르세요 (소화전·밸브를 누르면 그 시설에 붙음) · Esc 취소', 6000);
+    }
+    function stopPlace() {
+        moveId = null;
+        applyActiveLook();
+        const b = $('pzMove'); if (b) b.classList.remove('on');
+    }
+    async function moveTo(id, ll, how) {
+        const r0 = raw[id];
+        if (!r0) return;
+        const m = mm();
+        const s = snapAt(ll);
+        const d = m && m.map ? m.map.distance([r0.lat, r0.lng], [s.lat, s.lng]) : 0;
+        if (d < 0.3 && JSON.stringify(s.ref || null) === JSON.stringify(r0.ref || null)) return;
+        const rec = { ...r0, id, lat: s.lat, lng: s.lng, ref: s.ref || null };
+        if (isAutoMemo(r0.memo)) rec.memo = s.ref ? `${s.ref.layer || '시설'} ${s.ref.code} 에 설치` : '';
+        raw[id] = { ...r0, lat: s.lat, lng: s.lng };   // 바로 보이게
+        redraw();
+        const blk0 = r0.blk;
+        await autoFill(rec, 'blk');
+        if ((rec.blk || '') !== (blk0 || '')) rec.pno = nextPno(rec.blk, id);
+        await Promise.all([autoFill(rec, 'addr'), autoFill(rec, 'elev')]);
+        const by = (selId === id && panelOwned() && formVals(true).by) || lastBy();
+        const now = new Date().toISOString();
+        rec.moves = (r0.moves || []).slice(-9).concat([{ at: now, by, from: [r0.lat, r0.lng], d: Math.round(d * 10) / 10, how: how || '' }]);
+        rec.at = now; rec.by = by;
+        delete rec.id;
+        await persist(id, rec, `[수압측정] 위치 옮김 ${Math.round(d)}m${(rec.blk || '') !== (blk0 || '') ? ` (${blk0 || '-'} → ${rec.blk || '-'})` : ''}`);
+        if (selId === id && panelOwned()) render();
+        say(`${rec.blk || ''} ${rec.pno || ''} 위치를 ${Math.round(d)}m 옮겼습니다 · 주소 ${rec.addr || '-'} · 표고 ${rec.elev === '' || rec.elev === undefined ? '-' : rec.elev + 'm'}`, 5000);
+    }
+    function moveToGps(id) {
+        if (!navigator.geolocation) { alert('이 기기에서는 위치(GPS)를 쓸 수 없습니다.'); return; }
+        const b = $('pzGps'); if (b) { b.disabled = true; b.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> 위치 찾는 중'; }
+        navigator.geolocation.getCurrentPosition((pos) => {
+            const ll = L.latLng(pos.coords.latitude, pos.coords.longitude);
+            if (!confirm(`지금 내 위치(오차 약 ${Math.round(pos.coords.accuracy)}m)로 옮길까요?`)) { render(); return; }
+            moveTo(id, ll, `내 위치(GPS ±${Math.round(pos.coords.accuracy)}m)`);
+            const m = mm(); if (m && m.map) m.map.setView(ll, Math.max(m.map.getZoom(), 18));
+        }, (err) => { alert('위치를 찾지 못했습니다: ' + err.message); render(); }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 5000 });
+    }
+    // 수압측정을 고른 상태에서 지점을 끌어 옮김 (마우스·손가락, 두 번째 손가락이 닿으면 취소)
+    let dragS = null;
+    function onDown(e) {
+        if (dragS) { cancelDrag(); return; }
+        if (!svMode() || !active || !shown || e.shiftKey || e.ctrlKey || (e.pointerType === 'mouse' && e.button !== 0)) return;
+        const mp = mm() && mm().map;
+        if (!mp) return;
+        const id = hit(mp.mouseEventToLatLng(e));
+        if (!id || !raw[id]) return;
+        dragS = { id, x: e.clientX, y: e.clientY, moved: false, was: mp.dragging && mp.dragging.enabled(), pid: e.pointerId };
+        if (mp.dragging) mp.dragging.disable();
+        window.addEventListener('pointermove', onMoveP, true);
+        window.addEventListener('pointerup', onUp, true);
+        window.addEventListener('pointercancel', cancelDrag, true);
+    }
+    function onMoveP(e) {
+        if (!dragS || e.pointerId !== dragS.pid) return;
+        if (!dragS.moved && Math.hypot(e.clientX - dragS.x, e.clientY - dragS.y) < 6) return;
+        dragS.moved = true;
+        e.preventDefault();
+        const ll = mm().map.mouseEventToLatLng(e);
+        dragPos = { id: dragS.id, lat: ll.lat, lng: ll.lng };
+        redraw();
+    }
+    function endDrag() {
+        window.removeEventListener('pointermove', onMoveP, true);
+        window.removeEventListener('pointerup', onUp, true);
+        window.removeEventListener('pointercancel', cancelDrag, true);
+        const mp = mm() && mm().map;
+        if (dragS && dragS.was && mp && mp.dragging) mp.dragging.enable();
+    }
+    function onUp(e) {
+        if (!dragS || e.pointerId !== dragS.pid) return;
+        const s = dragS, p = dragPos;
+        endDrag();
+        dragS = null; dragPos = null;
+        if (s.moved && p) {
+            suppressClick = true; setTimeout(() => { suppressClick = false; }, 450);
+            moveTo(s.id, L.latLng(p.lat, p.lng), '끌어 옮김');
+        }
+    }
+    function cancelDrag() { endDrag(); dragS = null; dragPos = null; redraw(); }
+    (function hookDrag() {
+        const m = mm();
+        if (!m || !m.map) { setTimeout(hookDrag, 600); return; }
+        m.map.getContainer().addEventListener('pointerdown', onDown, true);
+        applyActiveLook();
+    })();
+
+    // 지점 정보 저장 (메타·기록)
+    async function persist(id, rec, summary, extra) {
+        const updates = Object.assign({}, extra || {});
+        const clean = JSON.parse(JSON.stringify(rec, (k, x) => (x === undefined ? null : x)));
+        delete clean.id; delete clean._draft;
+        updates[BASE() + '/survey/pressure/' + id] = clean;
+        updates[BASE() + '/recent/' + newKey()] = { fid: id, at: rec.at || new Date().toISOString(), by: rec.by || '', layer: '수압측정', code: `${rec.blk || ''} ${rec.pno || ''}`.trim(), summary };
+        const res = await write(updates);
+        if (res === 'error') { alert('저장하지 못했습니다. 잠시 후 다시 시도해 주세요.'); return res; }
+        raw[id] = clean;
+        try { localStorage.setItem(LS, JSON.stringify(raw)); } catch (e) {}
+        renderBox(); redraw();
+        syncPa();
+        return res;
     }
 
     // ───────── 오른쪽 정보창 ─────────
@@ -358,7 +498,6 @@
     function panelOwned() { const c = $('facilityDetailContent'); return c && c.dataset.owner === 'pz:' + selId; }
     function openPanel(id) {
         const m = mm();
-        if (draft && draft.id !== id) { draft = null; pendingData = null; }
         if (selId !== id) pendingData = null;
         selId = id;
         const c = $('facilityDetailContent');
@@ -378,6 +517,8 @@
         if (!selId || !panelOwned()) return;
         if (keepInputs) {   // 자동 채움이 늦게 온 경우: 사람이 고치지 않은 칸만
             const r = recOf(selId);
+            if (!r) return;
+            if (!document.querySelector('#pzForm [data-touched]')) { render(); return; }
             ['addr', 'elev', 'blk', 'pno', 'sys', 'sysElev'].forEach(k => { const el = document.querySelector(`#pzForm [data-k="${k}"]`); if (el && !el.dataset.touched && r[k] !== undefined) el.value = r[k]; });
             const es = $('pzElevSrc'); if (es && r.elevSrc) es.textContent = r.elevSrc;
             return;
@@ -403,6 +544,10 @@
             <div class="fe-head"><div class="fe-head-row"><span class="fe-layer-tag pz-tag">수압측정</span><span class="fe-code">${esc((r.blk || '') + ' ' + (r.pno || ''))}</span>${r._draft ? '<span class="fe-new-tag">새 지점 · 저장 전</span>' : `<span class="pz-st" style="--c:${(ST[r.st] || ST.plan).c}">${(ST[r.st] || ST.plan).n}</span>`}</div>
                 <div class="fe-actions"><button type="button" class="fe-btn fe-btn-rv" id="pzRv" title="이 위치 로드뷰"><i class="fa-solid fa-street-view"></i></button>${r._draft ? '' : '<button type="button" class="fe-btn fe-btn-del" id="pzDel" title="지점 삭제"><i class="fa-solid fa-trash-can"></i></button>'}</div></div>
             ${r.ref ? `<div class="pz-ref"><i class="fa-solid fa-link"></i> ${esc(r.ref.layer || '시설')} ${esc(r.ref.code)} 에 붙음</div>` : ''}
+            ${r._draft ? '<div class="pz-ref"><i class="fa-solid fa-spinner fa-spin"></i> 주소·표고를 찾는 중 · 찾으면 바로 저장됩니다</div>' : `<div class="pz-movebar">
+                <button type="button" class="pz-mini" id="pzMove" title="지도에서 새 자리를 누르면 그곳으로 옮김 (수압측정을 고른 상태에서는 지점을 끌어도 됨)"><i class="fa-solid fa-up-down-left-right"></i> 위치 옮기기</button>
+                <button type="button" class="pz-mini" id="pzGps" title="지금 내 위치(GPS)로 옮김"><i class="fa-solid fa-location-crosshairs"></i> 내 위치로</button>
+                ${(r.moves || []).length ? `<small title="${esc(r.moves.map(x => `${String(x.at).slice(0, 16).replace('T', ' ')} ${x.by || ''} ${x.d}m ${x.how || ''}`).join('\n'))}">옮김 ${r.moves.length}회 · 마지막 ${esc(String(r.moves[r.moves.length - 1].at).slice(5, 10).replace('-', '/'))} (${r.moves[r.moves.length - 1].d}m)</small>` : ''}</div>`}
             <div class="pz-form" id="pzForm">
                 ${fld('blk', '블록명', r.blk)}${fld('pno', '측정지점', r.pno, { ph: 'P1' })}
                 ${fld('addr', '주소', r.addr, { wide: true })}
@@ -423,7 +568,7 @@
                 </div>
                 <div class="pz-msg" id="pzMsg"></div>
             </div>
-            <button type="button" class="btn-save-survey pz-save" id="pzSave"><i class="fa-solid fa-check"></i> ${r._draft ? '측정 지점 저장' : '저장'}</button>
+            <button type="button" class="btn-save-survey pz-save" id="pzSave"><i class="fa-solid fa-check"></i> 정보 저장</button>
         </div>`;
         c.querySelectorAll('#pzForm [data-k]').forEach(el => el.addEventListener('input', () => { el.dataset.touched = '1'; }));
         const cv = $('pzChart');
@@ -432,46 +577,53 @@
         if ($('pzDel')) $('pzDel').onclick = () => remove(r.id);
         $('pzElevRe').onclick = async () => { const e = await elevAt(r.lat, r.lng, r.ref); const el = document.querySelector('#pzForm [data-k="elev"]'); if (e.v !== '' && el) { el.value = e.v; $('pzElevSrc').textContent = e.src; r.elevSrc = e.src; } };
         $('pzAuto').onclick = async () => { const tmp = { lat: r.lat, lng: r.lng, ref: r.ref }; const pno0 = r.pno; await autoFill(tmp); tmp.pno = (tmp.blk === r.blk && pno0) ? pno0 : nextPno(tmp.blk); ['blk', 'pno', 'addr', 'elev', 'sys', 'sysElev'].forEach(k => { const el = document.querySelector(`#pzForm [data-k="${k}"]`); if (el && tmp[k] !== undefined) el.value = tmp[k]; }); if (tmp.elevSrc) $('pzElevSrc').textContent = tmp.elevSrc; r.elevSrc = tmp.elevSrc; };
-        $('pzFile').onchange = async (ev) => {
-            const f = ev.target.files && ev.target.files[0];
-            if (!f) return;
-            const msg = $('pzMsg');
-            msg.textContent = '수압 자료 읽는 중… (7.수압분석과 같은 방식)';
-            const t0 = performance.now();
-            try {
-                const vals = formVals();
-                pendingData = await parseFile(f);
-                pendingData.sum.file = f.name;
-                Object.assign(r, vals);
-                render();
-                $('pzMsg').textContent = `${pendingData.data.v.length.toLocaleString()}개 값 · ${pendingData.data.gname} · ${((performance.now() - t0) / 1000).toFixed(1)}초 · [저장]을 눌러야 저장됩니다`;
-            } catch (e) { console.error(e); msg.textContent = '읽지 못했습니다: ' + e.message; }
-        };
+        $('pzFile').onchange = (ev) => { const f = ev.target.files && ev.target.files[0]; if (f) uploadFile(r.id, f); };
+        if ($('pzMove')) $('pzMove').onclick = () => (moveId ? stopPlace() : startPlace(r.id));
+        if ($('pzGps')) $('pzGps').onclick = () => moveToGps(r.id);
         if ($('pzOpenPa')) $('pzOpenPa').onclick = () => openInPressure([r.id]);
         $('pzSave').onclick = () => save(r);
     }
-    function formVals() {
+    // 지점별 측정 자료 올리기: 읽자마자 저장 → 7.수압분석에 연동
+    async function uploadFile(id, f) {
+        if (selId !== id || !panelOwned()) openPanel(id);
+        const r = recOf(id);
+        if (!r || r._draft) { alert('지점 저장이 끝난 뒤 올려 주세요.'); return; }
+        const msg = $('pzMsg');
+        if (msg) msg.textContent = '수압 자료 읽는 중… (7.수압분석과 같은 방식)';
+        const t0 = performance.now();
+        try {
+            pendingData = await parseFile(f);
+            pendingData.sum.file = f.name;
+        } catch (e) { console.error(e); pendingData = null; const m2 = $('pzMsg'); if (m2) m2.textContent = '읽지 못했습니다: ' + e.message; return; }
+        const n = pendingData.data.v.length, gname = pendingData.data.gname, sec = ((performance.now() - t0) / 1000).toFixed(1);
+        await save(recOf(id), { auto: true });
+        const m3 = $('pzMsg'); if (m3) m3.textContent = `${n.toLocaleString()}개 값 · ${gname} · ${sec}초 · 저장했고 7.수압분석에 연동됩니다`;
+    }
+    function formVals(touchedOnly) {
         const o = {};
-        document.querySelectorAll('#pzForm [data-k]').forEach(el => { o[el.dataset.k] = String(el.value || '').trim(); });
+        document.querySelectorAll('#pzForm [data-k]').forEach(el => { if (touchedOnly && !el.dataset.touched) return; o[el.dataset.k] = String(el.value || '').trim(); });
         ['elev', 'sysElev'].forEach(k => { if (o[k] !== '' && isFinite(Number(o[k]))) o[k] = Number(o[k]); });
         return o;
     }
-    async function save(r) {
-        const v = formVals();
-        if (!v.by) { alert('조사자 이름을 입력해 주세요.'); return; }
-        if (!v.blk || !v.pno) { alert('블록명과 측정지점(P1 등)을 입력해 주세요.'); return; }
-        const dup = list().find(x => x.id !== r.id && x.blk === v.blk && String(x.pno).toUpperCase() === String(v.pno).toUpperCase());
+    async function save(r, opt) {
+        opt = opt || {};
+        const v = panelOwned() ? formVals() : {};
+        ['blk', 'pno', 'addr', 'elev', 'sys', 'sysElev', 'gauge', 'date', 'st', 'memo', 'by'].forEach(k => { if (v[k] === undefined) v[k] = r[k] === undefined ? '' : r[k]; });
+        if (!v.by) v.by = lastBy();
+        if (!opt.auto && !v.by) { alert('조사자 이름을 입력해 주세요.'); return; }
+        if (!opt.auto && (!v.blk || !v.pno)) { alert('블록명과 측정지점(P1 등)을 입력해 주세요.'); return; }
+        const dup = !opt.auto && list().find(x => x.id !== r.id && x.blk === v.blk && String(x.pno).toUpperCase() === String(v.pno).toUpperCase());
         if (dup && !confirm(`${v.blk} ${v.pno} 지점이 이미 있습니다. 그래도 저장할까요?`)) return;
         try { localStorage.setItem('last_surveyor_name', v.by); } catch (e) {}
         const now = new Date().toISOString();
         const id = r.id;
         const prev = raw[id] || {};
-        const rec = { ...prev, lat: r.lat, lng: r.lng, ref: r.ref || null, blk: v.blk, pno: v.pno.toUpperCase(), addr: v.addr, elev: v.elev, elevSrc: r.elevSrc || prev.elevSrc || '', sys: v.sys, sysElev: v.sysElev, gauge: v.gauge, date: v.date, st: v.st, memo: v.memo, at: now, by: v.by };
+        const rec = { ...prev, lat: r.lat, lng: r.lng, ref: r.ref || null, blk: v.blk, pno: String(v.pno || '').toUpperCase(), addr: v.addr, elev: v.elev, elevSrc: r.elevSrc || prev.elevSrc || '', sys: v.sys, sysElev: v.sysElev, gauge: v.gauge, date: v.date, st: v.st, memo: v.memo, at: now, by: v.by };
         if (!prev.createdAt) { rec.createdAt = now; rec.createdBy = v.by; }
         delete rec._draft; delete rec.id;
         const updates = {};
         if (pendingData) {
-            rec.stats = { ...pendingData.sum, file: pendingData.data.file, gname: pendingData.data.gname };
+            rec.stats = { ...pendingData.sum, file: pendingData.data.file, gname: pendingData.data.gname, up: now };
             if (rec.st === 'plan') rec.st = 'done';
             updates[BASE() + '/survey/pressure_data/' + id] = pendingData.data;
         }
@@ -484,8 +636,9 @@
         raw[id] = updates[BASE() + '/survey/pressure/' + id];
         if (pendingData) dataCache.set(id, pendingData.data);
         try { localStorage.setItem(LS, JSON.stringify(raw)); } catch (e) {}
-        draft = null; pendingData = null;
+        creating.delete(id); pendingData = null;
         renderBox(); render(); redraw();
+        syncPa();
         if (res !== 'ok') alert(res === 'timeout' ? '기기에 저장했습니다. 인터넷이 연결되면 자동으로 올라갑니다.' : '기기에만 저장했습니다 (클라우드 연결 없음).');
     }
     async function remove(id) {
@@ -512,22 +665,26 @@
         const box = $('svPzBox');
         if (!box) return;
         const L = list();
+        // 레이어는 미리 만들어 두지 않음: 선택 대상에서 [수압측정]을 골랐거나 지점이 있을 때만 보임
+        if (!L.length && !active) { box.innerHTML = ''; return; }
         const byBlk = new Map();
         L.forEach(r => { const k = r.blk || '(블록 없음)'; if (!byBlk.has(k)) byBlk.set(k, []); byBlk.get(k).push(r); });
-        box.innerHTML = `<div class="pz-box">
+        box.innerHTML = `<div class="pz-box ${active ? 'on' : ''}">
             <div class="pz-box-h"><label class="sv-task-chk"><input type="checkbox" id="pzShow" ${shown ? 'checked' : ''}> <b><i class="fa-solid fa-gauge-high"></i> 수압측정</b> <span class="sv-task-total">${L.length}</span></label>
-                <button type="button" class="sv-mini" id="pzAdd" title="지도에서 측정 위치를 눌러 지점 추가"><i class="fa-solid fa-plus"></i> 측정 지점</button>
-                ${L.some(r => r.stats && r.stats.n) ? '<button type="button" class="sv-task-btn" id="pzToPa" title="자료가 있는 지점을 7.수압분석으로"><i class="fa-solid fa-chart-line"></i></button>' : ''}</div>
+                ${L.some(r => r.stats && r.stats.n) ? '<button type="button" class="sv-task-btn" id="pzToPa" title="자료가 있는 지점을 7.수압분석에서 보기"><i class="fa-solid fa-chart-line"></i></button>' : ''}</div>
+            ${active ? '<div class="pz-hint"><i class="fa-solid fa-hand-pointer"></i> 지도를 누르면 측정 지점이 생깁니다 · 지점을 끌면 옮겨짐 · 줄의 <i class="fa-solid fa-upload"></i> 로 자료 올리기</div>' : ''}
             ${L.length ? `<div class="pz-list">${[...byBlk.keys()].map(b => `<div class="pz-blk">${esc(b)} <small>${byBlk.get(b).length}</small></div>` + byBlk.get(b).map(r => `
                 <div class="pz-item ${r.id === selId ? 'on' : ''}" data-id="${esc(r.id)}">
                     <span class="pz-dot" style="--c:${(ST[r.st] || ST.plan).c}"></span><b>${esc(r.pno || '-')}</b>
                     <span class="pz-ad" title="${esc(r.addr || '')}">${esc(r.addr || '')}</span>
                     ${r.stats && r.stats.n ? `<span class="pz-v" title="평균 (최저~최고) kgf/cm²">${r.stats.avg}<small>${r.stats.min}~${r.stats.max}</small></span><canvas class="pz-spark" data-sp="${esc(r.id)}"></canvas>` : `<span class="pz-v none">${(ST[r.st] || ST.plan).n}</span>`}
-                </div>`).join('')).join('')}</div>` : '<div class="sv-task-empty">측정 지점이 없습니다. [＋ 측정 지점]을 누른 뒤 지도를 누르세요.</div>'}
+                    <label class="pz-iup" title="이 지점 측정 자료(수압계 엑셀·CSV) 올리기"><i class="fa-solid fa-upload"></i><input type="file" data-up="${esc(r.id)}" accept=".xlsx,.xls,.csv" hidden></label>
+                </div>`).join('')).join('')}</div>` : '<div class="sv-task-empty">측정 지점이 없습니다. 지도에서 측정할 위치를 누르세요.</div>'}
         </div>`;
         $('pzShow').onchange = (e) => { shown = e.target.checked; try { localStorage.setItem(LS_SHOW, String(shown)); } catch (er) {} redraw(); };
-        $('pzAdd').onclick = () => (placing ? stopPlace() : startPlace());
         if ($('pzToPa')) $('pzToPa').onclick = () => openInPressure(L.filter(r => r.stats && r.stats.n).map(r => r.id));
+        box.querySelectorAll('.pz-iup').forEach(el => el.addEventListener('click', (e) => e.stopPropagation()));
+        box.querySelectorAll('input[data-up]').forEach(inp => inp.onchange = (e) => { const f = e.target.files && e.target.files[0]; if (f) uploadFile(inp.dataset.up, f); });
         box.querySelectorAll('.pz-item').forEach(el => el.onclick = () => {
             const r = recOf(el.dataset.id), m = mm();
             if (r && m && m.map) m.map.setView([r.lat, r.lng], Math.max(m.map.getZoom(), 17), { animate: true });
@@ -545,6 +702,17 @@
             await w.__surveyLink.load(ids);
         } catch (e) { alert('7.수압분석으로 보내지 못했습니다: ' + e.message); }
     }
+    // 7.수압분석이 열려 있으면 새로 올린·바뀐 지점 자료를 바로 연동 (안 열렸으면 처음 열 때 surveyLink 가 맞춤)
+    let syncT = 0;
+    function syncPa() {
+        clearTimeout(syncT);
+        syncT = setTimeout(() => {
+            const fr = $('paFrame');
+            let w = null;
+            try { w = fr && fr.contentWindow; } catch (e) {}
+            if (w && w.__surveyLink && w.__surveyLink.sync && w.__paReady) w.__surveyLink.sync().catch(e => console.warn('[PressureSurvey] 7.수압분석 연동 실패', e));
+        }, 300);
+    }
     // 수압분석 프로그램이 부름
     async function getForAnalysis(id) {
         const r = raw[id];
@@ -553,13 +721,18 @@
         return { meta: { id, ...r }, data };
     }
 
-    document.addEventListener('keydown', (e) => { if (placing && e.key === 'Escape') { e.preventDefault(); stopPlace(); } }, true);
-    document.addEventListener('survey-mode-change', (e) => { if (!(e.detail && e.detail.on)) { stopPlace(); if (draft) { draft = null; pendingData = null; } } renderBox(); });
+    document.addEventListener('keydown', (e) => {
+        if (e.key !== 'Escape') return;
+        if (dragS) { e.preventDefault(); cancelDrag(); }
+        else if (moveId) { e.preventDefault(); e.stopPropagation(); stopPlace(); }
+    }, true);
+    document.addEventListener('survey-mode-change', (e) => { if (!(e.detail && e.detail.on)) { stopPlace(); cancelDrag(); pendingData = null; } applyActiveLook(); renderBox(); });
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', renderBox); else renderBox();
 
     window.PressureSurvey = {
-        draw, onMapClick, hit, list, openPanel, startPlace, stopPlace, isPlacing: () => placing,
+        draw, onMapClick, hit, list, openPanel, startPlace, stopPlace, isPlacing: () => !!moveId || !!dragS,
+        setActive, isActive: () => active, createAt, moveTo, uploadFile, syncPa,
         getForAnalysis, openInPressure, parseFile, summarize, drawChart, autoFill,
-        _state: () => ({ raw, draft, selId, dataCache, pendingData })
+        _state: () => ({ raw, creating, selId, dataCache, pendingData, active, moveId })
     };
 })();

@@ -241,13 +241,17 @@
         const a = itemById(id);
         return (a && a._vis) || null;
     }
+    const PS = () => window.PressureSurvey;
     function syncSelLayer() {
         const s = $('svSelLayer');
-        if (s) s.value = selLayer() || '';
+        if (s) s.value = (PS() && PS().isActive()) ? 'pressure' : (selLayer() || '');
     }
     function setSelLayer(k) {
         const m = mm();
         if (!m) return;
+        // 수압측정(2026-12-12): 관망 레이어가 아니라 현장조사 수압측정 레이어 → 지도를 누르면 측정 지점(절점) 생성
+        if (k === 'pressure') { if (selecting) stopSelect(); if (PS()) PS().setActive(true); syncSelLayer(); return; }
+        if (PS() && PS().isActive()) PS().setActive(false);
         if (k && m.setActiveLayer) { m.setActiveLayer(k); return; }
         // '켜 둔 레이어 모두': 현재 레이어 지정을 풂
         m.activeLayerKey = null;
@@ -405,6 +409,7 @@
         const mp = map();
         if (!mp) return;
         if (window.FieldAdd && window.FieldAdd.isDrawing()) window.FieldAdd.stop();
+        if (PS() && PS().isActive()) PS().setActive(false);   // 시설 고르기와 수압측정 지점 찍기는 함께 안 함
         selecting = true;
         drag = null;
         pointers.clear();
@@ -1052,7 +1057,9 @@
         $('svTaskQuery') && $('svTaskQuery').addEventListener('click', openQuery);
         const sl = $('svSelLayer');
         if (sl) { sl.addEventListener('change', () => setSelLayer(sl.value)); }
-        document.addEventListener('glc-active-layer', syncSelLayer);
+        // 관망 레이어 이름을 눌러 현재 레이어를 바꾸면 수압측정 선택은 끝
+        document.addEventListener('glc-active-layer', (e) => { if (e.detail && e.detail.key && PS() && PS().isActive()) PS().setActive(false); syncSelLayer(); });
+        document.addEventListener('pz-active-change', syncSelLayer);
         setTimeout(syncSelLayer, 0);
         $('svNetToggle') && $('svNetToggle').addEventListener('click', () => { if (window.NetManage) window.NetManage.toggleNetPanel(); });
         // 레이어 창의 [지도에서 선택]: 한 번 누르면 켜고, 다시 누르면 끔
@@ -1068,7 +1075,7 @@
     else init();
 
     // 지도 도구 사용 중(현장 추가 그리기·조사항목 선택)에는 시설·블록 클릭 선택을 막음
-    window.__gisToolBusy = () => selecting || !!(window.QgSelect && window.QgSelect.isOn()) || !!(window.FieldAdd && window.FieldAdd.isDrawing()) || !!(window.LayerEdit && window.LayerEdit.isBusy()) || !!(window.NetManage && window.NetManage.isPlacing());
+    window.__gisToolBusy = () => selecting || !!(window.QgSelect && window.QgSelect.isOn()) || !!(window.FieldAdd && window.FieldAdd.isDrawing()) || !!(window.LayerEdit && window.LayerEdit.isBusy()) || !!(window.NetManage && window.NetManage.isPlacing()) || !!(window.PressureSurvey && window.PressureSurvey.isPlacing());
 
     // 지도에서 조사항목 원을 눌렀을 때 (레이어를 꺼 두어도 원은 보이므로 따로 찾음)
     function hitTest(ll) {
