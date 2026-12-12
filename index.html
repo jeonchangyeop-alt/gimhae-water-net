@@ -23,7 +23,7 @@
     <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0"></script>
     <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.0.1"></script>
     <!-- 커스텀 스타일 -->
-    <link rel="stylesheet" href="css/style.css?v=20261212C">
+    <link rel="stylesheet" href="css/style.css?v=20261212F">
 </head>
 <body>
 
@@ -2587,9 +2587,11 @@
                 </details>
                 <span class="bs-tb-rng" title="관로 두께 (두 번 누르면 100%)">관 두께 <input type="range" id="bsPw" min="0.4" max="3" step="0.1"><em id="bsPwV"></em></span>
                 <span class="bs-tb-rng" title="관로 진하기 (두 번 누르면 100%)">관 진하기 <input type="range" id="bsPd" min="0.3" max="2.6" step="0.1"><em id="bsPdV"></em></span>
-                <span class="bs-tb-rng" title="시설물 라벨 크기 (두 번 누르면 100%)">라벨 크기 <input type="range" id="bsLs" min="0.6" max="2" step="0.05"><em id="bsLsV"></em></span>
+                <span class="bs-tb-rng" title="시설물 라벨 크기 (두 번 누르면 100%)">시설물 라벨 <input type="range" id="bsLs" min="0.6" max="2" step="0.05"><em id="bsLsV"></em></span>
+                <span class="bs-tb-rng" title="대수용가 라벨 크기 (두 번 누르면 100%)">대수용가 라벨 <input type="range" id="bsLl" min="0.6" max="2.4" step="0.05"><em id="bsLlV"></em></span>
                 <span class="bs-tb-rng" title="배경지도 투명도 (두 번 누르면 15%)">지도 투명도 <input type="range" id="bsTt" min="0" max="0.95" step="0.05"><em id="bsTtV"></em></span>
                 <button type="button" id="bsPrint" class="bs-tb-btn"><i class="fa-solid fa-print"></i> 인쇄·PDF (A3 가로)</button>
+                <button type="button" id="bsNotice" class="bs-tb-btn bs-tb-notice" title="이 블록의 단수 안내문(A4) 만들기 · 일시·지역·지명은 눌러서 고침"><i class="fa-solid fa-bullhorn"></i> 단수 안내문</button>
                 <span id="bsMsg" class="bs-tb-msg"></span>
             </div>
             <div class="bs-stage" id="bsStage">
@@ -3357,7 +3359,8 @@
 <script src="js/supplyAudit.js?v=20261211C"></script>
 <script src="js/supplyReview.js?v=20261211C"></script>
 <script src="js/mnfWatch.js?v=20261203E"></script>
-<script src="js/blockSheet.js?v=20261212A"></script>
+<script src="js/blockSheet.js?v=20261212D"></script>
+<script src="js/blockNotice.js?v=20261212C"></script>
 <script src="js/netAnalysis.js?v=20261204B"></script>
 <script src="js/navGo.js?v=20261211A"></script>
 <script src="js/app.js?v=20261212A"></script>

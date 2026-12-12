@@ -29,12 +29,14 @@
     const esc = (v) => String(v === undefined || v === null ? '' : v).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
     const num = (v, d) => (v === null || v === undefined || isNaN(v) ? '-' : Number(v).toLocaleString(undefined, { maximumFractionDigits: d === undefined ? 1 : d }));
 
-    let opt = { base: 'base', cand: false, pw: 1, pd: 1, ls: 1, tt: 0.15 };   // pw 관 두께 배율, pd 관 진하기 배율, ls 라벨 크기 배율, tt 배경지도 투명도(0~0.95)
+    let opt = { base: 'base', cand: false, pw: 1, pd: 1, ls: 1, ll: 1, tt: 0.15 };   // ll 대수용가 라벨 크기 배율   // pw 관 두께 배율, pd 관 진하기 배율, ls 라벨 크기 배율, tt 배경지도 투명도(0~0.95)
     try { opt = Object.assign(opt, JSON.parse(localStorage.getItem(LS_OPT) || '{}')); } catch (e) {}
     // 지도에 보일 것 (2026-12-12 사용자 요청): 대수용가 위치(빨간 점)·라벨, 정수·배수지, 가압장, 유량계, 감압밸브, 경계밸브, 소블록 경계
     const SHOW_DEF = { large: true, largeLbl: true, res: true, bst: true, mtr: true, prv: true, bv: true, sub: true };
     opt.show = Object.assign({}, SHOW_DEF, opt.show || {});
-    const shown = (k) => opt.show[k] !== false;
+    // 단수 안내문 위치도처럼 다른 설정으로 그릴 때만 잠깐 바꿈 (showOv = 보일 것, lcNameOnly = 대수용가 이름만·단지당 하나)
+    let showOv = null, lcNameOnly = false;
+    const shown = (k) => (showOv ? !!showOv[k] : opt.show[k] !== false);
     let edits = {};
     try { edits = JSON.parse(localStorage.getItem(LS_EDIT) || '{}') || {}; } catch (e) {}
     let current = null;       // 지금 블록 객체
@@ -221,6 +223,7 @@
     }
     function applyLabelScale() {
         document.documentElement.style.setProperty('--bs-lbl', String(opt.ls || 1));
+        document.documentElement.style.setProperty('--bs-lc-lbl', String(opt.ll || 1));
         maps.forEach(m => { if (m._bsFacs) declutter(m); });
     }
     function inverseMask(map, cs, renderer) {
@@ -288,6 +291,13 @@
     }
     // 대수용가 라벨: 이름(건물명)이 있으면 '이름 / (주소)' 두 줄, 없으면 주소 한 줄. 주소 앞 '경상남도 김해시' 는 뺌
     const shortAddr = (a) => String(a || '').replace(/^\s*(경상남도|경남)\s*/, '').replace(/^김해시\s*/, '').trim();
+    function lcName(n) {
+        return String(n || '')
+            .replace(/\(주\)|㈜|주식회사|\(재\)|\(사\)|재단법인|사회복지법인|의료법인|학교법인|입주자대표회의/g, ' ')
+            .replace(/\s*(관리사무소|관리소|관리실|관리단|관리주체|사무소|공용|경비실)\s*$/g, '')
+            .replace(/^\s*(김해시장|김해시|경상남도지사|경남도지사|교육감|.*교육청)\s*\((.+)\)\s*$/, '$2')   // '김해시장(스포츠센타)' → '스포츠센타'
+            .replace(/\s+/g, ' ').trim();
+    }
     function largeLabel(c) {
         const name = String(c.name || '').trim();
         const addr = shortAddr(c.addr) || shortAddr(c.oaddr);
@@ -301,7 +311,19 @@
     function addFacilities(map, S) {
         const sym = (t, s) => (typeof gisFacilitySymbolHtml === 'function' ? gisFacilitySymbolHtml(t, s) : '');
         // 대수용가(일평균 100톤 이상 또는 75mm 이상): 빨간 점 + (켜면) 이름/(주소) 라벨. 다른 시설 아래에 깔림
-        if (shown('large')) (S.st.large || []).forEach(c => {
+        if (shown('large') && lcNameOnly) {
+            // 이름만: 관리소·공용 등을 떼고 같은 이름(상가 포함)은 사용량 큰 것 하나만, 이름 없는 곳은 뺌
+            const best = new Map();
+            (S.st.large || []).forEach(c => {
+                if (!c.lat) return;
+                const nm = lcName(c.name);
+                if (nm.length < 2) return;
+                const key = nm.replace(/상가$/, '');
+                const o = best.get(key);
+                if (!o || (Number(c.day) || 0) > o.day) best.set(key, { c, nm: o && o.nm.length < nm.length ? o.nm : nm, day: Number(c.day) || 0 });
+            });
+            best.forEach(({ c, nm }) => facMarker(map, [c.lat, c.lng], facIcon('<i class="bs-sym bs-lc"></i>', '', 'lc nm', shown('largeLbl') ? `<b>${esc(nm)}</b>` : ''), 7, 50));
+        } else if (shown('large')) (S.st.large || []).forEach(c => {
             if (!c.lat) return;
             facMarker(map, [c.lat, c.lng], facIcon('<i class="bs-sym bs-lc"></i>', '', 'lc', shown('largeLbl') ? largeLabel(c) : ''), 7, 50);
         });
@@ -318,7 +340,7 @@
         return L.divIcon({ className: 'bs-fac-wrap', html: `<div class="bs-fac bv"><i class="bs-sym bs-bv">${valveSvg(cand ? '#F59E0B' : '#E11D2A')}</i><span class="bs-fac-lbl bv ${cand ? 'cand' : ''}">${no}</span></div>`, iconSize: [0, 0], iconAnchor: [0, 0] });
     }
 
-    function buildMainMap(el, b, S, valves) {
+    function buildMainMap(el, b, S, valves, padBR) {
         const map = L.map(el, { zoomControl: false, attributionControl: false, zoomSnap: 0, zoomDelta: 0.25, scrollWheelZoom: true, wheelPxPerZoomLevel: 140, wheelDebounceTime: 30, doubleClickZoom: false, boxZoom: false, keyboard: false, fadeAnimation: false, zoomAnimation: false, preferCanvas: true });
         const t = tileLayer();
         if (t) t.addTo(map);
@@ -343,7 +365,7 @@
         map._bsOverlays = () => { overlays(); declutter(map); };
         const fit = () => {
             map.invalidateSize();
-            map.fitBounds(L.latLngBounds(b.coordinates), { paddingTopLeft: [50, 50], paddingBottomRight: [50, STRIP_H + 40], animate: false });
+            map.fitBounds(L.latLngBounds(b.coordinates), { paddingTopLeft: [padBR ? padBR[0] : 50, padBR ? padBR[1] : 50], paddingBottomRight: padBR || [50, STRIP_H + 40], animate: false });
         };
         fit();
         map._bsFit = fit;
@@ -552,6 +574,7 @@
         fitStage();
         const msg = $('bsMsg');
         if (msg) msg.textContent = `${r.pages.length}장 · 경계밸브 ${r.valves.length}곳 · 배수관 ${r.S.lm.length + r.S.lm2.length}·급수관 ${r.S.sp.length}개 · ${Math.round(performance.now() - t0)}ms`;
+        document.dispatchEvent(new CustomEvent('bs-rendered', { detail: { id: b.id, S: r.S } }));
     }
 
     // 화면 미리보기: 장을 화면 폭에 맞춰 줄여서 보여 줌 (인쇄할 때는 원래 크기)
@@ -799,6 +822,7 @@
         rng('bsPw', 'pw', restylePipes);
         rng('bsPd', 'pd', restylePipes);
         rng('bsLs', 'ls', applyLabelScale);
+        rng('bsLl', 'll', applyLabelScale);
         applyLabelScale();
         const pr = $('bsPrint');
         if (pr) pr.onclick = print;
@@ -813,6 +837,26 @@
         // 나중에 경계밸브 SHP 를 넣을 때: [{lat, lng, id?, name?, dia?, note?}]
         setBoundaryValves: (list) => { extValves = list || null; if (current) render(); },
         applyShow,
+        // 단수 안내문(js/blockNotice.js)용: 블록 계산값과 현황도와 같은 위치도
+        stats: (b) => gatherStats(b),
+        current: () => current,
+        // o = {show:{large,largeLbl,...}, nameOnly} : 안내문은 시설물 없이 대수용가 이름만
+        buildLocMap: (el, b, S, pad, o) => {
+            const keep = sink;
+            const list = [];
+            sink = list;
+            if (o && o.show) showOv = o.show;
+            lcNameOnly = !!(o && o.nameOnly);
+            try { return buildMainMap(el, b, S || gatherStats(b), boundaryValves(b), pad || [24, 24]); }
+            finally { sink = keep; showOv = null; lcNameOnly = false; }
+        },
+        // 지도에 주요 지명 라벨 더하기 [{lat,lng,nm}] (점 + 이름, 겹침 정리)
+        declutter: (map) => declutter(map),
+        addPlaceMarks: (map, list) => {
+            (map._bsPlaces || []).forEach(mk => { map.removeLayer(mk); map._bsFacs = (map._bsFacs || []).filter(x => x !== mk); });
+            map._bsPlaces = (list || []).filter(p => p && p.lat).map(p => facMarker(map, [p.lat, p.lng], facIcon('<i class="bs-sym bs-pl"></i>', '', 'pl', `<b>${esc(p.nm)}</b>`), 6, 80));
+            declutter(map);
+        },
         _state: () => ({ current, opt, maps })
     };
 })();
