@@ -2925,6 +2925,7 @@ class WaterMapManager {
 
         // 확대·축소는 손가락(핀치)·마우스 휠·더블클릭으로 하므로 +/- 버튼은 두지 않음 (2026-11-30 사용자 요청)
         this._initMiddlePan();
+        window.gisFineWheel(this.map, 0.1);
 
         if (rotateAvailable) {
             this._initRotationGestureThreshold();
@@ -8276,3 +8277,41 @@ class WaterMapManager {
 }
 
 window.WaterMapManager = WaterMapManager;
+
+/**
+ * Ctrl(⌘)+마우스 휠 = 축척 미세 조정 (2026-12-12 사용자 요청). 관망도·블록현황도·단수 안내문 지도에 씀.
+ * 휠 한 칸(약 100px)에 step 단계만큼(관망도 0.1, 블록현황도 0.05 = 보통 휠의 약 1/7~1/10), 마우스 위치를 기준으로 확대·축소.
+ * 브라우저 화면 확대(Ctrl+휠)는 지도 위에서만 막음. 노트북 터치패드 두 손가락 벌리기(ctrlKey 가 붙은 작은 소수 값)는 원래대로 Leaflet 이 처리.
+ * zoomSnap 이 1인 지도(관망도)는 그 순간만 0 으로 풀어 소수 줌을 허용하고, 다음 보통 휠부터는 다시 정수 단계로 맞춰짐.
+ */
+window.gisFineWheel = function (map, step) {
+    const c = map && map.getContainer && map.getContainer();
+    if (!c || c._gisFineWheel) return;
+    c._gisFineWheel = true;
+    let acc = 0, pt = null, raf = 0;
+    const apply = () => {
+        raf = 0;
+        if (!acc || !pt) return;
+        const z = map.getZoom() - acc / 100 * (step || 0.1);
+        acc = 0;
+        const snap = map.options.zoomSnap;
+        map.options.zoomSnap = 0;
+        try {
+            const zz = Math.max(map.getMinZoom(), Math.min(map.getMaxZoom(), Math.round(z * 1000) / 1000));
+            if (map.stop && map._panAnim && map._panAnim._inProgress) map.stop();
+            map.setZoomAround(pt, zz, { animate: false });
+        } finally { map.options.zoomSnap = snap; }
+    };
+    c.addEventListener('wheel', (e) => {
+        if (!(e.ctrlKey || e.metaKey)) return;
+        let dy = e.deltaY;
+        if (e.deltaMode === 1) dy *= 33; else if (e.deltaMode === 2) dy *= 100;
+        // 터치패드 벌리기(작은 소수 값)는 원래 동작으로
+        if (e.deltaMode === 0 && (!Number.isInteger(e.deltaY) || Math.abs(e.deltaY) < 40)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        pt = map.mouseEventToContainerPoint(e);
+        acc += dy;
+        if (!raf) raf = requestAnimationFrame(apply);
+    }, { capture: true, passive: false });
+};

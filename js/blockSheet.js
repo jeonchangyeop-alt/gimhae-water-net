@@ -370,6 +370,7 @@
         fit();
         map._bsFit = fit;
         map.on('zoomend', () => declutter(map));
+        if (window.gisFineWheel) window.gisFineWheel(map, 0.05);   // Ctrl+휠 = 미세 조정
         declutter(map);
         track(map, t);
         return map;
