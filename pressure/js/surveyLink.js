@@ -28,7 +28,10 @@
       const m = it.meta, d = it.data;
       const rows = [['일시', '수압(kgf/cm²)']];
       for (let i = 0; i < d.t.length; i++) rows.push([new Date(d.t0 + d.t[i] * 1000), d.v[i]]);
-      const name = [m.blk, m.pno].filter(Boolean).join('_') || id;
+      // 다른 작업에도 같은 '블록_P번호'가 있으면 작업 이름을 붙여 구분 (민원마다 따로 측정)
+      let name = [m.blk, m.pno].filter(Boolean).join('_') || id;
+      const task = String(m.task || '').trim();
+      if (task && ps.list().some(r => r.id !== id && (r.blk || '') === (m.blk || '') && String(r.pno || '') === String(m.pno || '') && String(r.task || '').trim() !== task)) name += ' · ' + task;
       const elev = m.elev !== undefined && m.elev !== '' && isFinite(Number(m.elev)) ? Number(m.elev) : 20.0;
       const meta = { branchCode: `${m.blk || ''} ${m.pno || ''}`.trim(), location: m.addr || name, elevation: elev, blockSmall: m.blk || '',
         reservoirName: String(m.sys || '').replace(/\s*(계통|직결)$/, ''), hwl: m.sysElev !== undefined && m.sysElev !== '' ? Number(m.sysElev) : '' };
@@ -117,7 +120,7 @@
       <div class="svlink-note">4.현장조사 → 수압측정에서 올린 지점입니다. 고른 지점을 데이터셋으로 불러옵니다 (표고·주소·계통표고 함께).</div>
       ${L.length ? `<label class="svlink-all"><input type="checkbox" id="svLinkAll"> 모두 선택</label>
       <div class="svlink-list">${L.map(r => `<label class="svlink-row"><input type="checkbox" value="${esc(r.id)}" ${loaded.has(r.id) ? '' : 'checked'}>
-        <b>${esc(r.blk || '')} ${esc(r.pno || '')}</b><span>${esc(r.addr || '')}</span>
+        <b>${esc(r.blk || '')} ${esc(r.pno || '')}</b><span>${esc(r.task ? r.task + ' · ' : '')}${esc(r.addr || '')}</span>
         <small>${new Date(r.stats.t0).toLocaleDateString()}~${new Date(r.stats.t1).toLocaleDateString()} · 평균 ${r.stats.avg} (${r.stats.min}~${r.stats.max}) · 표고 ${esc(r.elev === undefined ? '-' : r.elev)}m${loaded.has(r.id) ? ' · <em>불러옴</em>' : ''}</small></label>`).join('')}</div>`
         : '<div class="svlink-empty">아직 자료를 올린 측정 지점이 없습니다. 4.현장조사 → 수압측정에서 지점을 만들고 수압계 파일을 올려 주세요.</div>'}
       <div class="svlink-foot"><button type="button" class="btn btn-sm svlink-cancel">닫기</button>${L.length ? '<button type="button" class="btn btn-primary btn-sm" id="svLinkGo">불러오기</button>' : ''}</div></div>`;

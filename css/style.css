@@ -13917,7 +13917,7 @@ body.pz-placing .leaflet-container { cursor: crosshair !important; }
 .pz-list { margin-top: 6px; max-height: 260px; overflow: auto; }
 .pz-blk { font-size: 11px; font-weight: 700; color: var(--text-muted, #475569); margin: 6px 0 2px; }
 .pz-blk small { font-weight: 400; }
-.pz-item { display: grid; grid-template-columns: 9px 24px minmax(0, 1fr) auto 44px 20px; gap: 4px; align-items: center; padding: 4px 4px; border-radius: 6px; font-size: 12px; cursor: pointer; }
+.pz-item { display: grid; grid-template-columns: 9px auto minmax(0, 1fr) auto 44px 20px; gap: 4px; align-items: center; padding: 4px 4px; border-radius: 6px; font-size: 12px; cursor: pointer; }
 .pz-item:hover, .pz-item.on { background: rgba(37,99,235,.12); }
 .pz-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--c); }
 .pz-ad { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted, #64748B); font-size: 11px; }
@@ -13962,3 +13962,55 @@ body.pz-placing .leaflet-container { cursor: crosshair !important; }
 .pz-movebar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 4px 0 2px; }
 .pz-movebar small { font-size: 11px; color: var(--text-muted, #64748B); }
 #pzMove.on { background: #2563EB; color: #fff; border-color: #2563EB; }
+
+/* 수압측정 작업 (2026-12-12) */
+.sv-task-pz { margin-top: 4px; }
+.sv-task-pz .pz-list { max-height: 220px; margin-top: 2px; }
+.pz-item.sel { box-shadow: inset 0 0 0 2px rgba(37,99,235,.75); }
+.pz-box-h small { font-weight: 400; color: var(--text-muted, #64748B); font-size: 11px; }
+.pz-task-line b { color: #1D4ED8; }
+.pz-notask { color: #B45309; }
+.pz-item > b { white-space: nowrap; }
+.pz-box-h .sv-task-chk { white-space: nowrap; }
+.sv-task-pz .pz-item { grid-template-columns: 9px auto minmax(0, 1fr) auto 20px; }
+.sv-task-pz .pz-spark { display: none; }
+
+/* 조사 작업 목록: 조사 종류별 묶음 (2026-12-12) */
+.sv-grp { display: flex; flex-direction: column; gap: 6px; }
+.sv-grp + .sv-grp { margin-top: 4px; }
+.sv-grp-h { display: flex; align-items: center; gap: 4px; padding: 4px 2px; border-bottom: 1px solid #E2E8F0; }
+.sv-grp-tg { width: 20px; height: 20px; border: 0; background: none; color: #64748B; cursor: pointer; font-size: 11px; flex: 0 0 auto; }
+.sv-grp-chk { display: flex; align-items: center; gap: 5px; flex: 1 1 auto; min-width: 0; cursor: pointer; font-size: 12.5px; white-space: nowrap; overflow: hidden; }
+.sv-grp-chk input { width: 14px; height: 14px; accent-color: #2563EB; flex: 0 0 auto; }
+.sv-grp-chk small { font-size: 11px; color: #64748B; font-weight: 400; overflow: hidden; text-overflow: ellipsis; }
+.sv-grp-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--kc); flex: 0 0 auto; }
+.sv-grp-body { display: flex; flex-direction: column; gap: 6px; padding-left: 6px; }
+.sv-grp-un { border: 1px solid #F59E0B; background: #FFFBEB; color: #B45309; border-radius: 10px; font-size: 11px; font-weight: 700; padding: 1px 7px; cursor: pointer; white-space: nowrap; }
+.sv-task-date { font-size: 10.5px; color: #94A3B8; margin-left: auto; padding-right: 2px; white-space: nowrap; }
+.sv-task-btn.on { background: #EFF6FF; color: #2563EB; }
+body.dark-mode .sv-grp-h, body.theme-navy .sv-grp-h { border-color: #334155; }
+body.theme-navy .sv-grp-chk { color: #F8FAFC; }
+.sv-grp .sv-task-name { display: flex; align-items: baseline; gap: 6px; }
+.sv-grp .sv-task-name > span { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sv-grp .sv-task-date { margin-left: 0; flex: 0 0 auto; }
+
+/* 작업 카드 하위 목록 열고 닫기 (2026-12-13) */
+.sv-grp .sv-task-name { cursor: pointer; border-radius: 5px; }
+.sv-grp .sv-task-name:hover { background: rgba(37,99,235,.08); }
+.sv-task-caret { font-size: 10px; color: #64748B; width: 11px; flex: 0 0 auto; }
+.sv-ti-list { margin-top: 4px; max-height: 240px; overflow: auto; border-top: 1px dashed #E2E8F0; padding-top: 3px; }
+.sv-ti { display: grid; grid-template-columns: 8px minmax(0, 1fr) auto auto; gap: 5px; align-items: center; padding: 3px 4px; border-radius: 5px; font-size: 11.5px; cursor: pointer; }
+.sv-ti:hover, .sv-ti.on { background: rgba(37,99,235,.10); }
+.sv-ti > i { width: 8px; height: 8px; border-radius: 50%; }
+.sv-ti > b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sv-ti > small { color: #94A3B8; font-size: 10.5px; white-space: nowrap; max-width: 70px; overflow: hidden; text-overflow: ellipsis; }
+.sv-ti > em { font-style: normal; font-size: 10.5px; font-weight: 700; white-space: nowrap; }
+.sv-ti-more { font-size: 11px; color: #64748B; padding: 3px 4px; }
+.sv-task-pz .pz-tlist { border-top: 1px dashed #E2E8F0; padding-top: 3px; }
+.sv-task-pz .pz-item.pz-titem { grid-template-columns: 9px auto minmax(0, 1fr) auto; }
+.pz-titem > b { font-size: 12.5px; color: #1D4ED8; }
+.pz-tv { font-style: normal; font-weight: 800; color: #0F172A; }
+.pz-tup { width: auto; padding: 0 6px; gap: 3px; font-size: 11px; font-weight: 700; border: 1px solid #93C5FD; background: #EFF6FF; height: 22px; white-space: nowrap; }
+.pz-tup.has { border-color: #CBD5E1; background: #F8FAFC; color: #475569; }
+body.theme-navy .sv-ti-list, body.theme-navy .sv-task-pz .pz-tlist { border-color: #334155; }
+body.theme-navy .pz-tv { color: #F8FAFC; }

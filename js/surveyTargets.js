@@ -29,7 +29,8 @@
         boundary: { name: '경계밸브조사', color: '#0D9488' },
         prv: { name: '감압밸브조사', color: '#7C3AED' },
         consumer: { name: '수용가조사', color: '#0EA5E9' },
-        other: { name: '기타조사', color: '#64748B' }
+        other: { name: '기타조사', color: '#64748B' },
+        pressure: { name: '수압측정', color: '#2563EB' }   // 측정 지점은 js/pressureSurvey.js (survey/pressure)
     };
 
     const $ = (id) => document.getElementById(id);
@@ -230,7 +231,8 @@
     }
 
     // 선택 대상 레이어 (2026-12-04): 레이어 창에서 이름을 눌러 고른 '현재 레이어'가 점 레이어면 그 레이어만 고름
-    const SEL_KEYS = { valves: '밸브류', billing: '부과 수용가', fieldLeaks: '누수지점' };
+    // 누수지점은 5.관망관리(누수관리)에서 다루므로 선택 대상에서 뺌 (2026-12-12 사용자 요청)
+    const SEL_KEYS = { valves: '밸브류', billing: '부과 수용가' };
     function selLayer() {
         const k = mm() && mm().activeLayerKey;
         return SEL_KEYS[k] ? k : null;
@@ -396,7 +398,7 @@
     }
 
     function setHint() {
-        const n = sel.size;
+        const n = sel.size + ((PS() && PS().selCount()) || 0);
         const b = $('btnSurveyAssign'), c = $('svSelCount');
         if (c) { c.textContent = n > 999 ? '999+' : String(n); c.style.display = n ? '' : 'none'; }
         if (b) {
@@ -490,11 +492,15 @@
 
     // 조사항목 지정 창: 선택한 시설을 조사 종류별로 나눠 각각 작업으로 만듦
     function assign() {
-        if (!sel.size) return;
+        const pIds = PS() ? PS().selIds() : [];
+        if (!sel.size && !pIds.length) return;
         const ids = [...sel.keys()];
         const already = ids.filter(id => targets.has(id));
         const groups = {};
         ids.filter(id => !targets.has(id)).forEach(id => { (groups[kindOf(id)] = groups[kindOf(id)] || []).push(id); });
+        if (pIds.length) groups.pressure = pIds;
+        const pRaw = PS() ? PS()._state().raw : {};
+        const pInTask = pIds.filter(id => pRaw[id] && String(pRaw[id].task || '').trim());
         const kinds = Object.keys(KIND).filter(k => groups[k] && groups[k].length);
         if (!kinds.length) {
             // 모두 이미 조사항목 → 조사항목에서 해제할지 물음 (예전 [항목 해제] 버튼 대신)
@@ -507,23 +513,24 @@
         const allTasks = tasks();
         const compat = (k) => allTasks.filter(t => (k === 'valve' ? (t.kind === 'valve' || t.kind === 'boundary') : t.kind === k));
         const box = openModal('조사항목 지정', `
-            <div class="svm-note">선택한 시설 ${ids.length}개를 조사 종류별로 나눠 새 작업을 만들거나 기존 작업에 더합니다.${already.length ? `<br><b>이미 조사항목인 ${already.length}개</b>는 그대로 둡니다.` : ''}</div>
+            <div class="svm-note">선택한 ${ids.length ? `시설 ${ids.length}개` : ''}${ids.length && pIds.length ? ' · ' : ''}${pIds.length ? `수압측정 지점 ${pIds.length}개` : ''}를 조사 종류별로 나눠 새 작업을 만들거나 기존 작업에 더합니다.${already.length ? `<br><b>이미 조사항목인 ${already.length}개</b>는 그대로 둡니다.` : ''}${pInTask.length ? `<br>수압측정 지점 중 <b>다른 작업에 든 ${pInTask.length}개</b>는 옮기지 않고 같은 자리의 <b>새 측정</b>으로 만듭니다(지난 측정 자료는 그대로).` : ''}</div>
             ${kinds.map(k => {
                 const ex = compat(k);
                 return `
             <div class="svm-kind">
                 <label class="svm-kind-head"><input type="checkbox" data-kind="${k}" checked>
                     <span class="sv-kind-badge" style="--kc:${KIND[k].color}">${k === 'valve' ? '밸브' : KIND[k].name}</span> <b>${groups[k].length}개</b></label>
+                    ${k === 'pressure' ? '<div class="svm-hint">민원·블록별로 작업 이름을 정하세요. 예: 삼방동 수압저하 수압측정, 내외4블록 수압측정. 지점 번호(P1·P2…)는 작업 안에서 블록마다 매겨집니다.</div>' : ''}
                 <div class="svm-dest">
                     <label class="svm-dest-opt"><input type="radio" name="svmDest_${k}" value="new" checked> 새 작업</label>
                     <div class="svm-dest-body" data-destbody="${k}:new">
                         ${k === 'valve' ? `<select class="svm-input svm-kind-sel" data-kindsel="${k}">${['valve', 'boundary'].map(o => `<option value="${o}">${KIND[o].name}</option>`).join('')}</select>
                         <div class="svm-hint">블록 경계 제수변 조사라면 '경계밸브조사'를 고르세요. 경계 밸브만 고르려면 조건 선택의 '블록 경계까지 거리'를 쓰면 됩니다.</div>` : ''}
-                        <input type="text" class="svm-input" data-task="${k}" value="${esc(defaultTaskName(k, groups[k]))}" placeholder="작업 이름">
+                        <input type="text" class="svm-input" data-task="${k}" value="${esc(k === 'pressure' ? PS().defaultTaskName(groups[k]) : defaultTaskName(k, groups[k]))}" placeholder="${k === 'pressure' ? '예: 삼방동 수압저하 수압측정' : '작업 이름'}">
                     </div>
                     <label class="svm-dest-opt ${ex.length ? '' : 'disabled'}"><input type="radio" name="svmDest_${k}" value="old" ${ex.length ? '' : 'disabled'}> 기존 작업에 추가${ex.length ? '' : ' <small>(같은 종류 작업 없음)</small>'}</label>
                     ${ex.length ? `<div class="svm-dest-body" data-destbody="${k}:old" style="display:none">
-                        <select class="svm-input" data-oldtask="${k}">${ex.map((t, i) => `<option value="${i}">${esc(t.name)} · ${KIND[t.kind].name} ${t.ids.length}개 (미조사 ${t.todo})</option>`).join('')}</select>
+                        <select class="svm-input" data-oldtask="${k}">${ex.map((t, i) => `<option value="${i}">${esc(t.name)} · ${KIND[t.kind].name} ${t.ids.length}개 (${t.pz ? `측정 완료 ${t.done}` : `미조사 ${t.todo}`})</option>`).join('')}</select>
                     </div>` : ''}
                 </div>
             </div>`;
@@ -536,7 +543,17 @@
             const now = new Date().toISOString();
             const updates = {};
             const summary = [];
-            picked.forEach(k => {
+            // 수압측정 지점은 js/pressureSurvey.js 가 저장 (survey/pressure/{PZ}.task)
+            if (picked.includes('pressure')) {
+                const dest = (box.querySelector('input[name="svmDest_pressure"]:checked') || {}).value || 'new';
+                const task = dest === 'old' ? compat('pressure')[+box.querySelector('select[data-oldtask="pressure"]').value].name
+                    : ((box.querySelector('input[data-task="pressure"]').value || '').trim() || PS().defaultTaskName(groups.pressure));
+                const pr = await PS().assignTask(groups.pressure, task, by);
+                if (pr.res === 'error') { alert('저장하지 못했습니다. 잠시 후 다시 시도해 주세요.'); return false; }
+                summary.push(`${dest === 'old' ? '' : '새 작업 '}${task} 수압측정 ${pr.n}개${pr.copied ? ` (새 측정 ${pr.copied}개)` : ''}`);
+                hiddenTasks.delete('pz:' + task);
+            }
+            picked.filter(k => k !== 'pressure').forEach(k => {
                 const dest = (box.querySelector(`input[name="svmDest_${k}"]:checked`) || {}).value || 'new';
                 let kind, task;
                 if (dest === 'old') {
@@ -556,11 +573,11 @@
                     raw[id] = rec;
                 });
             });
-            const r = await writeUpdates(updates);
+            const r = Object.keys(updates).length ? await writeUpdates(updates) : 'ok';
             if (r === 'error') { alert('저장하지 못했습니다. 잠시 후 다시 시도해 주세요.'); return false; }
             try { localStorage.setItem(LS_CACHE, JSON.stringify(raw)); } catch (e) {}
             // 이번에 지정한 종류만 선택에서 빼고, 지정하지 않은 종류는 선택에 남겨 둠
-            picked.forEach(k => groups[k].forEach(id => sel.delete(id)));
+            picked.filter(k => k !== 'pressure').forEach(k => groups[k].forEach(id => sel.delete(id)));
             rebuild();
             setHint();
             redraw();
@@ -969,13 +986,42 @@
         const m = new Map();
         targets.forEach((r, id) => {
             const t = taskOf(r);
-            if (!m.has(t)) m.set(t, { name: t, kind: kindOfRec(id, r), ids: [], todo: 0, done: 0, fail: 0, last: '' });
+            if (!m.has(t)) m.set(t, { name: t, kind: kindOfRec(id, r), ids: [], todo: 0, done: 0, fail: 0, last: '', first: '' });
             const g = m.get(t);
             g.ids.push(id);
             g[r.st]++;
             if (String(r.at) > g.last) g.last = String(r.at);
+            if (!g.first || String(r.at) < g.first) g.first = String(r.at);
         });
-        return [...m.values()].sort((a, b) => b.last.localeCompare(a.last));
+        const out = [...m.values()].map(g => ({ ...g, key: g.name }));
+        // 수압측정 작업 (js/pressureSurvey.js): 상태 = 측정 예정·측정 중·측정 완료
+        if (PS() && PS().taskGroups) PS().taskGroups().forEach(g => out.push({ ...g, key: 'pz:' + g.name, kind: 'pressure', pz: true, todo: g.plan, fail: 0 }));
+        return out.sort((a, b) => b.last.localeCompare(a.last));
+    }
+    const isTaskHidden = (key) => hiddenTasks.has(key);
+    const LS_CLOSED_GRP = 'survey_task_groups_closed_v1';
+    let closedGroups = new Set();
+    try { closedGroups = new Set(JSON.parse(localStorage.getItem(LS_CLOSED_GRP) || '[]')); } catch (e) {}
+    // 하위 목록(조사 대상·측정 지점)을 펼친 작업 카드 (2026-12-13 사용자 요청: 모든 작업을 열고 닫기)
+    const LS_OPEN_TASK = 'survey_task_open_v1';
+    let openTasks = new Set();
+    try { openTasks = new Set(JSON.parse(localStorage.getItem(LS_OPEN_TASK) || '[]')); } catch (e) {}
+    const ITEM_MAX = 300;
+    function itemLabel(id) {
+        const it = itemById(id);
+        if (!it) return { t: id, s: '' };
+        if (/^BIL-/.test(id)) return { t: it.name || '수용가', s: String(it.oaddr || it.addr || '').replace(/^경상남도\s*김해시\s*/, '') };
+        return { t: it.name || it.cat || layerName(id), s: id.replace(/^[A-Z]+-/, '#') };
+    }
+    function taskItemsHtml(g) {
+        const order = { todo: 0, fail: 1, done: 2 };
+        const ids = g.ids.slice().sort((a, b) => (order[(targets.get(a) || {}).st] || 0) - (order[(targets.get(b) || {}).st] || 0));
+        return `<div class="sv-ti-list">${ids.slice(0, ITEM_MAX).map(id => {
+            const r = targets.get(id) || {};
+            const lb = itemLabel(id);
+            const st = ST[r.st] || ST.todo;
+            return `<div class="sv-ti" data-fid="${esc(id)}" title="${esc(lb.t + ' ' + lb.s + ' · ' + st.name)}"><i style="background:${st.color}"></i><b>${esc(lb.t)}</b><small>${esc(lb.s)}</small><em style="color:${st.color}">${st.name}</em></div>`;
+        }).join('')}${ids.length > ITEM_MAX ? `<div class="sv-ti-more">외 ${ids.length - ITEM_MAX}개 (지도에서 확인)</div>` : ''}</div>`;
     }
     function renderTaskList() {
         const box = $('svTaskList');
@@ -985,41 +1031,97 @@
             box.innerHTML = '<div class="sv-task-empty">아직 조사 작업이 없습니다.</div>';
             return;
         }
-        box.innerHTML = list.map((g, i) => {
+        // 조사 종류별 큰 묶음(밸브조사·수용가조사·수압측정 …) 아래에 작업을 시작한 때 최근 순으로 (2026-12-12 사용자 요청)
+        const ORDER = ['valve', 'boundary', 'prv', 'consumer', 'pressure', 'other'];
+        const byKind = new Map(ORDER.map(k => [k, []]));
+        list.forEach((g, i) => { g._i = i; (byKind.get(g.kind) || byKind.get('other')).push(g); });
+        const pzUn = PS() && PS().unassignedIds ? PS().unassignedIds() : [];
+        const card = (g) => {
+            const i = g._i;
             const total = g.ids.length;
             const pct = total ? Math.round((g.done + g.fail) * 100 / total) : 0;
-            const on = !hiddenTasks.has(g.name);
+            const on = !hiddenTasks.has(g.key);
+            const PST = g.pz && PS() ? PS().ST : null;
+            const d = g.first ? new Date(g.first) : null;
+            const ds = d && !isNaN(d) ? `${String(d.getFullYear()).slice(2)}.${d.getMonth() + 1}.${d.getDate()}` : '';
             return `<div class="sv-task ${on ? '' : 'off'}" data-i="${i}">
                 <div class="sv-task-row">
                     <label class="sv-task-chk"><input type="checkbox" ${on ? 'checked' : ''} data-act="toggle" data-i="${i}">
                         <span class="sv-kind-badge" style="--kc:${KIND[g.kind].color}">${KIND[g.kind].name}</span>
                         <span class="sv-task-total">${total}</span></label>
                     <button type="button" class="sv-task-btn" data-act="zoom" data-i="${i}" title="이 작업 위치로 이동"><i class="fa-solid fa-location-crosshairs"></i></button>
-                    <button type="button" class="sv-task-btn danger" data-act="del" data-i="${i}" title="이 작업의 조사항목 모두 해제"><i class="fa-solid fa-trash-can"></i></button>
+                    ${g.pz && g.done ? `<button type="button" class="sv-task-btn" data-act="pa" data-i="${i}" title="이 작업 측정 자료를 7.수압분석에서 보기"><i class="fa-solid fa-chart-line"></i></button>` : ''}
+                    <button type="button" class="sv-task-btn danger" data-act="del" data-i="${i}" title="${g.pz ? '작업 해제 (측정 지점·자료는 작업 미지정으로 남음)' : '이 작업의 조사항목 모두 해제'}"><i class="fa-solid fa-trash-can"></i></button>
                 </div>
-                <div class="sv-task-name" title="${esc(g.name)}">${esc(g.name)}</div>
+                <div class="sv-task-name" data-act="open" data-i="${i}" title="${esc(g.name)} · 누르면 ${openTasks.has(g.key) ? '목록 닫기' : (g.pz ? '측정지점 목록(자료 올리기)' : '조사 대상 목록')}"><i class="fa-solid fa-chevron-${openTasks.has(g.key) ? 'down' : 'right'} sv-task-caret"></i><span>${esc(g.name)}</span>${ds ? `<small class="sv-task-date">${ds}</small>` : ''}</div>
                 <div class="sv-task-sub">
-                    ${Object.keys(ST).map(k => `<span><i style="background:${ST[k].color}"></i>${ST[k].name} <b>${g[k]}</b></span>`).join('')}
+                    ${PST ? Object.keys(PST).map(k => `<span><i style="background:${PST[k].c}"></i>${PST[k].n} <b>${g[k]}</b></span>`).join('') : Object.keys(ST).map(k => `<span><i style="background:${ST[k].color}"></i>${ST[k].name} <b>${g[k]}</b></span>`).join('')}
                 </div>
                 <div class="sv-task-bar"><span style="width:${pct}%"></span><em>${pct}%</em></div>
+                ${openTasks.has(g.key) ? (g.pz ? `<div class="sv-task-pz">${PS().itemsHtml(g.ids, { task: true })}</div>` : taskItemsHtml(g)) : ''}
+            </div>`;
+        };
+        box.innerHTML = ORDER.filter(k => byKind.get(k).length || (k === 'pressure' && pzUn.length)).map(k => {
+            const gs = byKind.get(k).sort((a, b) => String(b.first || b.last).localeCompare(String(a.first || a.last)));
+            const closed = closedGroups.has(k);
+            const nOn = gs.filter(g => !hiddenTasks.has(g.key)).length;
+            const nItems = gs.reduce((a, g) => a + g.ids.length, 0);
+            return `<div class="sv-grp ${closed ? 'closed' : ''}">
+                <div class="sv-grp-h">
+                    <button type="button" class="sv-grp-tg" data-grp="${k}" title="${closed ? '펼치기' : '접기'}"><i class="fa-solid fa-chevron-${closed ? 'right' : 'down'}"></i></button>
+                    <label class="sv-grp-chk"><input type="checkbox" data-gchk="${k}" ${gs.length && nOn === gs.length ? 'checked' : ''} ${gs.length ? '' : 'disabled'}>
+                        <i class="sv-grp-dot" style="--kc:${KIND[k].color}"></i><b>${KIND[k].name}</b> <small>작업 ${gs.length} · ${nItems.toLocaleString()}개</small></label>
+                    ${k === 'pressure' && pzUn.length ? `<button type="button" class="sv-grp-un" data-pzun="1" title="작업에 넣지 않은 측정 지점을 모두 고름 → [조사항목 지정]">미지정 ${pzUn.length}</button>` : ''}
+                </div>
+                ${closed ? '' : `<div class="sv-grp-body">${gs.map(card).join('')}</div>`}
             </div>`;
         }).join('');
+        box.querySelectorAll('[data-grp]').forEach(el => el.addEventListener('click', () => {
+            const k = el.dataset.grp;
+            if (closedGroups.has(k)) closedGroups.delete(k); else closedGroups.add(k);
+            try { localStorage.setItem(LS_CLOSED_GRP, JSON.stringify([...closedGroups])); } catch (e) {}
+            renderTaskList();
+        }));
+        box.querySelectorAll('[data-gchk]').forEach(el => el.addEventListener('change', () => {
+            byKind.get(el.dataset.gchk).forEach(g => { if (el.checked) hiddenTasks.delete(g.key); else hiddenTasks.add(g.key); });
+            try { localStorage.setItem(LS_HIDDEN_TASKS, JSON.stringify([...hiddenTasks])); } catch (e) {}
+            rebuild();
+        }));
+        const un = box.querySelector('[data-pzun]');
+        if (un) un.addEventListener('click', () => {
+            if (PS().isActive && !PS().isActive()) PS().setActive(true);
+            PS().selectIds(pzUn);
+        });
         box.querySelectorAll('[data-act]').forEach(el => {
             const g = list[+el.dataset.i];
             if (!g) return;
             const act = el.dataset.act;
             if (act === 'toggle') {
                 el.addEventListener('change', () => {
-                    if (el.checked) hiddenTasks.delete(g.name); else hiddenTasks.add(g.name);
+                    if (el.checked) hiddenTasks.delete(g.key); else hiddenTasks.add(g.key);
                     try { localStorage.setItem(LS_HIDDEN_TASKS, JSON.stringify([...hiddenTasks])); } catch (e) {}
                     rebuild();
                 });
             } else if (act === 'zoom') {
                 el.addEventListener('click', () => {
-                    const pts = g.ids.map(id => posOf(id, targets.get(id))).filter(Boolean).map(p => [p.lat, p.lng]);
+                    const pr = g.pz && PS() ? PS()._state().raw : null;
+                    const pts = g.ids.map(id => (pr ? pr[id] : posOf(id, targets.get(id)))).filter(Boolean).map(p => [p.lat, p.lng]);
                     const mp = map();
                     if (mp && pts.length) mp.fitBounds(pts, { padding: [50, 50], maxZoom: 18, animate: true });
-                    if (hiddenTasks.has(g.name)) { hiddenTasks.delete(g.name); try { localStorage.setItem(LS_HIDDEN_TASKS, JSON.stringify([...hiddenTasks])); } catch (e) {} rebuild(); }
+                    if (hiddenTasks.has(g.key)) { hiddenTasks.delete(g.key); try { localStorage.setItem(LS_HIDDEN_TASKS, JSON.stringify([...hiddenTasks])); } catch (e) {} rebuild(); }
+                });
+            } else if (act === 'open') {
+                el.addEventListener('click', () => {
+                    if (openTasks.has(g.key)) openTasks.delete(g.key); else openTasks.add(g.key);
+                    try { localStorage.setItem(LS_OPEN_TASK, JSON.stringify([...openTasks])); } catch (e) {}
+                    renderTaskList();
+                });
+            } else if (act === 'pa') {
+                el.addEventListener('click', () => { const pr = PS()._state().raw; PS().openInPressure(g.ids.filter(id => pr[id] && pr[id].stats && pr[id].stats.n)); });
+            } else if (act === 'del' && g.pz) {
+                el.addEventListener('click', async () => {
+                    if (!confirm(`수압측정 작업 '${g.name}'을(를) 해제할까요?\n측정 지점 ${g.ids.length}개와 측정 자료는 지우지 않고 '작업 미지정'으로 남습니다.`)) return;
+                    await PS().unassignTask(g.name);
                 });
             } else if (act === 'del') {
                 el.addEventListener('click', async () => {
@@ -1028,6 +1130,14 @@
                 });
             }
         });
+        if (PS() && PS().bindItems) box.querySelectorAll('.sv-task-pz').forEach(el => PS().bindItems(el));
+        box.querySelectorAll('.sv-ti[data-fid]').forEach(el => el.addEventListener('click', () => {
+            const id = el.dataset.fid;
+            box.querySelectorAll('.sv-ti.on').forEach(x => x.classList.remove('on'));
+            el.classList.add('on');
+            if (window.FacilityEditor && window.FacilityEditor.focus && itemById(id)) window.FacilityEditor.focus(id);
+            else { const p = posOf(id, targets.get(id)); const mp = map(); if (p && mp) mp.setView([p.lat, p.lng], Math.max(mp.getZoom(), 18), { animate: true }); }
+        }));
     }
 
     // 상단 메뉴 '현장조사' 화면 켜고 끄기 (관망도 화면에서는 조사항목·선택 도구를 숨기고 원래 심볼로 표시)
@@ -1053,13 +1163,15 @@
         const bShow = $('btnSurveyShow');
         if (bShow) bShow.addEventListener('click', (e) => { e.stopPropagation(); setShown(!shown); });
         const bAs = $('btnSurveyAssign');
-        if (bAs) bAs.addEventListener('click', (e) => { e.stopPropagation(); if (!sel.size) { if (!selecting) startSelect(); alert('선택 모드를 켰습니다. 지도에서 시설을 고른 뒤 다시 누르세요.\n· 끌기: 사각형 안 시설 선택\n· Shift+끌기: 더하기 · Ctrl+끌기: 빼기\n· 시설 누르기: 선택에 넣기 / 다시 누르면 빼기'); return; } assign(); });
+        if (bAs) bAs.addEventListener('click', (e) => { e.stopPropagation(); if (!sel.size && PS() && PS().isActive() && !PS().selCount()) { alert('수압측정: 지도를 눌러 측정 지점을 만든 뒤(또는 지점을 눌러 고른 뒤) 다시 누르세요.\n고른 지점을 새 작업(예: 삼방동 수압저하 수압측정)이나 기존 수압측정 작업에 넣습니다.'); return; } if (!sel.size && !(PS() && PS().selCount())) { if (!selecting) startSelect(); alert('선택 모드를 켰습니다. 지도에서 시설을 고른 뒤 다시 누르세요.\n· 끌기: 사각형 안 시설 선택\n· Shift+끌기: 더하기 · Ctrl+끌기: 빼기\n· 시설 누르기: 선택에 넣기 / 다시 누르면 빼기'); return; } assign(); });
         $('svTaskQuery') && $('svTaskQuery').addEventListener('click', openQuery);
         const sl = $('svSelLayer');
         if (sl) { sl.addEventListener('change', () => setSelLayer(sl.value)); }
         // 관망 레이어 이름을 눌러 현재 레이어를 바꾸면 수압측정 선택은 끝
         document.addEventListener('glc-active-layer', (e) => { if (e.detail && e.detail.key && PS() && PS().isActive()) PS().setActive(false); syncSelLayer(); });
         document.addEventListener('pz-active-change', syncSelLayer);
+        let pzT = 0;
+        document.addEventListener('pz-change', () => { setHint(); clearTimeout(pzT); pzT = setTimeout(renderTaskList, 60); });
         setTimeout(syncSelLayer, 0);
         $('svNetToggle') && $('svNetToggle').addEventListener('click', () => { if (window.NetManage) window.NetManage.toggleNetPanel(); });
         // 레이어 창의 [지도에서 선택]: 한 번 누르면 켜고, 다시 누르면 끔
@@ -1112,6 +1224,8 @@
         panelHtml,
         bindPanel,
         statusName: (st) => (ST[st] || {}).name || st,
-        _state: () => ({ targets, sel, raw, path: PATH })
+        isTaskHidden, renderTaskList,
+        _state: () => ({ targets, sel, raw, path: PATH }),
+        _rebuild: () => rebuild()
     };
 })();

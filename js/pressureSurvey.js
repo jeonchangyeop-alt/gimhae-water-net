@@ -36,6 +36,11 @@
     const creating = new Map();       // 만드는 중(주소·표고 채우는 중)인 새 지점 id → rec
     let dragPos = null;               // 끄는 중 {id, lat, lng}
     let suppressClick = false;
+    const psel = new Set();           // 조사항목 지정 전에 고른 측정 지점 (새로 만든 지점은 자동으로 들어감)
+    const taskOfP = (r) => String((r && r.task) || '').trim();
+    const ST_ = () => window.SurveyTargets;
+    const hiddenTask = (r) => { const t = taskOfP(r); return !!(t && ST_() && ST_().isTaskHidden && ST_().isTaskHidden('pz:' + t)); };
+    function changed() { document.dispatchEvent(new CustomEvent('pz-change')); }
     const dataCache = new Map();      // id → {t0, t:[초], v:[], gname}
     const procCache = new Map();      // id → 1분 정리 결과 요약 (그래프용)
 
@@ -53,7 +58,7 @@
         db.ref(BASE() + '/survey/pressure').on('value', (snap) => {
             raw = snap.val() || {};
             try { localStorage.setItem(LS, JSON.stringify(raw)); } catch (e) {}
-            renderBox(); redraw(); refreshPanel(true); syncPa();
+            renderBox(); redraw(); refreshPanel(true); syncPa(); changed();
         }, () => { listening = false; });
     }
     let tries = 0;
@@ -72,9 +77,11 @@
         return Object.keys(raw).filter(id => raw[id] && !raw[id].deleted).map(id => ({ id, ...raw[id] }))
             .sort((a, b) => String(a.blk || '').localeCompare(String(b.blk || ''), 'ko') || pnoNum(a.pno) - pnoNum(b.pno));
     }
-    function nextPno(blk, exceptId) {
+    // 측정지점 번호 = 같은 작업(아직 작업 없음 = 지정 전 지점끼리) · 같은 블록 안에서 다음 번호
+    function nextPno(blk, exceptId, task) {
         let mx = 0;
-        list().concat([...creating.values()]).forEach(r => { if (r.id !== exceptId && (r.blk || '') === (blk || '')) mx = Math.max(mx, pnoNum(r.pno)); });
+        const t = String(task || '');
+        list().concat([...creating.values()]).forEach(r => { if (r.id !== exceptId && (r.blk || '') === (blk || '') && taskOfP(r) === t) mx = Math.max(mx, pnoNum(r.pno)); });
         return 'P' + (mx + 1);
     }
     const recOf = (id) => (creating.has(id) && !raw[id] ? creating.get(id) : (raw[id] ? { id, ...raw[id] } : null));
@@ -120,7 +127,7 @@
         const bn = b0 && typeof b0 === 'object' ? b0.name : b0;
         if (!only || only === 'blk') {
             rec.blk = bn ? normBlk(bn) : (rec.blk || '');
-            if (!rec.pno) rec.pno = nextPno(rec.blk);
+            if (!rec.pno) rec.pno = nextPno(rec.blk, rec.id, rec.task);
             const s = sysOf(rec.blk, bn);
             if (s.sys) rec.sys = s.sys;
             if (s.hwl !== '') rec.sysElev = s.hwl;
@@ -275,7 +282,7 @@
     function redraw() { const m = mm(); if (m && m.gisCanvasLayer) m.gisCanvasLayer.redraw(); }
     function draw(ctx, o) {
         if (!shown || o.zoom < 12) return;
-        const pts = list().concat([...creating.values()].filter(c => !raw[c.id]));
+        const pts = list().filter(p => !hiddenTask(p)).concat([...creating.values()].filter(c => !raw[c.id]));
         if (!pts.length) return;
         if (dragPos) pts.forEach((p, i) => { if (p.id === dragPos.id) pts[i] = { ...p, lat: dragPos.lat, lng: dragPos.lng }; });
         const zs = o.zoom >= 18 ? 1.3 : o.zoom >= 16 ? 1.12 : 1;
@@ -289,6 +296,7 @@
             const x = n[0] * o.scale - o.originX, y = n[1] * o.scale - o.originY;
             const has = !!(p.stats && p.stats.n);
             if (dragPos && p.id === dragPos.id) { ctx.beginPath(); ctx.arc(x, y, r + 9, 0, Math.PI * 2); ctx.setLineDash([4, 3]); ctx.lineWidth = 2; ctx.strokeStyle = '#DC2626'; ctx.stroke(); ctx.setLineDash([]); }
+            if (psel.has(p.id)) { ctx.beginPath(); ctx.arc(x, y, r + 7, 0, Math.PI * 2); ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(37,99,235,.95)'; ctx.fillStyle = 'rgba(37,99,235,.14)'; ctx.fill(); ctx.stroke(); }
             if (p.id === selId) { ctx.beginPath(); ctx.arc(x, y, r + 5, 0, Math.PI * 2); ctx.fillStyle = 'rgba(250,204,21,.55)'; ctx.fill(); }
             ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
             ctx.fillStyle = has ? '#2563EB' : '#FFFFFF'; ctx.fill();
@@ -309,7 +317,7 @@
         if (!m || !m.map || !shown) return null;
         const cp = m.map.latLngToContainerPoint(ll);
         let best = null, bd = isTouch() ? 22 : 13;
-        const pts = list().concat([...creating.values()].filter(c => !raw[c.id]));
+        const pts = list().filter(p => !hiddenTask(p)).concat([...creating.values()].filter(c => !raw[c.id]));
         pts.forEach(p => { const q = m.map.latLngToContainerPoint([p.lat, p.lng]); const d = Math.hypot(q.x - cp.x, q.y - cp.y); if (d < bd) { bd = d; best = p.id; } });
         return best;
     }
@@ -320,7 +328,12 @@
         if (moveId) { const id = moveId; stopPlace(); moveTo(id, e.latlng, '지도에서 새 위치'); return true; }
         if (!active && window.__gisToolBusy && window.__gisToolBusy()) return false;
         const id = hit(e.latlng);
-        if (id) { openPanel(id); return true; }
+        if (id) {
+            // 수압측정을 고른 상태: 누를 때마다 조사항목 지정용 선택에 넣고/빼고, 정보창도 엶
+            if (active && raw[id]) { if (psel.has(id)) psel.delete(id); else psel.add(id); changed(); }
+            openPanel(id);
+            return true;
+        }
         if (active) { if (window.__gisToolBusy && window.__gisToolBusy()) return false; createAt(e.latlng); return true; }
         return false;
     }
@@ -337,7 +350,7 @@
         applyActiveLook();
         renderBox(); redraw();
         document.dispatchEvent(new CustomEvent('pz-active-change', { detail: { on } }));
-        if (on && svMode()) say('수압측정: 지도를 누르면 측정 지점이 생깁니다 (소화전·밸브를 누르면 그 시설에 붙음) · 지점을 끌면 옮겨짐', 6000);
+        if (on && svMode()) say('수압측정: 지도를 누르면 측정 지점이 생기고 선택됩니다 → [조사항목 지정]으로 작업 이름을 정하세요 · 지점을 끌면 옮겨짐', 6000);
     }
     function applyActiveLook() { document.body.classList.toggle('pz-placing', !!((active || moveId) && svMode())); }
 
@@ -362,7 +375,7 @@
     async function createAt(ll) {
         const s = snapAt(ll);
         const id = 'PZ-' + Date.now().toString(36).toUpperCase() + Math.random().toString(36).slice(2, 4).toUpperCase();
-        const rec = { id, lat: s.lat, lng: s.lng, ref: s.ref, st: 'plan', date: new Date().toISOString().slice(0, 10), by: lastBy(), _draft: true };
+        const rec = { id, lat: s.lat, lng: s.lng, ref: s.ref, st: 'plan', date: new Date().toISOString().slice(0, 10), by: lastBy(), task: '', _draft: true };
         if (s.ref) rec.memo = `${s.ref.layer || '시설'} ${s.ref.code} 에 설치`;
         creating.set(id, rec);
         await autoFill(rec, 'blk');
@@ -377,6 +390,7 @@
         out.at = now; out.createdAt = now; out.createdBy = rec.by || '';
         // 채우는 동안 사람이 정보창에 적은 값은 살림
         if (selId === id && panelOwned()) { const v = formVals(true); Object.keys(v).forEach(k => { out[k] = v[k]; }); }
+        psel.add(id);   // 새 지점은 바로 선택 → [조사항목 지정]으로 작업에 넣음
         await persist(id, out, '[수압측정] 지점 등록');
         if (selId === id && panelOwned()) render();
     }
@@ -407,7 +421,7 @@
         redraw();
         const blk0 = r0.blk;
         await autoFill(rec, 'blk');
-        if ((rec.blk || '') !== (blk0 || '')) rec.pno = nextPno(rec.blk, id);
+        if ((rec.blk || '') !== (blk0 || '')) rec.pno = nextPno(rec.blk, id, taskOfP(r0));
         await Promise.all([autoFill(rec, 'addr'), autoFill(rec, 'elev')]);
         const by = (selId === id && panelOwned() && formVals(true).by) || lastBy();
         const now = new Date().toISOString();
@@ -489,8 +503,137 @@
         raw[id] = clean;
         try { localStorage.setItem(LS, JSON.stringify(raw)); } catch (e) {}
         renderBox(); redraw();
-        syncPa();
+        syncPa(); changed();
         return res;
+    }
+
+    // ───────── 조사 작업 (수압측정) ─────────
+    // 작업 = 민원·블록 등 측정 건 하나(예 '삼방동 수압저하 수압측정'). 지점은 작업마다 따로 관리하고,
+    // 다른 작업에 든 지점을 새 작업에 넣으면 옮기지 않고 같은 자리의 새 측정 기록을 만듦(지난 측정 자료는 그대로).
+    function taskGroups() {
+        const m = new Map();
+        list().forEach(r => {
+            const t = taskOfP(r);
+            if (!t) return;
+            if (!m.has(t)) m.set(t, { name: t, ids: [], plan: 0, run: 0, done: 0, last: '', first: '' });
+            const g = m.get(t);
+            g.ids.push(r.id);
+            g[ST[r.st] ? r.st : 'plan']++;
+            const at = String(r.taskAt || r.at || '');
+            if (at > g.last) g.last = at;
+            if (at && (!g.first || at < g.first)) g.first = at;
+        });
+        return [...m.values()];
+    }
+    function defaultTaskName(ids) {
+        const cnt = new Map();
+        ids.forEach(id => { const b = (raw[id] || {}).blk; if (b) cnt.set(b, (cnt.get(b) || 0) + 1); });
+        const top = [...cnt.entries()].sort((a, b) => b[1] - a[1])[0];
+        const d = new Date();
+        return `${top && top[1] / ids.length >= 0.6 ? top[0] + '블록 ' : ''}수압측정 ${d.getMonth() + 1}/${d.getDate()}`;
+    }
+    async function assignTask(ids, task, by) {
+        task = String(task || '').trim();
+        if (!task || !ids.length) return { n: 0, copied: 0, res: 'ok' };
+        const now = new Date().toISOString();
+        const u = {}, out = {};
+        let n = 0, copied = 0;
+        const used = new Map();   // 블록 → 이 작업에서 쓴 번호
+        list().forEach(r => { if (taskOfP(r) === task) { const k = r.blk || ''; if (!used.has(k)) used.set(k, new Set()); used.get(k).add(String(r.pno || '').toUpperCase()); } });
+        const take = (blk, pno) => {
+            const k = blk || '';
+            if (!used.has(k)) used.set(k, new Set());
+            const set = used.get(k);
+            let p = String(pno || '').toUpperCase();
+            if (!p || set.has(p)) { let i = 1; while (set.has('P' + i)) i++; p = 'P' + i; }
+            set.add(p);
+            return p;
+        };
+        ids.map(id => raw[id] ? { id, ...raw[id] } : null).filter(Boolean)
+            .sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')) || pnoNum(a.pno) - pnoNum(b.pno))
+            .forEach(r => {
+                const t0 = taskOfP(r);
+                if (t0 === task) return;
+                let id = r.id, rec;
+                if (!t0) {   // 작업 없는 지점 → 그 작업으로
+                    rec = { ...raw[id], task, taskAt: now, at: now, by, pno: take(r.blk, r.pno) };
+                } else {     // 다른 작업 지점 → 같은 자리 새 측정 기록
+                    id = 'PZ-' + Date.now().toString(36).toUpperCase() + Math.random().toString(36).slice(2, 5).toUpperCase();
+                    rec = { lat: r.lat, lng: r.lng, ref: r.ref || null, blk: r.blk || '', pno: take(r.blk, r.pno), addr: r.addr || '', elev: r.elev === undefined ? '' : r.elev, elevSrc: r.elevSrc || '', sys: r.sys || '', sysElev: r.sysElev === undefined ? '' : r.sysElev, gauge: '', memo: isAutoMemo(r.memo) ? (r.memo || '') : '', st: 'plan', date: now.slice(0, 10), task, taskAt: now, from: r.id, at: now, by, createdAt: now, createdBy: by };
+                    copied++;
+                }
+                const clean = JSON.parse(JSON.stringify(rec, (k, x) => (x === undefined ? null : x)));
+                delete clean.id; delete clean._draft;
+                u[BASE() + '/survey/pressure/' + id] = clean;
+                out[id] = clean;
+                n++;
+            });
+        if (!n) return { n: 0, copied: 0, res: 'ok' };
+        u[BASE() + '/recent/' + newKey()] = { fid: 'pz-task', at: now, by, layer: '수압측정', code: task, summary: `[수압측정] 조사항목 지정 '${task}' ${n}개${copied ? ` (다른 작업 지점은 새 측정 ${copied}개)` : ''}` };
+        const res = await write(u);
+        if (res === 'error') return { n: 0, copied: 0, res };
+        Object.assign(raw, out);
+        try { localStorage.setItem(LS, JSON.stringify(raw)); } catch (e) {}
+        ids.forEach(id => psel.delete(id));
+        renderBox(); redraw(); refreshPanel(true); syncPa(); changed();
+        return { n, copied, res };
+    }
+    // 작업 해제: 지점·측정 자료는 그대로 두고 작업 이름만 뺌(작업 미지정 목록으로)
+    async function unassignTask(task) {
+        const ids = list().filter(r => taskOfP(r) === task).map(r => r.id);
+        if (!ids.length) return 0;
+        const now = new Date().toISOString(), by = lastBy();
+        const u = {};
+        ids.forEach(id => { u[BASE() + '/survey/pressure/' + id + '/task'] = ''; });
+        u[BASE() + '/recent/' + newKey()] = { fid: 'pz-task', at: now, by, layer: '수압측정', code: task, summary: `[수압측정] 작업 해제 '${task}' ${ids.length}개` };
+        const res = await write(u);
+        if (res === 'error') { alert('저장하지 못했습니다.'); return 0; }
+        ids.forEach(id => { if (raw[id]) raw[id].task = ''; });
+        try { localStorage.setItem(LS, JSON.stringify(raw)); } catch (e) {}
+        renderBox(); redraw(); refreshPanel(true); changed();
+        return ids.length;
+    }
+    // 측정 지점 줄 (작업 카드·작업 미지정 목록 공통)
+    function itemsHtml(ids, opt) {
+        if (opt && opt.task) return taskItemsHtml(ids);
+        const L = ids.map(id => raw[id] ? { id, ...raw[id] } : null).filter(Boolean)
+            .sort((a, b) => String(a.blk || '').localeCompare(String(b.blk || ''), 'ko') || pnoNum(a.pno) - pnoNum(b.pno));
+        const byBlk = new Map();
+        L.forEach(r => { const k = r.blk || '(블록 없음)'; if (!byBlk.has(k)) byBlk.set(k, []); byBlk.get(k).push(r); });
+        return `<div class="pz-list">${[...byBlk.keys()].map(b => (byBlk.size > 1 ? `<div class="pz-blk">${esc(b)} <small>${byBlk.get(b).length}</small></div>` : '') + byBlk.get(b).map(r => `
+            <div class="pz-item ${r.id === selId ? 'on' : ''} ${psel.has(r.id) ? 'sel' : ''}" data-id="${esc(r.id)}" title="${esc((r.blk || '') + ' ' + (r.pno || '') + ' · ' + (r.addr || ''))}">
+                <span class="pz-dot" style="--c:${(ST[r.st] || ST.plan).c}"></span><b>${esc(byBlk.size > 1 ? (r.pno || '-') : ((r.blk ? r.blk + ' ' : '') + (r.pno || '-')))}</b>
+                <span class="pz-ad">${esc(r.addr || '')}</span>
+                ${r.stats && r.stats.n ? `<span class="pz-v" title="평균 (최저~최고) kgf/cm²">${r.stats.avg}<small>${r.stats.min}~${r.stats.max}</small></span><canvas class="pz-spark" data-sp="${esc(r.id)}"></canvas>` : `<span class="pz-v none">${(ST[r.st] || ST.plan).n}</span>`}
+                <label class="pz-iup" title="이 지점 측정 자료(수압계 엑셀·CSV) 올리기"><i class="fa-solid fa-upload"></i><input type="file" data-up="${esc(r.id)}" accept=".xlsx,.xls,.csv" hidden></label>
+            </div>`).join('')).join('')}</div>`;
+    }
+    // 조사 작업 카드 안 하위 목록: 측정지점 P1·P2… + 옆에 자료 올리기 (2026-12-13 사용자 요청)
+    function taskItemsHtml(ids) {
+        const L = ids.map(id => raw[id] ? { id, ...raw[id] } : null).filter(Boolean)
+            .sort((a, b) => String(a.blk || '').localeCompare(String(b.blk || ''), 'ko') || pnoNum(a.pno) - pnoNum(b.pno));
+        const byBlk = new Map();
+        L.forEach(r => { const k = r.blk || '(블록 없음)'; if (!byBlk.has(k)) byBlk.set(k, []); byBlk.get(k).push(r); });
+        return `<div class="pz-list pz-tlist">${[...byBlk.keys()].map(b => `<div class="pz-blk">${esc(b)} <small>${byBlk.get(b).length}</small></div>` + byBlk.get(b).map(r => {
+            const has = r.stats && r.stats.n;
+            return `<div class="pz-item pz-titem ${r.id === selId ? 'on' : ''} ${psel.has(r.id) ? 'sel' : ''}" data-id="${esc(r.id)}" title="${esc('측정지점 ' + (r.pno || '-') + ' · ' + (r.addr || '') + ' · ' + (ST[r.st] || ST.plan).n)}">
+                <span class="pz-dot" style="--c:${(ST[r.st] || ST.plan).c}"></span><b>${esc(r.pno || '-')}</b>
+                <span class="pz-ad">${has ? `<em class="pz-tv">${r.stats.avg}</em> <small>${r.stats.min}~${r.stats.max}</small>` : esc(r.addr || '')}</span>
+                <label class="pz-iup pz-tup ${has ? 'has' : ''}" title="${has ? '측정 자료 다시 올리기 (지금 자료를 바꿈)' : '이 지점 측정 자료(수압계 엑셀·CSV) 올리기'}"><i class="fa-solid fa-upload"></i>${has ? '다시' : '자료'}<input type="file" data-up="${esc(r.id)}" accept=".xlsx,.xls,.csv" hidden></label>
+            </div>`;
+        }).join('')).join('')}</div>`;
+    }
+    function bindItems(root) {
+        if (!root) return;
+        root.querySelectorAll('.pz-iup').forEach(el => el.addEventListener('click', (e) => e.stopPropagation()));
+        root.querySelectorAll('input[data-up]').forEach(inp => inp.onchange = (e) => { const f = e.target.files && e.target.files[0]; if (f) uploadFile(inp.dataset.up, f); });
+        root.querySelectorAll('.pz-item').forEach(el => el.onclick = () => {
+            const r = recOf(el.dataset.id), m = mm();
+            if (r && m && m.map) m.map.setView([r.lat, r.lng], Math.max(m.map.getZoom(), 17), { animate: true });
+            openPanel(el.dataset.id);
+            document.querySelectorAll('.pz-item').forEach(x => x.classList.toggle('on', x.dataset.id === el.dataset.id));
+        });
+        requestAnimationFrame(() => root.querySelectorAll('canvas[data-sp]').forEach(cv => { const r = raw[cv.dataset.sp]; if (r && r.stats) drawChart(cv, r.stats, true); }));
     }
 
     // ───────── 오른쪽 정보창 ─────────
@@ -543,6 +686,7 @@
         c.innerHTML = `<div class="pz-panel">
             <div class="fe-head"><div class="fe-head-row"><span class="fe-layer-tag pz-tag">수압측정</span><span class="fe-code">${esc((r.blk || '') + ' ' + (r.pno || ''))}</span>${r._draft ? '<span class="fe-new-tag">새 지점 · 저장 전</span>' : `<span class="pz-st" style="--c:${(ST[r.st] || ST.plan).c}">${(ST[r.st] || ST.plan).n}</span>`}</div>
                 <div class="fe-actions"><button type="button" class="fe-btn fe-btn-rv" id="pzRv" title="이 위치 로드뷰"><i class="fa-solid fa-street-view"></i></button>${r._draft ? '' : '<button type="button" class="fe-btn fe-btn-del" id="pzDel" title="지점 삭제"><i class="fa-solid fa-trash-can"></i></button>'}</div></div>
+            <div class="pz-ref pz-task-line"><i class="fa-solid fa-clipboard-list"></i> ${taskOfP(r) ? `작업 <b>${esc(taskOfP(r))}</b>` : '<span class="pz-notask">작업 미지정 · [조사항목 지정]으로 작업에 넣으세요</span>'}${r.from ? ' <small>(다른 작업 지점의 새 측정)</small>' : ''}</div>
             ${r.ref ? `<div class="pz-ref"><i class="fa-solid fa-link"></i> ${esc(r.ref.layer || '시설')} ${esc(r.ref.code)} 에 붙음</div>` : ''}
             ${r._draft ? '<div class="pz-ref"><i class="fa-solid fa-spinner fa-spin"></i> 주소·표고를 찾는 중 · 찾으면 바로 저장됩니다</div>' : `<div class="pz-movebar">
                 <button type="button" class="pz-mini" id="pzMove" title="지도에서 새 자리를 누르면 그곳으로 옮김 (수압측정을 고른 상태에서는 지점을 끌어도 됨)"><i class="fa-solid fa-up-down-left-right"></i> 위치 옮기기</button>
@@ -638,7 +782,7 @@
         try { localStorage.setItem(LS, JSON.stringify(raw)); } catch (e) {}
         creating.delete(id); pendingData = null;
         renderBox(); render(); redraw();
-        syncPa();
+        syncPa(); changed();
         if (res !== 'ok') alert(res === 'timeout' ? '기기에 저장했습니다. 인터넷이 연결되면 자동으로 올라갑니다.' : '기기에만 저장했습니다 (클라우드 연결 없음).');
     }
     async function remove(id) {
@@ -656,42 +800,25 @@
         dataCache.delete(id);
         try { localStorage.setItem(LS, JSON.stringify(raw)); } catch (e) {}
         selId = null;
+        psel.delete(id);
         if (typeof window.closeSidePanel === 'function') window.closeSidePanel();
-        renderBox(); redraw();
+        renderBox(); redraw(); changed();
     }
 
-    // ───────── 현장조사 레이어 창: 수압측정 상자 ─────────
+    // ───────── 현장조사 레이어 창: 수압측정 상자 (작업 미지정 지점만, 작업에 든 지점은 조사 작업 목록 카드에) ─────────
     function renderBox() {
+        // 2026-12-12 사용자 요청: 따로 상자를 두지 않음. 작업에 든 지점은 조사 작업 목록 '수압측정' 묶음의 카드,
+        // 작업 미지정 지점은 그 묶음 머리 [미지정 N] (누르면 모두 골라 [조사항목 지정])
         const box = $('svPzBox');
-        if (!box) return;
-        const L = list();
-        // 레이어는 미리 만들어 두지 않음: 선택 대상에서 [수압측정]을 골랐거나 지점이 있을 때만 보임
-        if (!L.length && !active) { box.innerHTML = ''; return; }
-        const byBlk = new Map();
-        L.forEach(r => { const k = r.blk || '(블록 없음)'; if (!byBlk.has(k)) byBlk.set(k, []); byBlk.get(k).push(r); });
-        box.innerHTML = `<div class="pz-box ${active ? 'on' : ''}">
-            <div class="pz-box-h"><label class="sv-task-chk"><input type="checkbox" id="pzShow" ${shown ? 'checked' : ''}> <b><i class="fa-solid fa-gauge-high"></i> 수압측정</b> <span class="sv-task-total">${L.length}</span></label>
-                ${L.some(r => r.stats && r.stats.n) ? '<button type="button" class="sv-task-btn" id="pzToPa" title="자료가 있는 지점을 7.수압분석에서 보기"><i class="fa-solid fa-chart-line"></i></button>' : ''}</div>
-            ${active ? '<div class="pz-hint"><i class="fa-solid fa-hand-pointer"></i> 지도를 누르면 측정 지점이 생깁니다 · 지점을 끌면 옮겨짐 · 줄의 <i class="fa-solid fa-upload"></i> 로 자료 올리기</div>' : ''}
-            ${L.length ? `<div class="pz-list">${[...byBlk.keys()].map(b => `<div class="pz-blk">${esc(b)} <small>${byBlk.get(b).length}</small></div>` + byBlk.get(b).map(r => `
-                <div class="pz-item ${r.id === selId ? 'on' : ''}" data-id="${esc(r.id)}">
-                    <span class="pz-dot" style="--c:${(ST[r.st] || ST.plan).c}"></span><b>${esc(r.pno || '-')}</b>
-                    <span class="pz-ad" title="${esc(r.addr || '')}">${esc(r.addr || '')}</span>
-                    ${r.stats && r.stats.n ? `<span class="pz-v" title="평균 (최저~최고) kgf/cm²">${r.stats.avg}<small>${r.stats.min}~${r.stats.max}</small></span><canvas class="pz-spark" data-sp="${esc(r.id)}"></canvas>` : `<span class="pz-v none">${(ST[r.st] || ST.plan).n}</span>`}
-                    <label class="pz-iup" title="이 지점 측정 자료(수압계 엑셀·CSV) 올리기"><i class="fa-solid fa-upload"></i><input type="file" data-up="${esc(r.id)}" accept=".xlsx,.xls,.csv" hidden></label>
-                </div>`).join('')).join('')}</div>` : '<div class="sv-task-empty">측정 지점이 없습니다. 지도에서 측정할 위치를 누르세요.</div>'}
-        </div>`;
-        $('pzShow').onchange = (e) => { shown = e.target.checked; try { localStorage.setItem(LS_SHOW, String(shown)); } catch (er) {} redraw(); };
-        if ($('pzToPa')) $('pzToPa').onclick = () => openInPressure(L.filter(r => r.stats && r.stats.n).map(r => r.id));
-        box.querySelectorAll('.pz-iup').forEach(el => el.addEventListener('click', (e) => e.stopPropagation()));
-        box.querySelectorAll('input[data-up]').forEach(inp => inp.onchange = (e) => { const f = e.target.files && e.target.files[0]; if (f) uploadFile(inp.dataset.up, f); });
-        box.querySelectorAll('.pz-item').forEach(el => el.onclick = () => {
-            const r = recOf(el.dataset.id), m = mm();
-            if (r && m && m.map) m.map.setView([r.lat, r.lng], Math.max(m.map.getZoom(), 17), { animate: true });
-            openPanel(el.dataset.id);
-            box.querySelectorAll('.pz-item').forEach(x => x.classList.toggle('on', x === el));
-        });
-        requestAnimationFrame(() => box.querySelectorAll('canvas[data-sp]').forEach(cv => { const r = raw[cv.dataset.sp]; if (r && r.stats) drawChart(cv, r.stats, true); }));
+        if (box) box.innerHTML = '';
+    }
+    function selectIds(ids) {
+        ids.forEach(id => { if (raw[id]) psel.add(id); });
+        redraw(); changed();
+        const pts = ids.map(id => raw[id]).filter(Boolean).map(r => [r.lat, r.lng]);
+        const m = mm();
+        if (m && m.map && pts.length) m.map.fitBounds(pts, { padding: [60, 60], maxZoom: 18 });
+        say(`작업 미지정 측정 지점 ${pts.length}개를 골랐습니다 → 오른쪽 위 [조사항목 지정]`, 4000);
     }
 
     // ───────── 7.수압분석으로 ─────────
@@ -725,6 +852,7 @@
         if (e.key !== 'Escape') return;
         if (dragS) { e.preventDefault(); cancelDrag(); }
         else if (moveId) { e.preventDefault(); e.stopPropagation(); stopPlace(); }
+        else if (active && psel.size && svMode() && !/INPUT|TEXTAREA|SELECT/.test((e.target && e.target.tagName) || '')) { psel.clear(); renderBox(); redraw(); changed(); }
     }, true);
     document.addEventListener('survey-mode-change', (e) => { if (!(e.detail && e.detail.on)) { stopPlace(); cancelDrag(); pendingData = null; } applyActiveLook(); renderBox(); });
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', renderBox); else renderBox();
@@ -732,6 +860,8 @@
     window.PressureSurvey = {
         draw, onMapClick, hit, list, openPanel, startPlace, stopPlace, isPlacing: () => !!moveId || !!dragS,
         setActive, isActive: () => active, createAt, moveTo, uploadFile, syncPa,
+        selCount: () => psel.size, selectIds, unassignedIds: () => list().filter(r => !taskOfP(r)).map(r => r.id), selIds: () => [...psel].filter(id => raw[id]), clearSel: () => { psel.clear(); renderBox(); redraw(); changed(); },
+        taskGroups, defaultTaskName, assignTask, unassignTask, itemsHtml, bindItems, ST,
         getForAnalysis, openInPressure, parseFile, summarize, drawChart, autoFill,
         _state: () => ({ raw, creating, selId, dataCache, pendingData, active, moveId })
     };
