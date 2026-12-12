@@ -267,8 +267,23 @@ function switchMainView(viewType, subTab = 'dash-overview') {
             badge.style.color = '#D97706';
         }
     } else if (viewType === 'PRESSURE') {
+        // 2026-12-12: 직원 프로그램(pressure/)을 처음 열 때만 iframe 으로 불러옴.
+        // 관망도 화면에는 스크립트·CSS 가 전혀 올라가지 않아 속도에 영향 없음.
+        const wrap = document.getElementById('paWrap');
+        if (wrap && !document.getElementById('paFrame')) {
+            const fr = document.createElement('iframe');
+            fr.id = 'paFrame';
+            fr.className = 'pa-frame';
+            fr.title = '스마트 수압 분석 시스템';
+            fr.src = 'pressure/index.html?v=20261212B';
+            fr.addEventListener('load', () => {
+                const ld = document.getElementById('paLoading');
+                if (ld) ld.remove();
+            }, { once: true });
+            wrap.appendChild(fr);
+        }
         if (badge) {
-            badge.textContent = '7. 수압분석 (준비 중)';
+            badge.textContent = '7. 수압분석';
             badge.style.background = 'rgba(14, 165, 233, 0.18)';
             badge.style.color = '#0284C7';
         }

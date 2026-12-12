@@ -1,0 +1,1163 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>스마트 수압 분석 시스템</title>
+  <link rel="stylesheet" href="css/style.css?v=20261212A">
+</head>
+<body>
+
+  <!-- Header -->
+  <header class="header">
+    <div class="header-ambient-glow"></div>
+    <div class="container">
+      <!-- 상단 실시간 관제 상태바 (Live LED, 시스템 태그, 디지털 시계, 다크모드 토글) -->
+      <div class="header-top-status-bar">
+        <div class="header-status-left">
+          <span class="live-status-pill">
+            <span class="live-pulse-dot"></span>
+            <span class="live-text-bold">SMART WATER GRID</span>
+            <span class="live-sep">|</span>
+            <span class="live-text-desc">실시간 관망 수압 모니터링 가동 중</span>
+          </span>
+          <span class="header-system-tag">K-WATER TELEMETRY SYSTEM v3.5</span>
+        </div>
+        <div class="header-status-right">
+          <div class="live-clock-badge">
+            <span class="clock-icon">🕒</span>
+            <span id="headerLiveClock">2026.11.18 13:25:00 KST</span>
+          </div>
+          <!-- 🎨 배경 테마 실시간 선택 드롭다운 -->
+          <div class="bg-theme-select-wrap" title="홈페이지 전체 배경 테마를 선택하세요">
+            <span style="font-size:11px; opacity:0.85;">🎨 배경:</span>
+            <select id="selectBgTheme" class="bg-theme-select">
+              <option value="ocean">🌊 오션 아쿠아 그리드</option>
+              <option value="cyber">🌌 사이버 관제소 매트릭스</option>
+              <option value="blueprint">📐 엔지니어링 청사진</option>
+              <option value="midnight">🚀 미드나잇 오로라</option>
+              <option value="clean">💎 퓨어 크리스털</option>
+            </select>
+          </div>
+          <button type="button" class="theme-toggle-btn" id="btnOpenColSetting" title="수압계 기종 및 엑셀 열 매핑 기본 설정 열기" style="background:rgba(255,255,255,0.08); border:1px solid rgba(255,255,255,0.18); font-size:11.5px; padding:3px 9px;">
+            <span>⚙️ 기종 설정</span>
+          </button>
+          <button type="button" class="theme-toggle-btn" id="btnThemeToggle" title="다크 모드 / 라이트 모드 전환">
+            <span id="themeToggleIcon">🌙</span>
+            <span id="themeToggleText">다크 모드</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="header-content">
+        <div class="header-title-box">
+          <div class="header-icon-wrap">
+            <div class="header-icon">💧</div>
+            <div class="icon-ripple"></div>
+          </div>
+          <div>
+            <div class="header-sub-tag">상수관망 스마트 수압 모니터링</div>
+            <h1 class="header-title">스마트 수압 분석 시스템</h1>
+            <p class="header-subtitle">실시간 수압 계측 데이터 분석 · 동수두 해석 · 조사 결과표 자동 생성</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+
+    <!-- 1. 파일 업로드 섹션 -->
+    <section class="card" id="uploadCard" style="margin-bottom:18px;">
+      <div class="card-title-bar">
+        <div class="card-title">
+          <span>📁</span> 수압 엑셀 / CSV 파일 불러오기 (주소별 파일)
+        </div>
+      </div>
+
+      <!-- 드래그 앤 드롭 영역 (100% 전체 너비로 시원하고 깔끔하게 배치) -->
+      <div class="dropzone" id="dropzone" style="padding: 35px 20px;">
+        <div class="dropzone-icon-wrap">
+          <div class="dropzone-icon">📥</div>
+        </div>
+        <div class="dropzone-text" id="dropzoneText">수압 엑셀, CSV 파일 또는 현장 사진들을 여기로 드래그하거나 클릭하여 추가하세요</div>
+        <div class="dropzone-hint">
+          <strong>최신형</strong>(B:수압 / E:등록일) &amp; <strong>2종 수압계</strong>(B:일자 / C:수압) 엑셀 자동 분석 · <strong>현장 사진(JPG, PNG)</strong> 자동 등록 · 여러 파일 동시 드래그 가능
+        </div>
+        <div class="dropzone-format-pills">
+          <span class="format-pill xlsx"><span>📊</span> XLSX / XLS</span>
+          <span class="format-pill csv"><span>📑</span> CSV 지원</span>
+          <span class="format-pill photo" style="border-color:#bae6fd; color:#0369a1; background:#f0f9ff;"><span>📷</span> 현장 사진 (JPG, PNG)</span>
+          <span class="format-pill auto"><span>🤖</span> 스마트 기종 자동 판별</span>
+          <span class="format-pill batch"><span>🗂️</span> 다중 파일 동시 분석</span>
+        </div>
+        <input type="file" id="excelFileInput" multiple accept=".xlsx, .xls, .csv, image/*">
+      </div>
+    </section>
+
+    <!-- 2. 주소별 수압 데이터 저장소 (다중 선택/관리) -->
+    <section class="card" id="workspaceCard">
+      <div class="workspace-header">
+        <div class="card-title">
+          <span>🗂️</span> 등록된 수압 자료 목록 (주소별 저장소)
+          <span id="datasetCountBadge" class="badge-tag" style="background:#e0f2fe; color:#0369a1; border:none; font-weight:600; font-size:11px;">0개 등록됨</span>
+        </div>
+        <div class="btn-group">
+          <button class="btn btn-secondary btn-sm" id="btnSelectAll" type="button">✓ 전체 선택</button>
+          <button class="btn btn-secondary btn-sm" id="btnUnselectAll" type="button">전체 해제</button>
+          <button class="btn btn-secondary btn-sm" id="btnSaveToArchive" type="button" title="등록된 수압 자료들을 4번 폴더 보관함에 저장합니다">📁 보관함에 저장</button>
+          <button class="btn btn-danger btn-sm" id="btnClearAll" type="button">🗑️ 전체 비우기</button>
+        </div>
+      </div>
+
+      <!-- 주소 목록 카드 그리드 -->
+      <div class="dataset-grid" id="datasetContainer">
+        <!-- 동적으로 카드 삽입됨 -->
+      </div>
+    </section>
+
+    <!-- 🌟 카테고리 네비게이션 탭 -->
+    <nav class="category-nav-bar">
+      <div class="category-nav-inner">
+        <button type="button" class="category-nav-btn active cat-btn-pressure" id="tabBtnPressure" data-target="categoryPressureView">
+          <span class="cat-step-pill">STEP 01</span>
+          <div class="category-icon-box">
+            <span class="category-icon">📈</span>
+          </div>
+          <div class="category-text">
+            <span class="category-title">1. 수압 시계열 &amp; 다중 비교 분석</span>
+            <span class="category-sub">1분/5분 시계열 차트 · 결측 보간 · 구간 점검 · 분 단위 데이터 표</span>
+          </div>
+        </button>
+
+        <button type="button" class="category-nav-btn cat-btn-head" id="tabBtnHead" data-target="categoryHeadView">
+          <span class="cat-step-pill">STEP 02</span>
+          <div class="category-icon-box">
+            <span class="category-icon">💧</span>
+          </div>
+          <div class="category-text">
+            <span class="category-title">2. 수리학적 수두 분석 (동수두 · 손실수두)</span>
+            <span class="category-sub">정수장/수압계 표고 · 최대/최저수압 직접 입력 · 실시간 수두 산출 및 차트</span>
+          </div>
+        </button>
+
+        <button type="button" class="category-nav-btn cat-btn-report" id="tabBtnReport" data-target="categoryReportView">
+          <span class="cat-step-pill">STEP 03</span>
+          <div class="category-icon-box">
+            <span class="category-icon">📑</span>
+          </div>
+          <div class="category-text">
+            <span class="category-title">3. 수압측정조사 결과표 (공식 보고서)</span>
+            <span class="category-sub">공식 결과표 서식 자동 기입 · 24시간 패턴 표·그래프 · 현장 사진 · A4 출력/PDF</span>
+          </div>
+        </button>
+
+        <button type="button" class="category-nav-btn cat-btn-archive" id="tabBtnArchive" data-target="categoryArchiveView">
+          <span class="cat-step-pill">STEP 04</span>
+          <div class="category-icon-box">
+            <span class="category-icon">📁</span>
+          </div>
+          <div class="category-text">
+            <span class="category-title">4. 수압자료 &amp; 보고서 보관함 (폴더 정리)</span>
+            <span class="category-sub">윈도우 탐색기 폴더 구조 · 엑셀 수압자료 &amp; 보고서 분류 보관 · 원클릭 분석 연동</span>
+          </div>
+        </button>
+      </div>
+    </nav>
+
+    <!-- ========================================================
+         카테고리 1: 수압 시계열 및 다중 비교 뷰
+         ======================================================== -->
+    <div id="categoryPressureView" class="category-view-pane active">
+
+      <!-- 3. 분 단위 해상도, 결측치 보간, Y축 설정 바 -->
+      <section class="control-row">
+      <!-- 분 단위 설정 (1분 vs 5분) -->
+      <div class="control-item">
+        <span style="font-weight:600;">⏱️ 분 단위 설정:</span>
+        <div class="segment-tabs">
+          <button type="button" class="segment-btn active" data-interval="1" id="btnInterval1m">
+            1분 단위 (1,440개/일)
+          </button>
+          <button type="button" class="segment-btn" data-interval="5" id="btnInterval5m">
+            5분 단위 (288개/일)
+          </button>
+        </div>
+      </div>
+
+      <!-- 수압 데이터 표시 선택 (처음 엑셀 누락수압 vs 보정 수압 켜고 끄기) -->
+      <div class="control-item" style="background:var(--bg-card, #ffffff); border:1.5px solid #cbd5e1; border-radius:8px; padding:4px 10px; display:flex; align-items:center; gap:8px;">
+        <span style="font-weight:700; color:#0f172a; font-size:12px;">📊 수압 선택:</span>
+        <div style="display:flex; align-items:center; gap:8px;">
+          <!-- 처음 엑셀파일 누락 수압 토글 -->
+          <label class="toggle-label" title="처음 엑셀파일에 실제로 기록된 원래 수압 (누락된 결측 구간은 선이 끊겨 결측이 드러남)">
+            <input type="checkbox" id="toggleRawPressure" checked>
+            <span style="font-weight:700; color:#dc2626; font-size:12px;">📉 처음 누락수압 (원본 실측)</span>
+          </label>
+          <!-- 보정해서 나오는 수압 토글 -->
+          <label class="toggle-label" title="누락된 결측 구간을 앞뒤 수압으로 자동 보정하여 채운 수압 곡선">
+            <input type="checkbox" id="toggleCorrectedPressure" checked>
+            <span style="font-weight:700; color:#0284c7; font-size:12px;">✨ 보정 수압 (결측 채움)</span>
+          </label>
+        </div>
+        <!-- 원클릭 프리셋 세그먼트 버튼 -->
+        <div class="segment-tabs" id="pressureModeSegments" style="margin-left:2px;">
+          <button type="button" class="segment-btn active" id="btnModeBoth" title="처음 누락수압(실선)과 보정 수압(점선)을 한 차트에서 동시에 비교">
+            🔀 둘 다 비교
+          </button>
+          <button type="button" class="segment-btn" id="btnModeRaw" title="처음 엑셀파일의 누락된 원본 수압선만 표시 (결측 구간 단절)">
+            📉 원본만
+          </button>
+          <button type="button" class="segment-btn" id="btnModeCorrected" title="누락을 자동 보정한 연속 수압선만 표시">
+            ✨ 보정만
+          </button>
+        </div>
+
+        <!-- 누락 보정 지점 마커 그래프 강조 표시 토글 (기본 켜짐) -->
+        <label class="toggle-label" style="margin-left:6px; border-left:1px dashed #cbd5e1; padding-left:8px;" title="누락되어 보정된 지점(◆ 마커)을 그래프 위에 표시합니다">
+          <input type="checkbox" id="toggleMissingHighlight" checked>
+          <span style="font-weight:700; color:#ea580c; font-size:12px;">⚠️ 보정 마커 표시</span>
+        </label>
+      </div>
+
+      <!-- Y축 범위 설정 (0부터 15까지 고정) -->
+      <div class="control-item">
+        <span style="font-weight:600;">📐 Y축 범위:</span>
+        <div style="display:flex; align-items:center; gap:4px;">
+          <input type="number" id="inputYMin" value="0" style="width:48px; padding:3px 5px; border:1px solid #cbd5e1; border-radius:4px; font-size:12px; text-align:center;">
+          <span>~</span>
+          <input type="number" id="inputYMax" value="15" style="width:48px; padding:3px 5px; border:1px solid #cbd5e1; border-radius:4px; font-size:12px; text-align:center;">
+          <span class="unit-text" style="font-size:11px; color:var(--text-muted);">kgf/cm²</span>
+        </div>
+      </div>
+
+      <!-- 수압폭 (Y축 눈금 간격) 직접 지정 -->
+      <div class="control-item">
+        <span style="font-weight:600;" title="Y축 눈금 간격의 폭을 직접 지정합니다 (기본 2.5, 예: 1, 2, 2.5, 3 등)">📏 수압폭 (눈금 간격):</span>
+        <div style="display:flex; align-items:center; gap:4px;">
+          <input type="number" id="inputYInterval" value="2.5" step="0.5" min="0.1" max="15" style="width:54px; padding:3px 6px; border:1px solid #cbd5e1; border-radius:4px; font-size:12px; text-align:center;" title="수압폭(눈금 간격)을 입력하세요">
+          <span class="unit-text" style="font-size:11px; color:var(--text-muted);">kgf/cm²</span>
+          <button class="btn btn-primary btn-sm" id="btnApplyYRange" type="button" style="padding:3px 9px; font-size:11px;">적용</button>
+        </div>
+      </div>
+
+      <!-- 선 굵기 조절 -->
+      <div class="control-item">
+        <span style="font-weight:600;">선 굵기:</span>
+        <select id="selectLineWidth" class="select-control" style="width:115px; padding:4px 6px; font-size:12px;">
+          <option value="1.0">매우 얇게 (1.0px)</option>
+          <option value="1.3" selected>기본 얇게 (1.3px)</option>
+          <option value="1.8">보통 (1.8px)</option>
+          <option value="2.2">굵게 (2.2px)</option>
+        </select>
+      </div>
+    </section>
+
+    <!-- 4. 통계 요약 카드 (선택된 주소 기준) -->
+    <section class="stats-grid">
+      <div class="stat-card count">
+        <div class="stat-watermark">📍</div>
+        <div class="stat-header">
+          <span>차트 표시 주소</span>
+          <span class="stat-badge count">지점</span>
+        </div>
+        <div class="stat-value">
+          <span id="statSelectedCount">0</span>
+          <span class="stat-unit">개 지점</span>
+        </div>
+        <div class="stat-sub">
+          총 <span id="statTotalPoints">0</span>개 분(Minute) 시계열 계산됨
+        </div>
+      </div>
+
+      <div class="stat-card max">
+        <div class="stat-watermark">🔺</div>
+        <div class="stat-header">
+          <span>선택 주소 최고 수압 (Peak)</span>
+          <span class="stat-badge max">MAX</span>
+        </div>
+        <div class="stat-value">
+          <span id="statMaxVal" style="color:var(--danger)">-</span>
+          <span class="stat-unit unit-text">kgf/cm²</span>
+        </div>
+        <div class="stat-sub" id="statMaxInfo">발생: -</div>
+      </div>
+
+      <div class="stat-card min">
+        <div class="stat-watermark">🔻</div>
+        <div class="stat-header">
+          <span>선택 주소 최저 수압 (Lowest)</span>
+          <span class="stat-badge min">MIN</span>
+        </div>
+        <div class="stat-value">
+          <span id="statMinVal" style="color:var(--secondary)">-</span>
+          <span class="stat-unit unit-text">kgf/cm²</span>
+        </div>
+        <div class="stat-sub" id="statMinInfo">발생: -</div>
+      </div>
+
+      <div class="stat-card avg">
+        <div class="stat-watermark">⚖️</div>
+        <div class="stat-header">
+          <span>선택 주소 평균 수압</span>
+          <span class="stat-badge avg">AVG</span>
+        </div>
+        <div class="stat-value">
+          <span id="statAvgVal" style="color:var(--success)">-</span>
+          <span class="stat-unit unit-text">kgf/cm²</span>
+        </div>
+        <div class="stat-sub">
+          전체 수압 변동폭: <span id="statDiffVal" style="font-weight:700;">-</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5. 기간 필터 컨트롤 바 -->
+    <section class="filter-bar">
+      <div class="filter-group">
+        <div class="filter-item">
+          <label for="startDateInput">시작 일시:</label>
+          <input type="datetime-local" id="startDateInput" step="60">
+        </div>
+        <span style="color:var(--text-muted);">~</span>
+        <div class="filter-item">
+          <label for="endDateInput">종료 일시:</label>
+          <input type="datetime-local" id="endDateInput" step="60">
+        </div>
+        <button class="btn btn-primary btn-sm" id="btnApplyDateFilter" type="button">
+          🔍 기간 조회
+        </button>
+        <button class="btn btn-secondary btn-sm" id="btnResetDateFilter" type="button">
+          🔄 전체 기간
+        </button>
+      </div>
+
+      <!-- 퀵 프리셋 버튼 -->
+      <div class="quick-presets">
+        <span style="font-size:12px; color:var(--text-muted); align-self:center; margin-right:4px;">단축 기간:</span>
+        <button class="preset-chip active" data-hours="all" type="button">전체</button>
+        <button class="preset-chip" data-hours="1" type="button">최근 1시간</button>
+        <button class="preset-chip" data-hours="6" type="button">최근 6시간</button>
+        <button class="preset-chip" data-hours="12" type="button">최근 12시간</button>
+        <button class="preset-chip" data-hours="24" type="button">최근 24시간</button>
+        <button class="preset-chip" data-hours="168" type="button">최근 7일 (1주일)</button>
+      </div>
+    </section>
+
+    <!-- 6. 인터랙티브 통합 수압 그래프 -->
+    <section class="card">
+      <div class="card-title-bar">
+        <div class="card-title" style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+          <span>📈</span>
+          <span>수압 시계열 통합 차트 (X축: 날짜/시간, Y축: 수압)</span>
+          <span style="font-size:11px; font-weight:600; padding:2px 8px; border-radius:12px; background:#eff6ff; color:#1d4ed8; border:1px solid #bfdbfe;">
+            💡 실측: 실선 ━ | 보정: 점선 ┄◆ (마커 표시)
+          </span>
+        </div>
+        <div style="display:flex; align-items:center; gap:10px;">
+          <div style="font-size:12px; color:var(--text-muted);" id="statPeriod">
+            비교할 주소를 선택하면 하나의 그래프에 함께 표현됩니다.
+          </div>
+          <button class="btn btn-primary btn-sm" id="btnExportJpg" type="button" title="현재 차트 화면을 고해상도 JPG 이미지 파일로 다운로드합니다">
+            🖼️ 그래프 JPG 저장
+          </button>
+        </div>
+      </div>
+
+      <div class="chart-container">
+        <div id="pressureChart" style="width:100%; height:100%;"></div>
+        <div id="chartEmptyState" class="chart-empty">
+          <div class="chart-empty-icon">📊</div>
+          <div style="font-weight:600; font-size:16px;">선택된 수압 데이터가 없습니다.</div>
+          <div style="font-size:13px;">위의 저장소에서 그래프에 표시할 주소를 선택하거나 파일을 업로드하세요.</div>
+        </div>
+      </div>
+
+      <!-- 차트 부가 제어 옵션 -->
+      <div class="chart-controls-bar">
+        <div class="chart-toggles">
+          <div style="display:flex; align-items:center; gap:6px;">
+            <span style="font-weight:600; color:#1e3a8a;">🏷️ 최대/최소 수압:</span>
+            <select id="selectMarkBadgeMode" class="select-control" style="width:175px; padding:3px 6px; font-size:12px;" title="최대/최소 수압 라벨 겹침 방지 모드">
+              <option value="global" selected>통합 최고/최저만 (겹침 방지)</option>
+              <option value="staggered">주소별 분산 표시 (지그재그)</option>
+              <option value="none">배지 숨김</option>
+            </select>
+          </div>
+          <label class="toggle-label">
+            <input type="checkbox" id="toggleSmooth" checked>
+            <span>부드러운 곡선</span>
+          </label>
+          <label class="toggle-label">
+            <input type="checkbox" id="toggleArea">
+            <span>영역 반투명 채우기 (단일 선택 시 추천)</span>
+          </label>
+          <label class="toggle-label" title="누락되어 보정된 지점(◆ 마커)을 그래프 위에 표시합니다">
+            <input type="checkbox" id="toggleMissingHighlightChart" checked>
+            <span style="color:#ea580c; font-weight:700;">⚠️ 결측 보정 마커</span>
+          </label>
+          <label class="toggle-label">
+            <input type="checkbox" id="toggleAvgLine">
+            <span>평균 수압 기준선</span>
+          </label>
+        </div>
+        <div style="display:flex; align-items:center; gap:8px;">
+          <span>단위:</span>
+          <select id="selectUnit" class="select-control" style="width:105px; padding:3px 6px; font-size:12px;">
+            <option value="kgf/cm²" selected>kgf/cm²</option>
+            <option value="bar">bar</option>
+            <option value="kPa">kPa</option>
+            <option value="mH₂O">mH₂O</option>
+          </select>
+          <button class="btn btn-secondary btn-sm" id="btnExportJpgBottom" type="button" style="padding:3px 8px; font-size:11px;" title="현재 차트 화면을 JPG 이미지로 저장">
+            📷 JPG 저장
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 7. 분 단위 정리 데이터 테이블 및 누락 항목 점검 & 엑셀 내보내기 -->
+    <section class="card">
+      <div class="card-title-bar">
+        <div class="card-title">
+          <span>📋</span> 분 단위 정리 데이터 및 누락(결측) 항목 점검
+          <small id="tableRowCount" style="font-weight:400; font-size:12px; color:var(--text-muted);"></small>
+        </div>
+        <div class="btn-group">
+          <button class="btn btn-success btn-sm" id="btnExportExcel" type="button" title="정리된 전체 시계열 데이터와 누락점검 시트가 포함된 통합 엑셀 파일 출력">
+            📥 정리된 통합 엑셀(.xlsx) 다운로드
+          </button>
+          <button class="btn btn-secondary btn-sm" id="btnExportMissingExcel" type="button" title="누락되어 보간된 항목들만 별도로 엑셀 파일 출력">
+            ⚠️ 누락 내역만 엑셀 다운로드
+          </button>
+          <button class="btn btn-secondary btn-sm" id="btnExportCsv" type="button">
+            📄 CSV 다운로드
+          </button>
+        </div>
+      </div>
+
+      <!-- 누락(결측) 항목 점검 요약 박스 -->
+      <div class="missing-summary-box" id="missingSummaryBox" style="display:none;">
+        <div class="missing-summary-title">
+          <span>🔍</span> 선택된 주소 누락(결측) 항목 점검 현황
+        </div>
+        <div class="missing-streak-list" id="missingStreakList">
+          <!-- 동적으로 누락 구간 삽입됨 -->
+        </div>
+      </div>
+
+      <!-- 테이블 보기 모드 탭 (전체 vs 누락 항목만) -->
+      <div class="table-filter-tabs">
+        <button type="button" class="tab-btn active" id="tabViewAll">
+          📋 전체 데이터 보기 (<span id="totalRowsCountText">0건</span>)
+        </button>
+        <button type="button" class="tab-btn warning-tab" id="tabViewMissing">
+          ⚠️ 누락/결측 항목만 모아보기 (<span id="missingRowsCountText">0건</span>)
+        </button>
+      </div>
+
+      <div class="table-wrapper">
+        <table class="data-table">
+          <thead>
+            <tr id="tableHeaderRow">
+              <th style="width:50px;">순번</th>
+              <th>일시 (분 단위)</th>
+              <th>수압 수치</th>
+              <th style="width:110px;">상태</th>
+            </tr>
+          </thead>
+          <tbody id="dataTableBody">
+            <tr>
+              <td colspan="4" style="text-align:center; padding:30px; color:var(--text-muted);">
+                주소를 선택하면 분 단위로 정리된 데이터가 이곳에 표시됩니다.
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+  </div> <!-- End of categoryPressureView -->
+
+  <!-- ========================================================
+       카테고리 2: 수리학적 수두 분석 뷰 (동수두 · 수두편차 · 손실수두)
+       ======================================================== -->
+  <div id="categoryHeadView" class="category-view-pane" style="display:none;">
+
+    <!-- 수리학적 수두 분석 전용 대시보드 카드 -->
+    <section class="card" id="headAnalysisSection">
+      <div class="card-title-bar">
+        <div class="card-title">
+          <span>💧</span> 수리학적 수두 분석 자료 (수두편차 · 동수두 · 손실수두)
+          <span class="badge-tag" style="background:#e0f2fe; color:#0369a1; border:none; font-weight:600; font-size:11px;">수동 입력 & 실시간 계산</span>
+        </div>
+        <div class="head-plant-control">
+          <div class="plant-elev-group">
+            <span class="plant-elev-label">🏛️ 기준 정수장 표고:</span>
+            <div style="display:flex; align-items:center; gap:4px;">
+              <input type="number" id="inputPlantElevation" value="103.0" step="0.5" class="plant-elev-input" title="정수장 또는 배수지의 기준 표고(m)를 입력하세요">
+              <span class="elev-unit" style="font-size:12px; font-weight:600; color:var(--text-muted);">m</span>
+              <button class="btn btn-primary btn-sm" id="btnApplyPlantElevation" type="button" style="padding:4px 10px; font-size:12px;">적용</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 계산 공식 및 수압계 꺼짐 안내 배너 -->
+      <div class="head-formula-box">
+        <div class="formula-badge-group">
+          <div class="formula-chip">
+            <span class="formula-name">↔️ 수두편차(m)</span>
+            <span class="formula-code">= (최대수압 - 최소수압) × 10</span>
+          </div>
+          <div class="formula-chip">
+            <span class="formula-name">⚡ 동수두(m)</span>
+            <span class="formula-code">= 수압계 표고(m) + (최고수압 × 10)</span>
+          </div>
+          <div class="formula-chip">
+            <span class="formula-name">📉 손실수두(m)</span>
+            <span class="formula-code">= 정수장 표고(m) - 동수두(m)</span>
+          </div>
+        </div>
+        <div class="formula-desc">
+          💡 <strong>수압계 꺼짐 보정 안내:</strong> 현장에서 수압계가 꺼질 때 기록되는 <strong>0 수압을 자동 배제</strong>하고 유효 최저수압을 감지하여 채워드립니다.<br>
+          또한 각 주소의 <strong>[최대수압]</strong>과 <strong>[최저수압]</strong>, <strong>[수압계 표고]</strong> 칸에 원하시는 수치를 직접 적으시면 <strong>수두편차, 동수두, 손실수두가 즉시 자동 계산</strong>됩니다.
+        </div>
+      </div>
+
+      <!-- 🏛️ 수리학적 정수장-동수두-수압 상관 프로파일 다이어그램 (사용자 요청 그래프) -->
+      <div class="head-diagram-card" style="margin-bottom:16px; background:#ffffff; border:1px solid var(--border-color); border-radius:var(--radius-md); padding:16px;">
+        <div class="head-diagram-header">
+          <div class="head-diagram-title">
+            <span style="font-size:18px;">🏛️</span>
+            <div>
+              <div style="font-weight:700; font-size:14.5px; color:#1e293b; display:flex; align-items:center; gap:8px;">
+                정수장 레벨 · 동수두(G.L+수압) · 수압 범위 상세 다이어그램
+                <span class="badge-tag" style="background:#e0f2fe; color:#0369a1; font-size:11px; font-weight:600;">실시간 자동 연동</span>
+              </div>
+              <div style="font-size:11.5px; color:#64748b; margin-top:2px;">
+                좌측 타워: 지반고(G.L) + 최고수압 수두 = 동수두 (상단: 🏛️ 정수장 레벨 & 📉 관로 손실수두 낙차) | 우측 타워: 최저~최고수압 계측 범위 (초록 밴드: 1.5 ~ 4.5 적정 수압 안전 대역)
+              </div>
+            </div>
+          </div>
+          <div class="head-diagram-actions">
+            <div class="diagram-mode-tabs">
+              <button type="button" class="diagram-tab-btn active" id="btnDiagramSingleView" title="선택한 1개 주소를 크게 봅니다">단일 지점 상세 보기</button>
+              <button type="button" class="diagram-tab-btn" id="btnDiagramAllView" title="등록된 모든 주소를 나란히 비교합니다">전체 주소 나란히 비교</button>
+            </div>
+            <select id="selectDiagramAddress" class="select-control" style="font-size:12px; padding:4px 8px; width:160px; font-weight:600;">
+              <!-- 동적으로 주소 목록 주입됨 -->
+            </select>
+            <button class="btn btn-secondary btn-sm" id="btnDownloadDiagramImg" type="button" title="현재 다이어그램을 고화질 이미지(PNG)로 저장합니다">
+              📷 다이어그램 이미지 저장
+            </button>
+          </div>
+        </div>
+
+        <!-- 다이어그램 렌더링 컨테이너 -->
+        <div id="headDiagramContainer" class="head-diagram-container">
+          <!-- 동적으로 SVG 다이어그램이 주입됩니다 -->
+        </div>
+
+        <!-- 하단 범례 및 설명 바 -->
+        <div class="head-diagram-legend">
+          <div class="legend-item"><span class="legend-box" style="background:linear-gradient(135deg, #1e40af, #2563eb); border:1px solid #1e3a8a; height:8px; width:22px; border-radius:3px;"></span> <strong>정수장 레벨 (EL. m)</strong></div>
+          <div class="legend-item"><span class="legend-box" style="background:#fff7ed; border:1.5px dashed #ea580c; height:12px; width:18px; border-radius:3px;"></span> <strong>손실수두 (정수장 - 동수두)</strong></div>
+          <div class="legend-item"><span class="legend-box" style="background:linear-gradient(135deg, #38bdf8, #0284c7); border:1px solid #0369a1; height:12px; width:18px; border-radius:3px;"></span> <strong>수압 수두 (최고수압×10 m)</strong></div>
+          <div class="legend-item"><span class="legend-box" style="background:linear-gradient(135deg, #64748b, #334155); border:1px solid #1e293b; height:12px; width:18px; border-radius:3px;"></span> <strong>G.L (수압계 설치 표고 m)</strong></div>
+          <div class="legend-item"><span class="legend-box" style="background:linear-gradient(135deg, #6366f1, #3b82f6); border:1.2px solid #312e81; width:14px; height:18px; border-radius:3px;"></span> <strong>수압 계측 범위 (최저 ~ 최고 kgf/cm²)</strong></div>
+          <div class="legend-item"><span class="legend-box" style="background:#d1fae5; border:1.5px dashed #10b981; height:14px; width:20px; border-radius:4px;"></span> <strong>평균 적정 수압 대역 (1.5 ~ 4.5 kgf/cm²)</strong></div>
+        </div>
+      </div>
+
+      <!-- 수두 분석 요약 지표 카드 4종 -->
+      <div class="head-summary-grid">
+        <div class="stat-card" style="border-left: 4px solid #2563eb;">
+          <div class="stat-header">
+            <span>선택 지점 최고 동수두</span>
+            <span>🏔️</span>
+          </div>
+          <div class="stat-value">
+            <span id="statHeadMaxDyn" style="color:#2563eb;">-</span>
+            <span class="stat-unit">m</span>
+          </div>
+          <div class="stat-sub" id="statHeadMaxDynInfo">발생 지점: -</div>
+        </div>
+
+        <div class="stat-card" style="border-left: 4px solid #ea580c;">
+          <div class="stat-header">
+            <span>선택 지점 최대 손실수두</span>
+            <span>📉</span>
+          </div>
+          <div class="stat-value">
+            <span id="statHeadMaxLoss" style="color:#ea580c;">-</span>
+            <span class="stat-unit">m</span>
+          </div>
+          <div class="stat-sub" id="statHeadMaxLossInfo">최대 손실 지점: -</div>
+        </div>
+
+        <div class="stat-card" style="border-left: 4px solid #8b5cf6;">
+          <div class="stat-header">
+            <span>선택 지점 최대 수두편차</span>
+            <span>↔️</span>
+          </div>
+          <div class="stat-value">
+            <span id="statHeadMaxDiff" style="color:#8b5cf6;">-</span>
+            <span class="stat-unit">m</span>
+          </div>
+          <div class="stat-sub" id="statHeadMaxDiffInfo">최대 변동 지점: -</div>
+        </div>
+
+        <div class="stat-card" style="border-left: 4px solid #10b981;">
+          <div class="stat-header">
+            <span>선택 지점 평균 동수두</span>
+            <span>⚖️</span>
+          </div>
+          <div class="stat-value">
+            <span id="statHeadAvgDyn" style="color:#10b981;">-</span>
+            <span class="stat-unit">m</span>
+          </div>
+          <div class="stat-sub" id="statHeadAvgDynInfo">선택된 수압계 기준</div>
+        </div>
+      </div>
+
+      <!-- 주소별 수두 프로파일 그래픽 비교 차트 -->
+      <div class="head-chart-card" style="margin-bottom:16px; background:#ffffff; border:1px solid var(--border-color); border-radius:var(--radius-md); padding:16px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+          <div style="font-size:14px; font-weight:700; color:#1e293b; display:flex; align-items:center; gap:6px;">
+            <span>📊</span> 주소별 수두선 프로파일 비교 (정수장 기준선 vs 동수두 vs 지반 표고)
+          </div>
+          <div style="font-size:12px; color:var(--text-muted);">
+            기준 정수장 표고와 동수두 간의 차이가 <strong>손실수두(Loss Head)</strong>를 의미합니다.
+          </div>
+        </div>
+        <div id="headBarChart" style="width:100%; height:260px;"></div>
+      </div>
+
+      <!-- 수두 분석 종합 데이터 테이블 (최대수압, 최저수압 직접 입력 칸 포함) -->
+      <div class="table-wrapper" style="margin-top: 14px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+          <span style="font-size:13px; font-weight:700; color:#1e293b;">📋 주소별 수두 분석 종합 및 압력·표고 수동 입력표</span>
+          <span style="font-size:11.5px; color:#64748b;">* 최대수압, 최저수압, 표고를 직접 입력하면 즉시 동수두·손실수두·수두편차가 재계산됩니다.</span>
+        </div>
+        <table class="data-table head-data-table">
+          <thead>
+            <tr>
+              <th style="width:70px; text-align:center;">선택/표시</th>
+              <th style="width:40px; text-align:center;">순번</th>
+              <th>수압계 설치 주소명</th>
+              <th style="width:135px; text-align:center; background-color:#fef2f2;">최대수압 입력 (kgf/cm²)</th>
+              <th style="width:135px; text-align:center; background-color:#f0f9ff;">최저수압 입력 (kgf/cm²)</th>
+              <th style="width:130px; text-align:center; background-color:#f8fafc;">수압계 설치 표고(m)</th>
+              <th style="text-align:right; background-color:#faf5ff;">수두편차 (m)</th>
+              <th style="text-align:right; background-color:#eff6ff;">동수두 (m)</th>
+              <th style="text-align:right; background-color:#fff7ed;">손실수두 (m)</th>
+              <th style="width:115px; text-align:center;">수리학적 상태</th>
+              <th style="width:80px; text-align:center;">실측 복원</th>
+            </tr>
+          </thead>
+          <tbody id="headTableBody">
+            <tr>
+              <td colspan="11" style="text-align:center; padding:30px; color:var(--text-muted);">
+                수압 데이터를 등록하거나 활성화하면 수두 분석 결과가 이곳에 표시됩니다.
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+  </div> <!-- End of categoryHeadView -->
+
+  <!-- ========================================================
+       카테고리 3: 수압측정조사 결과표 뷰 (공식 보고서 작성 & 인쇄/PDF 출력)
+       ======================================================== -->
+  <div id="categoryReportView" class="category-view-pane" style="display:none;">
+
+    <!-- 보고서 상단 제어 바 (화면 표시용, 인쇄 시 숨김) -->
+    <section class="card report-control-card no-print">
+      <div class="report-toolbar">
+        <div class="report-toolbar-group">
+          <span style="font-weight:700; color:#1e293b; font-size:13px; display:flex; align-items:center; gap:6px;">
+            <span>📍</span> 대상 주소 선택:
+          </span>
+          <select id="selectReportAddress" class="select-control" style="font-size:13px; font-weight:700; width:190px; padding:5px 8px;">
+            <!-- 동적으로 주소 목록 주입됨 -->
+          </select>
+          <button class="btn btn-secondary btn-sm" id="btnReportLoadSample" type="button" style="padding:5px 10px; font-size:12px;" title="3개 주소 7일 실측 샘플 데이터를 즉시 로드합니다">
+            ⚡ 7일 샘플 데이터 로드
+          </button>
+        </div>
+
+        <!-- 🌟 상단 수압연속 그래프 기간 설정 (사용자 직접 선택 & 최대 7일 제한) -->
+        <div class="report-toolbar-group report-range-box" style="align-items:center; gap:6px; flex-wrap:wrap; background:#f8fafc; padding:4px 8px; border-radius:6px; border:1px solid #cbd5e1;">
+          <span style="font-weight:700; color:#1e3a8a; font-size:12px; display:flex; align-items:center; gap:4px;">
+            <span>📈</span> 그래프 기간(직접선택 / 최대 7일):
+          </span>
+          <div style="display:flex; align-items:center; gap:3px;">
+            <input type="datetime-local" id="reportStartDateInput" style="font-size:11px; padding:2px 4px; height:24px; border:1px solid #94a3b8; border-radius:3px;" title="조회 시작 일시">
+            <span style="color:#64748b; font-weight:700;">~</span>
+            <input type="datetime-local" id="reportEndDateInput" style="font-size:11px; padding:2px 4px; height:24px; border:1px solid #94a3b8; border-radius:3px;" title="조회 종료 일시 (시작일시 기준 최대 7일까지 자동 제한)">
+            <button class="btn btn-primary btn-sm" id="btnApplyReportCustomRange" type="button" style="padding:2px 8px; font-size:11px; height:24px; font-weight:700;" title="직접 입력한 기간으로 그래프 조회">
+              🔍 적용
+            </button>
+          </div>
+          <div class="btn-group" id="reportGraphPresetBtns">
+            <button class="btn btn-secondary btn-sm report-preset-btn" data-hours="24" type="button" style="padding:2px 6px; font-size:11px;" title="시작 시점 기준 24시간">1일(24h)</button>
+            <button class="btn btn-secondary btn-sm report-preset-btn" data-hours="48" type="button" style="padding:2px 6px; font-size:11px;" title="2일간(48시간)">2일</button>
+            <button class="btn btn-secondary btn-sm report-preset-btn" data-hours="72" type="button" style="padding:2px 6px; font-size:11px;" title="3일간(72시간)">3일</button>
+            <button class="btn btn-secondary btn-sm report-preset-btn" data-hours="120" type="button" style="padding:2px 6px; font-size:11px;" title="5일간(120시간)">5일</button>
+            <button class="btn btn-secondary btn-sm report-preset-btn active" data-hours="168" type="button" style="padding:2px 8px; font-size:11px; font-weight:700;" title="최대 일주일(7일/168시간)">🗓️ 7일 (최대)</button>
+            <button class="btn btn-secondary btn-sm report-preset-btn" data-hours="all" type="button" style="padding:2px 6px; font-size:11px;" title="데이터 전체 기간 (최대 7일 이내 시)">전체</button>
+          </div>
+          <span id="reportFilterRangeBadge" style="font-size:11px; font-weight:700; color:#1d4ed8; background:#eff6ff; padding:2px 6px; border-radius:4px; border:1px solid #bfdbfe;" title="현재 적용된 기간">
+            최대 7일
+          </span>
+        </div>
+
+        <div class="report-toolbar-group">
+          <button class="btn btn-primary btn-sm" id="btnPrintReport" type="button" style="padding:6px 14px; font-size:12.5px; font-weight:700;" title="A4 1페이지 규격으로 바로 인쇄하거나 PDF로 저장합니다">
+            🖨️ A4 결과표 인쇄 / PDF 저장
+          </button>
+          <button class="btn btn-secondary btn-sm" id="btnDownloadReportPng" type="button" style="padding:6px 12px; font-size:12px;" title="현재 결과표 화면을 PNG 이미지로 다운로드합니다">
+            📷 결과표 이미지(PNG) 저장
+          </button>
+          <button class="btn btn-secondary btn-sm" id="btnSaveReportToArchive" type="button" style="padding:6px 12px; font-size:12px; font-weight:700; background:#f0fdf4; border-color:#86efac; color:#166534;" title="현재 작성된 공식 결과표 보고서를 4번 폴더 보관함에 저장합니다">
+            📁 보관함에 결과표 저장
+          </button>
+          <button class="btn btn-secondary btn-sm" id="btnLoadSamplePhotos" type="button" style="padding:6px 11px; font-size:12px;" title="예시 현장 사진 3장을 자동으로 채웁니다">
+            📸 샘플 사진 채우기
+          </button>
+          <button class="btn btn-secondary btn-sm" id="btnClearReportPhotos" type="button" style="padding:6px 10px; font-size:12px;" title="등록된 사진 3장을 비웁니다">
+            🗑️ 사진 비우기
+          </button>
+        </div>
+      </div>
+      <div class="report-toolbar-notice">
+        💡 <strong>결과표 설정 안내:</strong> 상단 <strong>수압연속 그래프</strong>는 최대 <strong>7일(1주일)</strong>까지 기간을 자유롭게 설정할 수 있으며, 
+        아래 <strong>24시간 수압패턴</strong>은 등록된 데이터 중 <strong>원하시는 특정 하루</strong>를 선택하여 24시간 패턴 표와 막대분포를 단독 분석할 수 있습니다.
+        표 안의 모든 텍스트는 클릭하여 직접 타이핑 수정 가능합니다.
+      </div>
+    </section>
+
+    <!-- 실제 A4 규격 수압측정조사 결과표 용지 컨테이너 -->
+    <div class="report-paper-wrapper">
+      <div class="report-paper" id="reportPaper">
+        <!-- 동적으로 공식 보고서가 주입됩니다 -->
+      </div>
+    </div>
+
+  </div> <!-- End of categoryReportView -->
+
+  <!-- ========================================================
+       카테고리 4: 수압자료 & 보고서 보관함 (윈도우 탐색기형 문서관리)
+       ======================================================== -->
+  <div id="categoryArchiveView" class="category-view-pane" style="display:none;">
+
+    <!-- 탐색기 상단 요약 배너 및 빠른 연동 바 -->
+    <section class="archive-top-card">
+      <div class="archive-header-row">
+        <div class="archive-title-area">
+          <div class="archive-icon">📁</div>
+          <div>
+            <div class="archive-main-title">
+              수압자료 &amp; 보고서 폴더 보관함
+              <span class="badge-tag" style="background:#e0f2fe; color:#0369a1; font-weight:700;">윈도우 탐색기형</span>
+              <span class="badge-tag" style="background:#ecfdf5; color:#065f46; font-weight:700;">IndexedDB 영구 저장</span>
+            </div>
+            <div class="archive-sub-title">
+              윈도우 탐색기처럼 폴더를 자유롭게 만들어 엑셀 수압 데이터와 공식 보고서를 정리하고, 언제든 원클릭으로 분석할 수 있습니다.
+            </div>
+          </div>
+        </div>
+
+        <div class="archive-sync-actions">
+          <button class="btn btn-primary btn-sm" id="btnArchiveSyncDatasets" type="button" title="현재 분석 중인 수압 데이터셋들을 이 보관함 폴더에 저장합니다">
+            📊 현재 수압자료 보관
+          </button>
+          <button class="btn btn-secondary btn-sm" id="btnArchiveSyncReport" type="button" title="현재 작성된 3번 공식 결과표 보고서를 보관함에 저장합니다">
+            📑 현재 공식보고서 보관
+          </button>
+          <button class="btn btn-secondary btn-sm" id="btnArchiveBackup" type="button" title="보관함 전체 폴더와 파일을 백업 파일(.json)로 내보냅니다">
+            📦 전체 백업
+          </button>
+          <button class="btn btn-secondary btn-sm" id="btnArchiveRestore" type="button" title="저장해둔 백업 파일을 불러와 복원합니다">
+            📥 백업 복원
+          </button>
+          <input type="file" id="archiveRestoreFileInput" accept=".json" style="display:none;">
+        </div>
+      </div>
+    </section>
+
+    <!-- 윈도우 파일 탐색기 메인 컨테이너 -->
+    <div class="win-explorer-container">
+
+      <!-- 1. 리본 툴바 -->
+      <div class="win-ribbon-toolbar">
+        <div class="win-ribbon-group">
+          <button type="button" class="win-ribbon-btn primary" id="btnWinNewFolder" title="현재 폴더 안에 새 하위 폴더를 만듭니다">
+            <span class="win-btn-icon">📁➕</span>
+            <span>새 폴더</span>
+          </button>
+          <button type="button" class="win-ribbon-btn" id="btnWinUploadFile" title="컴퓨터의 엑셀 수압파일이나 보고서, 사진을 이 폴더에 넣습니다">
+            <span class="win-btn-icon">📤</span>
+            <span>파일 추가</span>
+          </button>
+          <input type="file" id="winFileInput" multiple accept=".xlsx, .xls, .csv, .html, .pdf, .json, .png, .jpg, .jpeg, .txt" style="display:none;">
+
+          <span class="win-ribbon-divider"></span>
+
+          <button type="button" class="win-ribbon-btn" id="btnWinMoveSelected" title="선택한 항목을 다른 폴더로 이동합니다" disabled>
+            <span class="win-btn-icon">🚚</span>
+            <span>폴더 이동</span>
+          </button>
+          <button type="button" class="win-ribbon-btn" id="btnWinRenameSelected" title="선택한 항목의 이름을 바꿉니다 (단축키 F2)" disabled>
+            <span class="win-btn-icon">✏️</span>
+            <span>이름 바꾸기</span>
+          </button>
+          <button type="button" class="win-ribbon-btn danger" id="btnWinDeleteSelected" title="선택한 파일이나 폴더를 삭제합니다 (단축키 Delete)" disabled>
+            <span class="win-btn-icon">🗑️</span>
+            <span>삭제</span>
+          </button>
+          <button type="button" class="win-ribbon-btn" id="btnWinDownloadSelected" title="선택한 파일을 내 컴퓨터로 다운로드합니다" disabled>
+            <span class="win-btn-icon">📥</span>
+            <span>다운로드</span>
+          </button>
+        </div>
+
+        <div class="win-ribbon-group right">
+          <!-- 필터 드롭다운 -->
+          <select id="winFilterType" class="select-control" style="font-size:12px; height:30px; padding:2px 8px;" title="파일 유형별 모아보기">
+            <option value="all">전체 파일 유형</option>
+            <option value="excel">📊 수압 엑셀/CSV만</option>
+            <option value="report">📑 보고서/결과표만</option>
+            <option value="image">🖼️ 사진/이미지만</option>
+          </select>
+
+          <!-- 정렬 기준 -->
+          <select id="winSortBy" class="select-control" style="font-size:12px; height:30px; padding:2px 8px;" title="목록 정렬 기준">
+            <option value="name_asc" selected>이름·숫자순 (작은 숫자·ㄱ-ㅎ)</option>
+            <option value="name_desc">이름 역순 (ㅎ-ㄱ)</option>
+            <option value="date_desc">최신 등록순</option>
+            <option value="date_asc">오래된 등록순</option>
+            <option value="size_desc">크기 큰 순</option>
+          </select>
+
+          <!-- 보기 모드 전환: 큰 아이콘 vs 자세히 목록 -->
+          <div class="win-view-mode-tabs">
+            <button type="button" class="win-view-btn active" id="btnWinViewGrid" title="큰 아이콘 보기">
+              🔲 큰 아이콘
+            </button>
+            <button type="button" class="win-view-btn" id="btnWinViewList" title="자세히 (목록) 보기">
+              📋 자세히
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 2. 주소 경로표시줄 (Address Bar) & 실시간 검색창 -->
+      <div class="win-address-bar-row">
+        <!-- 뒤로/앞으로/상위 폴더 버튼 -->
+        <div class="win-nav-buttons">
+          <button type="button" class="win-nav-btn" id="btnWinNavBack" title="뒤로 이동" disabled>◀</button>
+          <button type="button" class="win-nav-btn" id="btnWinNavForward" title="앞으로 이동" disabled>▶</button>
+          <button type="button" class="win-nav-btn" id="btnWinNavUp" title="상위 폴더로 이동">⬆</button>
+        </div>
+
+        <!-- 클릭 가능한 주소 경로 (Breadcrumbs) -->
+        <div class="win-breadcrumbs-bar" id="winBreadcrumbsBar">
+          <!-- 동적으로 경로 링크 생성 -->
+        </div>
+
+        <!-- 실시간 검색창 -->
+        <div class="win-search-box">
+          <span class="win-search-icon">🔍</span>
+          <input type="text" id="winSearchInput" placeholder="폴더 및 파일 검색..." autocomplete="off">
+          <button type="button" id="btnWinClearSearch" class="win-search-clear" style="display:none;">&times;</button>
+        </div>
+      </div>
+
+      <!-- 3. 탐색기 메인 바디 (좌측 트리 사이드바 + 우측 파일 뷰어) -->
+      <div class="win-explorer-body">
+
+        <!-- 좌측: 폴더 트리 사이드바 (Navigation Pane) -->
+        <aside class="win-tree-sidebar">
+          <div class="win-tree-header">
+            <span>📁 폴더 목록</span>
+            <button type="button" class="btn btn-secondary btn-xs" id="btnWinQuickNewFolder" title="새 최상위 폴더">+ 새 폴더</button>
+          </div>
+          <div class="win-tree-content" id="winFolderTree">
+            <!-- 동적으로 계층 트리 주입 -->
+          </div>
+          <div class="win-tree-footer">
+            <div id="winStorageStat">
+              저장 용량: 계산 중...
+            </div>
+          </div>
+        </aside>
+
+        <!-- 우측: 파일 및 폴더 뷰어 (Content Area) -->
+        <main class="win-content-area" id="winContentArea">
+          <!-- 드롭존 오버레이 안내 (드래그 시 활성화) -->
+          <div class="win-drop-overlay" id="winDropOverlay">
+            <div class="win-drop-overlay-box">
+              <span style="font-size:48px;">📥</span>
+              <div style="font-size:18px; font-weight:800; margin-top:8px;">이 폴더로 파일 넣기</div>
+              <div style="font-size:13px; color:#cbd5e1; margin-top:4px;">수압 엑셀(.xlsx, .csv), 보고서, 현장 사진을 놓으면 즉시 보관됩니다.</div>
+            </div>
+          </div>
+
+          <!-- 폴더 & 파일 목록 렌더링 컨테이너 -->
+          <div class="win-items-container view-grid" id="winItemsContainer">
+            <!-- 동적으로 폴더 카드 & 파일 카드 주입 -->
+          </div>
+        </main>
+
+      </div>
+
+      <!-- 4. 상태 표시줄 (Status Bar) -->
+      <div class="win-status-bar">
+        <div id="winStatusItemCount">항목 0개</div>
+        <div id="winStatusSelectionInfo">선택된 항목 없음</div>
+        <div id="winStatusCurrentPath">현재 위치: 내 수압 보관함</div>
+      </div>
+
+    </div>
+
+  </div> <!-- End of categoryArchiveView -->
+
+  </main>
+
+  <!-- 수압계 기종 및 열 설정 모달 -->
+  <div class="modal-overlay" id="columnModal">
+    <div class="modal-card" style="max-width:540px; width:95%;">
+      <div class="modal-header">
+        <span style="display:flex; align-items:center; gap:8px;">⚙️ 수압계 기종 및 엑셀 열 설정</span>
+        <button type="button" id="btnCloseModal" style="background:none; border:none; font-size:20px; cursor:pointer;">&times;</button>
+      </div>
+      <p style="font-size:12.5px; color:var(--text-muted); margin-bottom:14px; line-height:1.5;">
+        회사에서 사용 중인 수압계 기종별 엑셀/CSV 데이터 구조를 선택하세요.<br>
+        <strong>[스마트 자동 감지]</strong> 모드를 켜두시면 최신형과 2종 수압계 파일을 동시에 올려도 스스로 구분하여 병행 분석합니다.
+      </p>
+
+      <!-- 수압계 기종 선택 라디오 그룹 -->
+      <div class="gauge-preset-list" style="display:flex; flex-direction:column; gap:8px; margin-bottom:16px;">
+        <label class="gauge-preset-card" id="cardModeAuto" style="display:flex; align-items:flex-start; gap:10px; padding:10px 12px; border:1.5px solid #2563eb; background:#eff6ff; border-radius:8px; cursor:pointer;">
+          <input type="radio" name="gaugeModeRadio" value="auto" checked style="margin-top:3px;">
+          <div style="flex:1;">
+            <div style="font-size:13px; font-weight:700; color:#1e3a8a; display:flex; align-items:center; gap:6px;">
+              <span>🤖 스마트 자동 감지</span>
+              <span class="badge-tag" style="background:#2563eb; color:#fff; font-size:10px; padding:1px 6px;">권장 (기본)</span>
+            </div>
+            <div style="font-size:11.5px; color:#475569; margin-top:2px;">
+              최신형(B:수압/E:일자) 및 2종 수압계(B:일자/C:수압)를 헤더와 데이터로 자동 판별하여 동시 병행 처리
+            </div>
+          </div>
+        </label>
+
+        <label class="gauge-preset-card" id="cardModeType1" style="display:flex; align-items:flex-start; gap:10px; padding:10px 12px; border:1px solid #cbd5e1; background:#ffffff; border-radius:8px; cursor:pointer;">
+          <input type="radio" name="gaugeModeRadio" value="type1" style="margin-top:3px;">
+          <div style="flex:1;">
+            <div style="font-size:13px; font-weight:700; color:#0f172a; display:flex; align-items:center; gap:6px;">
+              <span>⚡ 최신형 수압계 기본</span>
+              <span style="font-size:11px; color:#1d4ed8; font-weight:600;">(B열: 수압 / E열: 등록일자)</span>
+            </div>
+            <div style="font-size:11.5px; color:#64748b; margin-top:2px;">
+              순번, 수압(kgf/cm²), 유량, 배터리, 데이터등록일 순서로 구성된 최신형 모델
+            </div>
+          </div>
+        </label>
+
+        <label class="gauge-preset-card" id="cardModeType2" style="display:flex; align-items:flex-start; gap:10px; padding:10px 12px; border:1px solid #cbd5e1; background:#ffffff; border-radius:8px; cursor:pointer;">
+          <input type="radio" name="gaugeModeRadio" value="type2" style="margin-top:3px;">
+          <div style="flex:1;">
+            <div style="font-size:13px; font-weight:700; color:#0f172a; display:flex; align-items:center; gap:6px;">
+              <span>📡 2종 수압계 기본</span>
+              <span style="font-size:11px; color:#15803d; font-weight:600;">(B열: 일자 / C열: 수압계)</span>
+            </div>
+            <div style="font-size:11.5px; color:#64748b; margin-top:2px;">
+              dataSeq, 일자(YYYY-MM-DD HH:mm:ss), 수압계 순서로 구성된 2종 모델
+            </div>
+          </div>
+        </label>
+
+        <label class="gauge-preset-card" id="cardModeCustom" style="display:flex; align-items:flex-start; gap:10px; padding:10px 12px; border:1px solid #cbd5e1; background:#ffffff; border-radius:8px; cursor:pointer;">
+          <input type="radio" name="gaugeModeRadio" value="custom" style="margin-top:3px;">
+          <div style="flex:1;">
+            <div style="font-size:13px; font-weight:700; color:#0f172a;">
+              <span>⚙️ 열 직접 지정 (사용자 커스텀)</span>
+            </div>
+            <div style="font-size:11.5px; color:#64748b; margin-top:2px;">
+              수압 열과 일자 열 위치를 원하는 열(A~Z)로 직접 지정
+            </div>
+          </div>
+        </label>
+      </div>
+
+      <!-- 세부 열 선택 영역 (직접 지정 시 활성화) -->
+      <div id="customColumnSelectWrap" style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:12px; margin-bottom:18px;">
+        <div style="font-size:11.5px; font-weight:700; color:#475569; margin-bottom:8px;">📌 열 세부 매핑 위치:</div>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+          <div class="option-group">
+            <label class="option-label" for="modalColPressure" style="font-size:12px;">수압 데이터 열:</label>
+            <select id="modalColPressure" class="select-control" style="font-size:12px;"></select>
+          </div>
+          <div class="option-group">
+            <label class="option-label" for="modalColDate" style="font-size:12px;">일자/등록일시 열:</label>
+            <select id="modalColDate" class="select-control" style="font-size:12px;"></select>
+          </div>
+        </div>
+      </div>
+
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <span style="font-size:11px; color:#64748b;">* 업로드 후 주소 카드에서도 언제든 개별 변경 가능</span>
+        <div style="display:flex; gap:8px;">
+          <button class="btn btn-secondary btn-sm" type="button" id="btnCancelColSetting">닫기</button>
+          <button class="btn btn-primary btn-sm" id="btnSaveColSetting" type="button">설정 저장하기</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 보관함: 새 폴더 / 이름 바꾸기 모달 -->
+  <div class="archive-modal" id="archiveModalFolder">
+    <div class="archive-modal-card">
+      <div class="archive-modal-header">
+        <span id="archiveModalFolderTitle">📁 새 폴더 만들기</span>
+        <button type="button" class="archive-modal-close" style="background:none; border:none; font-size:20px; cursor:pointer;">&times;</button>
+      </div>
+      <div class="archive-modal-body">
+        <label for="inputArchiveFolderName" style="font-size:12.5px; font-weight:700; color:#334155; display:block; margin-bottom:6px;">폴더/파일 이름:</label>
+        <input type="text" id="inputArchiveFolderName" class="select-control" style="width:100%; padding:8px 10px; font-size:13px;" placeholder="이름을 입력하세요 (예: 2024년 11월 강남구 조사)">
+      </div>
+      <div class="archive-modal-footer">
+        <button type="button" class="btn btn-secondary btn-sm archive-modal-close">취소</button>
+        <button type="button" class="btn btn-primary btn-sm" id="btnArchiveSubmitFolder">확인</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 보관함: 항목 다른 폴더로 이동 모달 -->
+  <div class="archive-modal" id="archiveModalMove">
+    <div class="archive-modal-card">
+      <div class="archive-modal-header">
+        <span>🚚 다른 폴더로 이동</span>
+        <button type="button" class="archive-modal-close" style="background:none; border:none; font-size:20px; cursor:pointer;">&times;</button>
+      </div>
+      <div class="archive-modal-body">
+        <label for="selectArchiveMoveTarget" style="font-size:12.5px; font-weight:700; color:#334155; display:block; margin-bottom:6px;">이동할 대상 폴더 선택:</label>
+        <select id="selectArchiveMoveTarget" class="select-control" style="width:100%; padding:8px; font-size:13px;"></select>
+      </div>
+      <div class="archive-modal-footer">
+        <button type="button" class="btn btn-secondary btn-sm archive-modal-close">취소</button>
+        <button type="button" class="btn btn-primary btn-sm" id="btnArchiveSubmitMove">이동하기</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 보관함: 현재 분석 수압데이터 저장 모달 -->
+  <div class="archive-modal" id="archiveModalSaveDataset">
+    <div class="archive-modal-card" style="max-width:540px;">
+      <div class="archive-modal-header">
+        <span>📊 현재 수압 데이터 보관함에 저장</span>
+        <button type="button" class="archive-modal-close" style="background:none; border:none; font-size:20px; cursor:pointer;">&times;</button>
+      </div>
+      <div class="archive-modal-body">
+        <div style="font-size:12.5px; color:#64748b; margin-bottom:12px;">
+          현재 화면에 등록된 수압 데이터들을 엑셀(.xlsx) 파일 형태로 보관함 폴더에 저장합니다.
+        </div>
+        <div style="margin-bottom:12px;">
+          <label for="selectArchiveDatasetFolder" style="font-size:12.5px; font-weight:700; color:#334155; display:block; margin-bottom:6px;">저장할 대상 폴더:</label>
+          <select id="selectArchiveDatasetFolder" class="select-control" style="width:100%; padding:7px; font-size:12.5px;"></select>
+        </div>
+        <div>
+          <label style="font-size:12.5px; font-weight:700; color:#334155; display:block; margin-bottom:6px;">저장할 주소 데이터 선택:</label>
+          <div id="archiveDatasetCheckList" style="max-height:180px; overflow-y:auto; display:flex; flex-direction:column; gap:6px; border:1px solid #cbd5e1; border-radius:6px; padding:8px; background:#f8fafc;"></div>
+        </div>
+      </div>
+      <div class="archive-modal-footer">
+        <button type="button" class="btn btn-secondary btn-sm archive-modal-close">취소</button>
+        <button type="button" class="btn btn-primary btn-sm" id="btnArchiveSubmitSaveDataset">보관함에 저장하기</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 보관함: 보고서 미리보기 모달 -->
+  <div class="archive-modal" id="archiveModalPreview">
+    <div class="archive-modal-card" style="max-width:920px; width:95%;">
+      <div class="archive-modal-header">
+        <span id="archivePreviewTitle">📑 보고서 미리보기</span>
+        <button type="button" class="archive-modal-close" style="background:none; border:none; font-size:20px; cursor:pointer;">&times;</button>
+      </div>
+      <div class="archive-modal-body" id="archivePreviewContainer" style="padding:12px;"></div>
+      <div class="archive-modal-footer">
+        <button type="button" class="btn btn-secondary btn-sm archive-modal-close">닫기</button>
+        <button type="button" class="btn btn-primary btn-sm" id="btnArchivePreviewDownload">📥 컴퓨터로 다운로드</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 🌟 전체 화면 글로벌 드래그 앤 드롭 오버레이 (사진 및 파일 자동 감지) -->
+  <div id="globalDropOverlay" class="global-drop-overlay">
+    <div class="global-drop-modal">
+      <div class="global-drop-icon" id="globalDropIcon">📥</div>
+      <div class="global-drop-title" id="globalDropTitle">파일이나 사진을 어디든 놓아 바로 추가하세요</div>
+      <div class="global-drop-desc" id="globalDropDesc">수압 엑셀 파일(.xlsx, .csv) 또는 현장 사진(.png, .jpg)을 화면 어디에나 놓으시면 자동 처리됩니다.</div>
+      
+      <div class="global-drop-targets" id="globalDropTargets">
+        <div class="global-drop-target" id="dropTargetExcel" data-action="excel">
+          <div class="drop-target-icon">📊</div>
+          <div class="drop-target-text">
+            <strong>수압 시계열 분석 추가</strong>
+            <span>엑셀/CSV 데이터셋 생성 및 차트 비교</span>
+          </div>
+          <span class="drop-target-badge">자동 인식</span>
+        </div>
+        <div class="global-drop-target" id="dropTargetPhoto" data-action="photo">
+          <div class="drop-target-icon">📷</div>
+          <div class="drop-target-text">
+            <strong>3번 보고서 현장 사진 등록</strong>
+            <span>위치도 · 원경 · 근경 사진 자동 배치</span>
+          </div>
+          <span class="drop-target-badge">보고서 연동</span>
+        </div>
+        <div class="global-drop-target" id="dropTargetArchive" data-action="archive">
+          <div class="drop-target-icon">📁</div>
+          <div class="drop-target-text">
+            <strong>4번 보관함 폴더에 저장</strong>
+            <span>윈도우 탐색기 현재 열린 폴더로 보관</span>
+          </div>
+          <span class="drop-target-badge">영구 보관</span>
+        </div>
+      </div>
+      
+      <div class="global-drop-hint">
+        💡 특정 상자에 놓으셔도 되고, <strong>화면 어디든 편하게 놓으셔도</strong> 파일 유형과 현재 보고 계신 화면에 맞추어 자동으로 추가됩니다!
+      </div>
+    </div>
+  </div>
+
+  <!-- 토스트 알림 메시지 -->
+  <div id="toast" class="toast"></div>
+
+  <!-- 라이브러리 스크립트 (오프라인 로컬 파일 우선 + 온라인 CDN 백업) -->
+  <script src="lib/xlsx.full.min.js"></script>
+  <script>
+    if (typeof XLSX === 'undefined') {
+      document.write('<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"><\/script>');
+    }
+  </script>
+
+  <script src="lib/echarts.min.js"></script>
+  <script>
+    if (typeof echarts === 'undefined') {
+      document.write('<script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"><\/script>');
+    }
+  </script>
+
+  <!-- 4번 보관함 폴더 탐색기 관리 로직 -->
+  <script src="js/archive.js?v=20261212B"></script>
+  <!-- 애플리케이션 메인 로직 -->
+  <script src="js/app.js?v=20261212B"></script>
+</body>
+</html>

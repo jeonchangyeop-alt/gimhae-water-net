@@ -13872,7 +13872,8 @@ body.dark-mode .nm-cond-c { background: #0F172A; border-color: #334155; }
 .bs-fac.pl .bs-fac-lbl { font-size: calc(14px * var(--bn-pl, 1)); font-weight: 800; color: #1E3A8A; border-color: #1D4ED8; background: rgba(239, 246, 255, 0.95); }
 
 /* ===================== 7. 수압분석 (자리만, 2026-12-12) ===================== */
-.pa-wrap { flex: 1 1 auto; display: flex; align-items: center; justify-content: center; background: #F1F5F9; }
+.pa-wrap { flex: 1 1 auto; display: flex; align-items: center; justify-content: center; background: #F1F5F9; position: relative; min-height: 0; }
+.pa-frame { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; display: block; background: #fff; }
 .pa-empty { display: flex; flex-direction: column; align-items: center; gap: 8px; color: #475569; text-align: center; padding: 24px; }
 .pa-empty i { font-size: 46px; color: #0EA5E9; }
 .pa-empty b { font-size: 20px; color: #0F172A; }

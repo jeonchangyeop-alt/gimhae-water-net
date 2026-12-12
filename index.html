@@ -23,7 +23,7 @@
     <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0"></script>
     <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.0.1"></script>
     <!-- 커스텀 스타일 -->
-    <link rel="stylesheet" href="css/style.css?v=20261212G">
+    <link rel="stylesheet" href="css/style.css?v=20261212H">
 </head>
 <body>
 
@@ -89,7 +89,7 @@
             </button>
 
             <!-- 대메뉴 7: 수압분석 (2026-12-12 자리만, 직원이 만든 AI 브라우저 프로그램 기능을 옮겨 올 예정) -->
-            <button class="nav-single-btn" id="btnMenuPressure" title="수압분석 (준비 중)">
+            <button class="nav-single-btn" id="btnMenuPressure" title="수압분석 (수압계 자료 분석·수두 분석·결과표·보관함)">
                 <i class="fa-solid fa-gauge-high"></i>
                 <span class="nav-num">7. </span><span>수압분석</span>
             </button>
@@ -2564,16 +2564,15 @@
     </div>
 
     <!-- ============================================================= -->
-    <!-- 뷰 7: [7. 수압분석] (2026-12-12 자리만 만듦)                     -->
-    <!-- 직원이 만든 AI 브라우저 프로그램의 기능을 옮겨 올 예정            -->
+    <!-- 뷰 7: [7. 수압분석] (2026-12-12, 직원이 만든 '스마트 수압 분석 시스템'을 -->
+    <!-- pressure/ 폴더에 그대로 두고 처음 열 때만 iframe 으로 불러옴)       -->
     <!-- ============================================================= -->
     <div id="pressureViewContainer" class="main-viewport-container" style="display:none;">
-        <div class="pa-wrap">
-            <div class="pa-empty">
+        <div class="pa-wrap" id="paWrap">
+            <div class="pa-empty" id="paLoading">
                 <i class="fa-solid fa-gauge-high"></i>
                 <b>7. 수압분석</b>
-                <span>준비 중입니다.</span>
-                <small>직원이 만든 수압분석 AI 프로그램의 기능을 이 화면으로 옮겨 올 예정입니다.</small>
+                <span>불러오는 중…</span>
             </div>
         </div>
     </div>
@@ -3384,7 +3383,7 @@
 <script src="js/blockNotice.js?v=20261212D"></script>
 <script src="js/netAnalysis.js?v=20261204B"></script>
 <script src="js/navGo.js?v=20261211A"></script>
-<script src="js/app.js?v=20261212B"></script>
+<script src="js/app.js?v=20261212C"></script>
 
 <script>
     // 카카오톡 인앱 브라우저 감지 시 안내 및 크롬 전환
