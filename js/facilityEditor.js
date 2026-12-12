@@ -16,6 +16,11 @@
     const LS_CURRENT = 'gis_edit_current_v1' + (IS_DEV ? '_dev' : '');
     const LS_LOCAL_HISTORY = 'gis_edit_local_history_v1' + (IS_DEV ? '_dev' : '');
     const MAX_PHOTOS = 5;
+    // 4.현장조사 화면(body.survey-mode)에서 고친 속성·추가한 시설은 '현장조사 레이어'에 따로 둠 (2026-12-12 사용자 요청)
+    //  · 속성: {BASE}/survey/edits/{fid} = { fields, at, by, count, layer, code, applied? }  → [기존 레이어에 반영] 때 current 로 옮김
+    //  · 추가: added/{id}.sv = 1 (현장조사 화면에서만 보임) → 반영하면 sv 를 지움
+    const LS_SV = 'gis_survey_edits_v1' + (IS_DEV ? '_dev' : '');
+    const svMode = () => document.body.classList.contains('survey-mode');
 
     const esc = (s) => String(s === undefined || s === null ? '' : s)
         .replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
@@ -210,6 +215,14 @@
     function saveLocalCurrent() {
         try { localStorage.setItem(LS_CURRENT, JSON.stringify(current)); } catch (e) {}
     }
+    let svEdits = {};
+    try { svEdits = JSON.parse(localStorage.getItem(LS_SV) || '{}') || {}; } catch (e) { svEdits = {}; }
+    function saveLocalSv() { try { localStorage.setItem(LS_SV, JSON.stringify(svEdits)); } catch (e) {} }
+    // 지금 화면에서 덧씌울 현장조사 수정값 (현장조사 화면 + 아직 반영 안 됨)
+    function svFieldsOf(fid) {
+        const r = svEdits[fid];
+        return svMode() && r && !r.applied && r.fields && Object.keys(r.fields).length ? r.fields : null;
+    }
     function getDb() {
         if (window.__facilityEditDb) return window.__facilityEditDb; // 테스트용 대체 저장소
         try {
@@ -237,7 +250,7 @@
         const prev = addedObjs.get(id);
         const f = prev || { id };
         Object.assign(f, {
-            t: rec.t, auto: rec.auto || {}, init: rec.init || {}, createdAt: rec.createdAt, createdBy: rec.createdBy,
+            t: rec.t, auto: rec.auto || {}, init: rec.init || {}, createdAt: rec.createdAt, createdBy: rec.createdBy, sv: rec.sv ? 1 : 0,
             deleted: rec.deleted || null, _rec: rec, _added: true, _geom: type.geom, _vis: type.vis
         });
         if (type.geom === 'line') {
@@ -258,7 +271,7 @@
     // 수정값까지 반영한 지도 표시용 값(관경 색상·밸브 심볼·관로 라벨)
     function refreshAddedLook(f) {
         const layer = addTypeOf(f.t);
-        const v = { ...originalValues(f, layer, {}), ...((current[f.id] && current[f.id].fields) || {}) };
+        const v = { ...originalValues(f, layer, {}), ...((current[f.id] && current[f.id].fields) || {}), ...(svFieldsOf(f.id) || {}) };
         f.dia = parseFloat(v.dia) || 0;
         if (layer.kind === 'valveNew') { f.cde = v.cde || 'SA200'; f._editCl = v.state === '닫힘'; }
         if (layer.kind === 'leak') f.state = v.state || '미복구';
@@ -311,6 +324,13 @@
                 updateHistoryBadge(selected);
             }
         }, () => { listening = false; });
+        db.ref(BASE + '/survey/edits').on('value', (snap) => {
+            svEdits = snap.val() || {};
+            saveLocalSv();
+            applyAllToMap();
+            if (selected && !selected._draft && ownsPanel(selected)) renderDetail(selected);
+            document.dispatchEvent(new CustomEvent('survey-layer-change'));
+        });
         db.ref(BASE + '/added').on('value', (snap) => {
             addedRaw = snap.val() || {};
             saveLocalAdded();
@@ -365,7 +385,9 @@
     function effectiveValues(f, layer, at) {
         const orig = originalValues(f, layer, at);
         const ed = (current[f.id] && current[f.id].fields) || {};
-        return { orig, eff: { ...orig, ...ed }, edited: ed };
+        const base = { ...orig, ...ed };                 // 기존 레이어 값 (원본 + 반영된 수정)
+        const sv = svFieldsOf(f.id) || {};               // 현장조사 레이어 값 (반영 전)
+        return { orig, eff: { ...base, ...sv }, edited: ed, base, sv };
     }
     function applyToMap(fid, redraw = true) {
         const it = itemById(fid);
@@ -377,8 +399,9 @@
         }
         const layer = layerOf(it);
         // 밸브: 개폐 상태를 고치면 지도 심볼(닫힘 = 빨강 채움)도 바로 바뀜
+        const svf = svFieldsOf(fid);
         if (layer && layer.kind === 'valve') {
-            const st = current[fid] && current[fid].fields && current[fid].fields.state;
+            const st = (svf && svf.state) || (current[fid] && current[fid].fields && current[fid].fields.state);
             if (st === '닫힘') it._editCl = true;
             else if (st === '열림') it._editCl = false;
             else delete it._editCl;
@@ -386,7 +409,7 @@
             return;
         }
         if (!layer || layer.kind !== 'pipe' || !it.pip_lbl) return;
-        const ed = current[fid] && current[fid].fields;
+        const ed = { ...((current[fid] && current[fid].fields) || {}), ...(svf || {}) };
         if (ed && Object.keys(ed).length) {
             const v = { ...originalValues(it, layer, {}), ...ed };
             it._editLbl = `${v.year}/${v.mat}/Ø${v.dia}/L${v.len}/D${v.dep}`;
@@ -405,7 +428,7 @@
         }, 50);
     }
     function applyAllToMap() {
-        Object.keys(current).forEach(fid => applyToMap(fid, false));
+        new Set([...Object.keys(current), ...Object.keys(svEdits)]).forEach(fid => applyToMap(fid, false));
         redrawMap();
     }
 
@@ -542,9 +565,10 @@
         if (!container || !layer) return;
         container.dataset.owner = 'fe:' + f.id; // 다른 창(관리 기록·블록 등)이 덮어쓰면 클라우드 갱신 때 다시 그리지 않음
         const at = attrOf(f, layer);
-        const { orig, eff, edited } = effectiveValues(f, layer, at);
+        const { orig, eff, edited, base, sv } = effectiveValues(f, layer, at);
         const head = headerInfo(f, layer, at);
         const cur = current[f.id];
+        const svRec = svFieldsOf(f.id) ? svEdits[f.id] : null;
         const p = midPoint(f);
         const fields = FIELDS[layer.kind];
         const title = layer.kind === 'consumer' ? (f.name || '수용가') : '';
@@ -552,6 +576,7 @@
         const idText = at.ftr ? `${at.ftr}` : '';
         const fieldHtml = fields.map(fd => {
             const isEdited = !f._draft && Object.prototype.hasOwnProperty.call(edited, fd.key) && String(edited[fd.key]) !== String(orig[fd.key]);
+            const isSv = !f._draft && Object.prototype.hasOwnProperty.call(sv, fd.key) && String(sv[fd.key]) !== String(base[fd.key]);
             let valHtml;
             if (editMode) {
                 if (fd.type === 'select') {
@@ -564,10 +589,10 @@
                 valHtml = `<span class="fe-val">${esc(displayValue(fd, eff[fd.key]))}</span>`;
             }
             return `
-                <div class="fe-item ${isEdited ? 'edited' : ''}">
-                    <span class="fe-label">${esc(fd.label)}${fd.unit && editMode ? ` (${fd.unit})` : ''}${isEdited ? ' <span class="fe-edited-badge">수정</span>' : ''}</span>
+                <div class="fe-item ${isEdited || isSv ? 'edited' : ''} ${isSv ? 'sv-edited' : ''}">
+                    <span class="fe-label">${esc(fd.label)}${fd.unit && editMode ? ` (${fd.unit})` : ''}${isSv ? ' <span class="fe-sv-badge">조사 수정</span>' : isEdited ? ' <span class="fe-edited-badge">수정</span>' : ''}</span>
                     ${valHtml}
-                    ${isEdited ? `<span class="fe-orig">원본 ${esc(displayValue(fd, orig[fd.key]))}</span>` : ''}
+                    ${isSv ? `<span class="fe-orig">기존 레이어 ${esc(displayValue(fd, base[fd.key]))}</span>` : isEdited ? `<span class="fe-orig">원본 ${esc(displayValue(fd, orig[fd.key]))}</span>` : ''}
                 </div>`;
         }).join('');
 
@@ -575,7 +600,8 @@
             <div class="fe-head">
                 <div class="fe-head-row">
                     <span class="fe-layer-tag">${esc(layer.name)}</span>
-                    ${layer.added ? `<span class="fe-new-tag">${f._draft ? '신규 등록' : f._pending ? '저장 전' : '현장 추가'}</span>` : ''}
+                    ${layer.added ? `<span class="fe-new-tag">${f._draft ? '신규 등록' : f._pending ? '저장 전' : f.sv ? '현장조사 추가 · 반영 전' : '현장 추가'}</span>` : ''}
+                    ${svRec ? '<span class="fe-sv-tag" title="4.현장조사에서 고친 값입니다. 현장조사 레이어 창의 [기존 레이어에 반영]으로 관망도에 넣습니다.">현장조사 수정 · 반영 전</span>' : ''}
                     <span class="fe-code">${esc(head.code)}</span>
                     ${head.codeName ? `<span class="fe-code-name">${esc(head.codeName)}</span>` : ''}
                 </div>
@@ -623,6 +649,8 @@
                 최근 수정 ${esc(formatTime(cur.at))} · ${esc(cur.by || '-')}
                 <button type="button" class="fe-link" id="feBtnShowHistory">수정 이력 ${cur.count ? `(${cur.count})` : ''} 보기</button>
             </div>` : ''}
+            ${svRec ? `<div class="fe-last fe-sv-last"><i class="fa-solid fa-clipboard-check"></i> 현장조사 수정 ${esc(formatTime(svRec.at))} · ${esc(svRec.by || '-')} · 관망도(기존 레이어)에는 아직 반영 안 됨</div>` : ''}
+            ${editMode && svMode() && !f.sv && !f._draft ? `<div class="fe-hint fe-sv-hint"><i class="fa-solid fa-clipboard-check"></i> 현장조사 화면에서 고친 값은 <b>현장조사 레이어</b>에 따로 저장됩니다. 관망도에는 [기존 레이어에 반영] 때 들어갑니다.</div>` : ''}
             ${f._draft ? `<div class="fe-hint"><i class="fa-solid fa-circle-info"></i> 주소·소블록·인근 관로는 자동으로 들어갔습니다. 나머지 값을 확인한 뒤 아래에 <b>등록자</b>를 적고 <b>신규 등록 저장</b>을 누르세요.</div>`
                 : editMode ? `<div class="fe-hint"><i class="fa-solid fa-circle-info"></i> 값을 고친 뒤 아래 <b>수정 내용 저장</b>을 누르세요. 원본 값은 그대로 보관됩니다.</div>` : ''}
         `;
@@ -792,6 +820,25 @@
         }
         localStorage.setItem('last_surveyor_name', by);
 
+        // 현장조사 화면: 현장조사 레이어에 따로 저장 (기존 레이어는 그대로)
+        if (svMode() && !f.sv && !f._pending) {
+            const nv = {};
+            Object.keys(changes).forEach(k => { nv[k] = changes[k].to; });
+            const btn0 = document.getElementById('btnSaveSurvey');
+            if (btn0) { btn0.disabled = true; btn0.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> 저장 중…'; }
+            const r = await writeSurveyEdits([{ f, nv }], by, memo, photos);
+            if (btn0) { btn0.disabled = false; btn0.innerHTML = '<i class="fa-solid fa-check"></i> 수정 내용 저장'; }
+            if (r.result === 'error') { alert('저장하지 못했습니다. 잠시 후 다시 시도해 주세요.'); return; }
+            editMode = false;
+            const memoEl = document.getElementById('inputSurveyMemo');
+            if (memoEl) memoEl.value = '';
+            if (window.__clearCurrentPhotos) window.__clearCurrentPhotos();
+            renderDetail(f);
+            updateHistoryBadge(f);
+            alert(`[현장조사 레이어에 저장] ${layer.name} ${at.ftr || f.id}\n${r.summary || '메모'}\n관망도(기존 레이어)에는 [기존 레이어에 반영] 때 들어갑니다.\n${resultMsg(r.result)}`);
+            return;
+        }
+
         const fid = f.id;
         const now = new Date().toISOString();
         const prev = current[fid] || {};
@@ -911,6 +958,7 @@
         const auto = { ...(f.auto || {}) };
         delete auto.addrPending;
         const rec = plain({ t: f.t, auto, init: vals, createdAt: now, createdBy: by });
+        if (svMode()) rec.sv = 1;
         if (layer.geom === 'line') rec.c = f.coordinates.map(p => [r7(p[0]), r7(p[1])]);
         else { rec.lat = r7(f.lat); rec.lng = r7(f.lng); }
         if (memo) rec.memo = memo;
@@ -1122,6 +1170,7 @@
     }
     function addPending(id, rec) {
         pendingAdds[id] = plain(rec);
+        if (svMode()) pendingAdds[id].sv = 1;
         rebuildAdded();
         return addedObjs.get(id) || null;
     }
@@ -1200,6 +1249,20 @@
     function queueAttrs(items, nv, memo) {
         const ES = window.EditSession;
         let n = 0;
+        if (svMode()) {   // 현장조사 화면: 현장조사 레이어에 바로 저장 (저장 전 추가·현장조사 추가는 아래처럼 처음 값을 고침)
+            const direct = items.filter(f => !f._pending && !f.sv);
+            if (direct.length) {
+                const by = (document.getElementById('inputSurveyor')?.value || '').trim() || localStorage.getItem('last_surveyor_name') || (prompt('조사자 이름을 입력해 주세요.') || '').trim();
+                if (!by) return 0;
+                writeSurveyEdits(direct.map(f => ({ f, nv })), by, memo || '', []).then(r => {
+                    if (r.result === 'error') alert('저장하지 못했습니다.');
+                    else if (window.QgEdit) window.QgEdit.say(`현장조사 레이어에 ${r.n}개 저장 · 관망도에는 [기존 레이어에 반영] 때`, 4000);
+                });
+                n += direct.length;
+                items = items.filter(f => f._pending || f.sv);
+                if (!items.length) return n;
+            }
+        }
         items.forEach(f => {
             const layer = layerOf(f);
             if (!layer || !FIELDS[layer.kind]) return;
@@ -1260,9 +1323,149 @@
         return n;
     }
 
+    // ───────────────────────── 현장조사 레이어 (2026-12-12) ─────────────────────────
+    // list = [{ f, nv:{항목:값} }] → survey/edits 에 한꺼번에 저장. 기존 레이어 값과 같아지면 그 항목은 뺌
+    async function writeSurveyEdits(list, by, memo, photos) {
+        const now = new Date().toISOString();
+        const updates = {}, local = {}, sums = [];
+        let n = 0, firstKey = null;
+        list.forEach(({ f, nv }) => {
+            const layer = layerOf(f);
+            if (!layer || !FIELDS[layer.kind]) return;
+            const at = attrOf(f, layer);
+            const { base, eff } = effectiveValues(f, layer, at);
+            const prev = svEdits[f.id] && !svEdits[f.id].applied ? svEdits[f.id] : null;
+            const fields = { ...((prev && prev.fields) || {}) };
+            const changes = {};
+            Object.keys(nv).forEach(k => {
+                if (!FIELDS[layer.kind].some(fd => fd.key === k)) return;
+                const to = String(nv[k] === undefined || nv[k] === null ? '' : nv[k]);
+                const from = String(eff[k] === undefined || eff[k] === null ? '' : eff[k]);
+                if (to === from) return;
+                changes[k] = { from, to, orig: String(base[k] === undefined || base[k] === null ? '' : base[k]) };
+                if (to === changes[k].orig) delete fields[k]; else fields[k] = to;
+            });
+            if (!Object.keys(changes).length && !memo && !(photos || []).length) return;
+            const head = headerInfo(f, layer, at);
+            const label = (k) => (FIELDS[layer.kind].find(x => x.key === k) || {}).label || k;
+            const summary = Object.keys(changes).map(k => `${label(k)} ${changes[k].from || '-'}→${changes[k].to || '-'}`).join(', ') || (memo ? '메모' : '사진');
+            const rec = Object.keys(fields).length ? { fields, at: now, by, count: ((prev && prev.count) || 0) + 1, layer: layer.name, code: head.code } : null;
+            const key = newKey(f.id);
+            if (!firstKey) firstKey = key;
+            updates[BASE + '/survey/edits/' + f.id] = rec;
+            updates[BASE + '/history/' + f.id + '/' + key] = { at: now, by, memo: memo || '', changes, photos: (photos || []).length, layer: layer.name, code: head.code, stage: 'survey' };
+            updates[BASE + '/recent/' + key] = { fid: f.id, at: now, by, layer: layer.name, code: head.code, summary: '[현장조사] ' + summary };
+            local[f.id] = rec;
+            sums.push(summary);
+            n++;
+        });
+        if (!n) return { result: 'none', n: 0, summary: '' };
+        if ((photos || []).length && firstKey) {
+            const urls = [];
+            for (const ph of photos.slice(0, MAX_PHOTOS)) { const u = ph.blob ? await blobToDataUrl(ph.blob) : ph.thumb; if (u) urls.push(u); }
+            updates[BASE + '/photos/' + firstKey] = urls;
+        }
+        const result = await writeUpdates(updates);
+        if (result === 'error') return { result, n: 0 };
+        Object.keys(local).forEach(fid => { if (local[fid]) svEdits[fid] = local[fid]; else delete svEdits[fid]; applyToMap(fid, false); });
+        saveLocalSv();
+        redrawMap();
+        document.dispatchEvent(new CustomEvent('survey-layer-change'));
+        return { result, n, summary: sums.join(' / ') };
+    }
+    // 반영할 현장조사 속성 수정 목록
+    function surveyPendingEdits() {
+        const out = [];
+        Object.keys(svEdits).forEach(fid => {
+            const r = svEdits[fid];
+            if (!r || r.applied || !r.fields || !Object.keys(r.fields).length) return;
+            const f = itemById(fid);
+            const layer = f && layerOf(f);
+            if (!f || !layer) return;
+            const at = attrOf(f, layer);
+            const orig = originalValues(f, layer, at);
+            const base = { ...orig, ...((current[fid] && current[fid].fields) || {}) };
+            const label = (k) => (FIELDS[layer.kind].find(x => x.key === k) || {}).label || k;
+            out.push({ fid, f, layer, rec: r, code: r.code || headerInfo(f, layer, at).code, changes: Object.keys(r.fields).map(k => ({ k, label: label(k), from: base[k] === undefined ? '' : String(base[k]), to: String(r.fields[k]) })) });
+        });
+        return out;
+    }
+    // 기존 레이어(current)에 바로 반영. entries = [{ f, nv, memo, tag, extra:{경로:값} }]
+    async function applyToLayer(entries, by) {
+        const now = new Date().toISOString();
+        const updates = {}, local = {};
+        let n = 0;
+        entries.forEach(({ f, nv, memo, tag, extra }) => {
+            Object.assign(updates, extra || {});
+            const layer = f && layerOf(f);
+            if (!layer || !FIELDS[layer.kind]) return;
+            const at = attrOf(f, layer);
+            const orig = originalValues(f, layer, at);
+            const prev = local[f.id] || current[f.id] || {};
+            const fields = { ...(prev.fields || {}) };
+            const base = { ...orig, ...fields };
+            const changes = {};
+            Object.keys(nv || {}).forEach(k => {
+                const to = String(nv[k] === undefined || nv[k] === null ? '' : nv[k]);
+                if (k.charAt(0) === '_') { if (to) fields[k] = to; else delete fields[k]; return; }   // 내보내기용 표시(_src·_nf…)
+                if (!FIELDS[layer.kind].some(fd => fd.key === k)) return;
+                const from = String(base[k] === undefined || base[k] === null ? '' : base[k]);
+                if (to === from) return;
+                changes[k] = { from, to, orig: String(orig[k] === undefined || orig[k] === null ? '' : orig[k]) };
+                if (to === changes[k].orig) delete fields[k]; else fields[k] = to;
+            });
+            const head = headerInfo(f, layer, at);
+            const label = (k) => (FIELDS[layer.kind].find(x => x.key === k) || {}).label || k;
+            const summary = Object.keys(changes).map(k => `${label(k)} ${changes[k].from || '-'}→${changes[k].to || '-'}`).join(', ') || '표시만';
+            const rec = { fields, at: now, by, count: (prev.count || 0) + 1, layer: layer.name };
+            const key = newKey(f.id);
+            updates[BASE + '/current/' + f.id] = rec;
+            updates[BASE + '/history/' + f.id + '/' + key] = { at: now, by, memo: memo || '', changes, photos: 0, layer: layer.name, code: head.code, applied: tag || '반영' };
+            updates[BASE + '/recent/' + key] = { fid: f.id, at: now, by, layer: layer.name, code: head.code, summary: `[${tag || '반영'}] ${summary}` };
+            local[f.id] = rec;
+            n++;
+        });
+        if (!Object.keys(updates).length) return { result: 'none', n: 0 };
+        const result = await writeUpdates(updates);
+        if (result === 'error') return { result, n: 0 };
+        Object.keys(local).forEach(fid => { current[fid] = local[fid]; });
+        Object.keys(updates).forEach(p => {   // 함께 쓴 현장조사 기록·추가 기록도 기기 쪽에 바로
+            const mSv = p.match(/\/survey\/edits\/([^/]+)(\/applied)?$/);
+            if (mSv) { if (mSv[2]) { if (svEdits[mSv[1]]) svEdits[mSv[1]].applied = updates[p]; } else if (updates[p]) svEdits[mSv[1]] = updates[p]; else delete svEdits[mSv[1]]; }
+            const mCu = p.match(/\/current\/([^/]+)$/);
+            if (mCu && !local[mCu[1]] && updates[p]) current[mCu[1]] = updates[p];
+            const mAd = p.match(/\/added\/([^/]+)(?:\/(sv|deleted))?$/);
+            if (mAd) {
+                if (!mAd[2]) { if (updates[p]) addedRaw[mAd[1]] = updates[p]; }
+                else if (addedRaw[mAd[1]]) { if (updates[p] === null) delete addedRaw[mAd[1]][mAd[2]]; else addedRaw[mAd[1]][mAd[2]] = updates[p]; }
+            }
+        });
+        saveLocalCurrent(); saveLocalSv(); saveLocalAdded();
+        rebuildAdded();
+        applyAllToMap();
+        if (selected && ownsPanel(selected)) renderDetail(selected);
+        document.dispatchEvent(new CustomEvent('survey-layer-change'));
+        return { result, n };
+    }
+    // 화면이 바뀔 때(현장조사 ↔ 다른 화면): 현장조사 덧씌우기·현장조사 추가 보이기를 다시
+    function onModeChange() {
+        Object.keys(svEdits).forEach(fid => applyToMap(fid, false));
+        addedActive.forEach(f => { if (f.sv || svEdits[f.id]) refreshAddedLook(f); });
+        if (selected && ownsPanel(selected) && !selected._draft) renderDetail(selected);
+        redrawMap();
+    }
+
     rebuildAdded();
 
     window.FacilityEditor = {
+        // 현장조사 레이어 (2026-12-12)
+        svMode, writeSurveyEdits, surveyPendingEdits, applyToLayer, onModeChange,
+        surveyAdds: () => addedActive.filter(f => f.sv),
+        surveyEdit: (fid) => svEdits[fid] || null,
+        currentOf: (fid) => current[fid] || null,
+        effective: (f) => { const L = layerOf(f); return L ? effectiveValues(f, L, attrOf(f, L)) : null; },
+        newId: () => 'ADD-' + Date.now().toString(36).toUpperCase() + Math.random().toString(36).slice(2, 5).toUpperCase(),
+        base: () => BASE,
         // 편집 세션 (js/editSession.js)
         layerKeyOf, addPending, patchPending, removePending, buildAddUpdates, commitPending, setAddedPatch,
         isPending: (id) => !!pendingAdds[id],
@@ -1273,7 +1476,8 @@
         itemById,
         handles: (f) => !!layerOf(f),
         // 현장 추가
-        addedFeatures: () => addedActive,
+        addedFeatures: () => (svMode() ? addedActive : addedActive.filter(f => !f.sv)),
+        allAdded: () => addedActive,
         getAdded: (id) => addedObjs.get(id) || null,
         // 레이어 수정(js/layerEdit.js): 위치 이동·삭제를 저장한 뒤 기기 쪽 목록에 바로 반영
         patchAddedLocal: (id, patch) => {

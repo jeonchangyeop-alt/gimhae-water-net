@@ -2724,6 +2724,84 @@ class WaterMapManager {
      * 조사항목 선택·편집 도구처럼 왼쪽 끌기를 다른 일에 쓰는 화면에서도 늘 이동됨 (Space+끌기와 같은 역할).
      * Leaflet 끌기는 왼쪽 단추만 받으므로 직접 처리: 지도판을 CSS 로만 옮기고(_rawPanBy) 놓을 때 moveend 한 번 → 관망 캔버스는 놓은 뒤 1회 렌더링
      */
+    /**
+     * 화면 밖 마커 정리 (2026-12-12 속도 개선): 정수·배수지·가압장·유량계 마커와 그 라벨(약 430개 + 라벨)은
+     * DOM 마커라서 Leaflet 이 확대·축소 애니메이션의 매 프레임마다 모두 위치를 다시 계산하고 배치한다.
+     * 화면(+여백) 밖 마커는 지도에서만 잠시 빼고(묶음 FeatureGroup 에는 그대로 둠 → 켜고 끄기·소분류·편집은 그대로),
+     * 이동·확대가 끝날 때마다 다시 맞춘다. 줌 17 에서 536개 → 약 20~40개만 DOM 에 남음.
+     */
+    _initMarkerCulling() {
+        const mp = this.map;
+        if (!mp) return;
+        let tm = 0;
+        this._cullBusy = false;
+        // 다른 moveend·zoomend 처리(라벨 묶음 켜기 등)가 끝난 뒤 한 번 (rAF 는 백그라운드 탭에서 멈추므로 타이머)
+        const schedule = () => { if (!tm) tm = setTimeout(() => { tm = 0; this._cullMarkers(); }, 0); };
+        this._scheduleCull = schedule;
+        mp.on('moveend zoomend resize', schedule);
+        mp.on('layeradd', (e) => {
+            if (this._cullBusy || !e || !e.layer) return;
+            // 묶음을 다시 켜거나 마커를 새로 넣으면 다음 프레임에 다시 맞춤
+            if (e.layer instanceof L.Marker || e.layer instanceof L.FeatureGroup) schedule();
+        });
+    }
+
+    _cullGroups() {
+        const L1 = this.layers || {}, L2 = this.labelLayers || {};
+        return [L1.reservoirs, L1.boosters, L1.meters, L2.reservoirs, L2.boosters, L2.meters].filter(Boolean);
+    }
+
+    /**
+     * 정수·배수지·가압장·유량계 마커 한 개에 심볼 크기 적용 (applySymbolSize 와 화면 밖 마커 정리가 함께 씀:
+     * 정리로 지도에서 빠졌다 다시 들어온 마커는 아이콘을 새로 만들므로 지금 크기를 다시 넣음)
+     */
+    _applyFacSizeTo(l, kind, val) {
+        if (val === undefined) val = this.symbolSizes && this.symbolSizes.facilities ? this.symbolSizes.facilities[kind] : undefined;
+        if (val === undefined || val === null || val === '') return;
+        if (kind === 'meters') {
+            if (l.setRadius) { l.setRadius(val); return; }
+            const el = l.getElement ? l.getElement() : null;
+            const box = el && el.querySelector('.gis-fac-sym');
+            if (box) {
+                const sz = Math.round(val * 2.6);
+                box.style.width = `${sz}px`;
+                box.style.height = `${sz}px`;
+                el.style.marginLeft = `${-sz / 2}px`;
+                el.style.marginTop = `${-sz / 2}px`;
+            }
+        } else {
+            const el = l.getElement ? l.getElement() : null;
+            const iconDiv = el && el.querySelector('div');
+            if (iconDiv) {
+                iconDiv.style.width = `${val}px`;
+                iconDiv.style.height = `${val}px`;
+            }
+        }
+    }
+
+    _cullMarkers() {
+        const mp = this.map;
+        if (!mp || !mp._loaded) return;
+        // 회전 중(모바일)에는 화면 범위가 비스듬해서 여백을 넓게
+        const bearing = typeof mp.getBearing === 'function' ? mp.getBearing() : 0;
+        const b = mp.getBounds().pad(bearing ? 1.0 : 0.6);
+        this._cullBusy = true;
+        try {
+            const L1 = this.layers || {};
+            this._cullGroups().forEach(g => {
+                const on = mp.hasLayer(g);
+                const kind = g === L1.meters ? 'meters' : g === L1.reservoirs ? 'reservoirs' : g === L1.boosters ? 'boosters' : null;
+                g.eachLayer(m => {
+                    if (!m.getLatLng) return;
+                    const inV = on && b.contains(m.getLatLng());
+                    if (inV) {
+                        if (!m._map) { mp.addLayer(m); if (kind) this._applyFacSizeTo(m, kind); }
+                    } else if (m._map && on) mp.removeLayer(m);
+                });
+            });
+        } finally { this._cullBusy = false; }
+    }
+
     _initMiddlePan() {
         const mp = this.map, c = mp && mp.getContainer();
         if (!c) return;
@@ -2926,6 +3004,7 @@ class WaterMapManager {
         // 확대·축소는 손가락(핀치)·마우스 휠·더블클릭으로 하므로 +/- 버튼은 두지 않음 (2026-11-30 사용자 요청)
         this._initMiddlePan();
         window.gisFineWheel(this.map, 0.1);
+        this._initMarkerCulling();
 
         if (rotateAvailable) {
             this._initRotationGestureThreshold();
@@ -3031,6 +3110,8 @@ class WaterMapManager {
         // 1. 지도 좌클릭: 컨텍스트 메뉴 닫기 및 시설물 원클릭 선택 / 로드뷰 모드 연동
         this.map.on('click', (e) => {
             this.hideContextMenu();
+            // 4.현장조사 수압측정: 지점 찍기 / 지점 누르기 (js/pressureSurvey.js)
+            if (window.PressureSurvey && window.PressureSurvey.onMapClick(e)) return;
             if (window.__gisToolBusy && window.__gisToolBusy()) return;
             if (this.isRoadviewMode) {
                 this.openRoadview(e.latlng.lat, e.latlng.lng);
@@ -4761,41 +4842,8 @@ class WaterMapManager {
                 this.layers.blocks.eachLayer(l => {
                     if (l.setStyle) l.setStyle({ fillOpacity: val });
                 });
-            } else if (subtype === 'meters' && this.layers.meters) {
-                this.layers.meters.eachLayer(l => {
-                    if (l.setRadius) { l.setRadius(val); return; }
-                    const el = l.getElement ? l.getElement() : null;
-                    const box = el && el.querySelector('.gis-fac-sym');
-                    if (box) {
-                        const sz = Math.round(val * 2.6);
-                        box.style.width = `${sz}px`;
-                        box.style.height = `${sz}px`;
-                        el.style.marginLeft = `${-sz / 2}px`;
-                        el.style.marginTop = `${-sz / 2}px`;
-                    }
-                });
-            } else if (subtype === 'reservoirs' && this.layers.reservoirs) {
-                this.layers.reservoirs.eachLayer(m => {
-                    const el = m.getElement ? m.getElement() : null;
-                    if (el) {
-                        const iconDiv = el.querySelector('div');
-                        if (iconDiv) {
-                            iconDiv.style.width = `${val}px`;
-                            iconDiv.style.height = `${val}px`;
-                        }
-                    }
-                });
-            } else if (subtype === 'boosters' && this.layers.boosters) {
-                this.layers.boosters.eachLayer(m => {
-                    const el = m.getElement ? m.getElement() : null;
-                    if (el) {
-                        const iconDiv = el.querySelector('div');
-                        if (iconDiv) {
-                            iconDiv.style.width = `${val}px`;
-                            iconDiv.style.height = `${val}px`;
-                        }
-                    }
-                });
+            } else if (['meters', 'reservoirs', 'boosters'].includes(subtype) && this.layers[subtype]) {
+                this.layers[subtype].eachLayer(l => this._applyFacSizeTo(l, subtype, val));
             }
         }
 

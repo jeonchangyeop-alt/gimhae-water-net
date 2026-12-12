@@ -192,6 +192,7 @@
             ctx.stroke(path);
         }
         ctx.restore();
+        if (mode && window.PressureSurvey) window.PressureSurvey.draw(ctx, o);
     }
 
     // ───────────────────────── 선택 모드 (QGIS 방식: 끌어서 사각형, 2026-12-04) ─────────────────────────
@@ -1037,6 +1038,8 @@
         updateLegend();
         renderTaskList();
         syncSelLayer();
+        if (window.FacilityEditor && window.FacilityEditor.onModeChange) window.FacilityEditor.onModeChange();
+        document.dispatchEvent(new CustomEvent('survey-mode-change', { detail: { on } }));
         redraw();
     }
 

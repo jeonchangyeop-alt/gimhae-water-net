@@ -529,6 +529,7 @@
                 <button type="button" class="nm-top-btn" data-act="ledger"><i class="fa-solid fa-book"></i><span>대장</span></button>
                 <button type="button" class="nm-top-btn" data-act="import"><i class="fa-solid fa-file-import"></i><span>가져오기</span></button>
                 <button type="button" class="nm-top-btn" data-act="shp" title="관리 레이어를 SHP 로 내보내기 (레이어·점·선마다 파일)"><i class="fa-solid fa-file-export"></i><span>SHP</span></button>
+                <button type="button" class="nm-top-btn nm-top-apply" data-act="apply" title="관망도보완(관종·관경·심도, 새 관로·밸브)·경계밸브현황(개폐·구경·회전수)을 관망도 기존 레이어에 반영"><i class="fa-solid fa-file-circle-check"></i><span>반영</span></button>
             </div>
             <div class="nm-active-note">조서·대장 대상: <b style="color:${layerColor(activeLayer || kind)}">${esc(layerName(activeLayer || kind))}</b> <small>(아래 레이어 이름을 눌러 바꿈)</small></div>
             <input type="search" class="nm-search" id="nmSearch" placeholder="관리번호·주소·블록 검색" value="${esc(searchText)}">
@@ -544,6 +545,7 @@
             if (a === 'summary') openReport('summary');
             else if (a === 'ledger') openReport('ledger');
             else if (a === 'import') openImport(activeLayer && activeLayer !== 'aging' ? activeLayer : null);
+            else if (a === 'apply') { if (window.LayerApply) window.LayerApply.open('manage'); }
             else if (a === 'shp') openShpDialog(KINDS[activeLayer] ? [activeLayer + ':ln', activeLayer + ':pt'] : null);
         });
         box.querySelectorAll('[data-sel]').forEach(b => b.onclick = () => {

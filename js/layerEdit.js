@@ -550,8 +550,14 @@
     }
 
     // 지도의 시설물 객체 → 편집 대상
+    let svNoteAt = 0;
     function targetFor(it) {
         if (!it) return null;
+        // 4.현장조사 화면: 기존 레이어 시설의 이동·삭제는 하지 않음 (현장조사 레이어는 따로, 2026-12-12)
+        if (document.body.classList.contains('survey-mode') && !(it._added && it.sv)) {
+            if (Date.now() - svNoteAt > 3000) { svNoteAt = Date.now(); const t = '현장조사 화면에서는 기존 레이어 시설을 옮기거나 지우지 않습니다 (관망도 화면에서). 현장조사에서 추가한 것만 고칠 수 있습니다.'; if (window.QgEdit && window.QgEdit.say) window.QgEdit.say(t, 4000); else alert(t); }
+            return null;
+        }
         if (it._added) {
             const L0 = window.FacilityEditor && window.FacilityEditor.layerOf(it);
             return { kind: it._geom === 'line' ? 'line' : 'point', src: 'added', id: it.id, item: it, layerName: (L0 && L0.name) || '현장 추가' };

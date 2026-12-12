@@ -5,6 +5,23 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>스마트 수압 분석 시스템</title>
   <link rel="stylesheet" href="css/style.css?v=20261212A">
+  <style>/* [김해 관망관리 반영 2026-12-12] 현장조사 수압자료 */
+    .svlink-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:12px}
+    .svlink-n{display:inline-block;min-width:18px;padding:0 5px;margin-left:4px;border-radius:9px;background:rgba(255,255,255,.3);font-size:11px}
+    .svlink-hint{font-size:12px;color:#64748b}
+    .svlink-back{position:fixed;inset:0;background:rgba(15,23,42,.45);display:flex;align-items:center;justify-content:center;z-index:9999}
+    .svlink-card{background:#fff;color:#0f172a;border-radius:12px;width:min(620px,94vw);max-height:84vh;display:flex;flex-direction:column;box-shadow:0 20px 50px rgba(0,0,0,.3)}
+    .svlink-head{display:flex;justify-content:space-between;align-items:center;padding:12px 16px;border-bottom:1px solid #e2e8f0}
+    .svlink-x{border:0;background:none;font-size:16px;cursor:pointer}
+    .svlink-note{padding:8px 16px;font-size:12px;color:#475569}
+    .svlink-all{padding:0 16px 6px;font-size:12px}
+    .svlink-list{overflow:auto;padding:0 12px 8px}
+    .svlink-row{display:grid;grid-template-columns:20px auto 1fr;gap:2px 8px;align-items:center;padding:7px 6px;border-bottom:1px solid #f1f5f9;font-size:13px;cursor:pointer}
+    .svlink-row small{grid-column:2/4;color:#64748b;font-size:11px}
+    .svlink-row em{color:#16a34a;font-style:normal}
+    .svlink-empty{padding:24px 16px;color:#64748b;font-size:13px}
+    .svlink-foot{display:flex;justify-content:flex-end;gap:8px;padding:10px 16px;border-top:1px solid #e2e8f0}
+  </style>
 </head>
 <body>
 
@@ -1159,5 +1176,7 @@
   <script src="js/archive.js?v=20261212B"></script>
   <!-- 애플리케이션 메인 로직 -->
   <script src="js/app.js?v=20261212B"></script>
+  <!-- [김해 관망관리 반영 2026-12-12] 4.현장조사 수압측정 자료 불러오기 -->
+  <script src="js/surveyLink.js?v=20261212C"></script>
 </body>
 </html>

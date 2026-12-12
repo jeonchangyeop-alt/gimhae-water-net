@@ -231,6 +231,8 @@
         { key: 'valves', name: '밸브류' },
         { key: 'billingConsumers', name: '부과수용가' },
         { key: 'reservoirs', name: '정수장_배수지' },
+        { key: 'boosters', name: '가압장 (원본 DB 형식만)' },
+        { key: 'meters', name: '유량계 (원본 DB 형식만)' },
         { key: 'added', name: '현장추가' }
     ];
     function pipeLayer(list, name, mode) {
@@ -314,8 +316,9 @@
                     <label><input type="radio" name="gxFmt" value="geojson"> GeoJSON (기존)</label></div></div>
                 <div class="svm-row"><span class="svm-lbl">기준</span><div class="svm-seg">
                     <label><input type="radio" name="gxMode" value="cur" checked> 현장 수정 반영</label>
-                    <label><input type="radio" name="gxMode" value="orig"> 원본 그대로</label></div></div>
-                <div class="svm-note">원본 그대로: 위치 이동·삭제·블록 경계 수정 전의 데이터셋 값입니다. 현장 수정 반영: 지금 지도에 보이는 상태이며, 수정한 항목에는 EDITED=Y 가 붙습니다.</div>
+                    <label><input type="radio" name="gxMode" value="orig"> 원본 그대로</label>
+                    <label title="원본 DBF 의 필드·값을 그대로 쓰고, 기존 레이어에 반영된 수정만 맞는 필드에 넣음"><input type="radio" name="gxMode" value="db"> 원본 DB 형식</label></div></div>
+                <div class="svm-note">원본 그대로: 위치 이동·삭제·블록 경계 수정 전의 데이터셋 값입니다. 현장 수정 반영: 지금 지도에 보이는 상태이며, 수정한 항목에는 EDITED=Y 가 붙습니다.<br><b>원본 DB 형식</b>: 원본 SHP 의 DBF 필드(FTR_CDE·MOP_CDE·STD_DIP… 전부)를 그대로 내보내고, 기존 레이어에 반영된 수정값을 맞는 필드에 넣습니다(관종→MOP_CDE·PIP_LBL, 개폐→OFF_CDE·OP/CL 등). 바꾼 칸은 zip 안 수정내역.csv. 현장조사 레이어(반영 전)는 빠집니다.</div>
                 <div class="svm-seg" id="gxLayers" style="flex-direction:column;gap:4px">${EXPORT_LAYERS.map(l => `<label><input type="checkbox" value="${l.key}" ${['blocks', 'pipesLm', 'pipesLm2', 'valves'].includes(l.key) ? 'checked' : ''}> ${esc(l.name)}</label>`).join('')}</div>
                 <div class="svm-note" id="gxMsg">좌표계 EPSG:5187(원본과 같음), 한글은 UTF-8 입니다.</div>
             </div>
@@ -337,6 +340,17 @@
             if (!keys.length) { alert('내보낼 레이어를 고르세요.'); return; }
             const msg = wrap.querySelector('#gxMsg');
             const btn = wrap.querySelector('#gxRun');
+            if (mode === 'db') {
+                if (!window.OrigExport) { alert('원본 DB 형식 도구를 불러오지 못했습니다.'); return; }
+                btn.disabled = true;
+                try {
+                    const t0 = performance.now();
+                    const r = await window.OrigExport.run(keys.filter(k => k !== 'added'), (t) => { msg.textContent = t; });
+                    msg.textContent = `완료 (${((performance.now() - t0) / 1000).toFixed(1)}초) · 바꾼 칸 ${r.changes}개${r.miss.length ? ' · 원본 DB 없음: ' + r.miss.join(', ') : ''}`;
+                    setTimeout(close, 2500);
+                } catch (e) { console.error(e); msg.textContent = '내보내기에 실패했습니다: ' + e.message; btn.disabled = false; }
+                return;
+            }
             btn.disabled = true;
             msg.textContent = '속성 자료를 준비하는 중…';
             try {
