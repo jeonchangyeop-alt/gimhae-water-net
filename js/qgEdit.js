@@ -3,8 +3,9 @@
  *
  * [+] 버튼을 누르면 옆으로 도구 막대가 펼쳐지고, 다시 누를 때까지 그대로 있음.
  *   ✏ 편집 전환   : 레이어 창에서 이름을 눌러 고른 레이어(현재 레이어)를 편집 상태로 켜고 끔 → 레이어 줄에 연필 표시
- *   점 객체 추가   : 점 레이어(밸브류·부과 수용가·누수지점)에 새로 찍기          → js/fieldAdd.js
- *   선 객체 추가   : 선 레이어(상수관로 LM·급수관로)에 새로 그리기               → js/fieldAdd.js
+ *   점 객체 추가   : 점 레이어(밸브류·부과 수용가·누수지점·정수·배수지·가압장·유량계 …)에 새로 찍기 → js/fieldAdd.js
+ *   선 객체 추가   : 선 레이어(상수관로 LM·LM2·급수관로 …)에 새로 그리기                          → js/fieldAdd.js
+ *   (레이어 목록과 모양은 map.js gisEditLayers() 한 곳, 새 레이어도 점이면 점·선이면 선으로 편집됨 2026-12-12)
  *   폴리곤 추가    : 블록경계에 새 블록 그리기                                   → js/layerEdit.js (draw)
  *   꼭지점 도구    : 편집 중인 레이어 것만 골라 점 이동·삭제, 선·블록 꼭지점 수정 → js/layerEdit.js (pick)
  *   스냅           : 꼭지점·선에 붙이기 (fieldAdd·layerEdit 같이 켜고 끔)
@@ -18,16 +19,16 @@
     const $ = (id) => document.getElementById(id);
     const mm = () => window.mapManager;
 
-    // 레이어별 편집 가능 기능: add = fieldAdd 종류(점·선) 또는 'block'(폴리곤)
-    const CAPS = {
-        valves: { geom: 'point', add: 'valve' },
-        billing: { geom: 'point', add: 'consumer' },
-        fieldLeaks: { geom: 'point', add: 'leak' },
-        pipesLm: { geom: 'line', add: 'lm' },
-        pipesLm2: { geom: 'line', add: null },      // LM2 는 새로 그리기 종류가 없어 꼭지점 수정만
-        servicePipes: { geom: 'line', add: 'sp' },
-        blocks: { geom: 'polygon', add: 'block' }
-    };
+    // 레이어별 편집 가능 기능 (2026-12-12): map.js gisEditLayers() 목록에서 모양을 읽음
+    //  점 레이어 → 점 추가·이동·삭제, 선 레이어 → 선 추가·꼭지점 수정·삭제, 블록경계 → 폴리곤
+    //  add = fieldAdd 종류(밸브·수용가·누수·LM·급수관은 전용 입력창), 나머지는 'g:레이어키'(명칭·비고, LM2 는 관로 항목)
+    //  정수·배수지·가압장·유량계와 앞으로 들어올 레이어도 같은 방식 (예전에는 '편집할 수 없습니다')
+    function capFor(key) {
+        const e = window.gisEditLayerOf ? window.gisEditLayerOf(key) : null;
+        if (!e) return null;
+        if (e.geom === 'polygon') return e.layer === 'blocks' ? { geom: 'polygon', add: 'block' } : null;
+        return { geom: e.geom, add: e.add || ('g:' + key) };
+    }
 
     // QGIS 아이콘을 본뜬 작은 그림
     const STAR = '<path d="M18.5 1.5l1.1 2.4 2.6.3-1.9 1.8.5 2.6-2.3-1.3-2.3 1.3.5-2.6-1.9-1.8 2.6-.3z" fill="#FFD43B" stroke="#B7791F" stroke-width=".8"/>';
@@ -59,7 +60,7 @@
     const capOf = (key) => {
         if (!key) return null;
         if (key.startsWith('nm:')) { const N = nm(); return N && N.KINDS && N.KINDS[key.slice(3)] ? { geom: 'both', add: 'nm', nm: key.slice(3) } : null; }
-        return CAPS[key] || null;
+        return capFor(key);
     };
     const layerName = (key) => {
         if (key && key.startsWith('nm:')) {
@@ -125,13 +126,13 @@
         host.style.setProperty('--qg-bottom', Math.round(bar.offsetTop + bar.offsetHeight / 2) + 'px');
     }
 
-    function say(t) {
+    function say(t, ms) {
         const m = $('qgEditMsg');
         if (!m) return;
         m.textContent = t;
         m.style.display = 'block';
         clearTimeout(msgTimer);
-        msgTimer = setTimeout(() => { m.style.display = 'none'; }, 3200);
+        msgTimer = setTimeout(() => { m.style.display = 'none'; }, ms || 3200);
     }
 
     // 돌아가는 도구 끝내기 (그린 내용이 있으면 물어봄) → 끝냈으면 true
@@ -203,7 +204,12 @@
         if (!key || !editing.has(key)) { say(key ? `먼저 ✏ 로 '${layerName(key)}' 편집을 켜세요` : '레이어 창에서 레이어를 고른 뒤 ✏ 로 편집을 켜세요'); return; }
         const cap = capOf(key);
         const now = tool();
-        if (now === kind) { stopTools(true); sync(); return; }   // 같은 도구를 다시 누르면 끔
+        if (now === kind) {
+            // 선을 그리는 중(꼭지점 2개 이상)에 선 도구를 다시 누르면 완료, 아니면 끔
+            const F = fa(), st = F && F.isDrawing && F.isDrawing() ? F._state() : null;
+            if (kind === 'line' && st && st.pts && st.pts.length >= 2) { F.finish(); sync(); return; }
+            stopTools(true); sync(); return;
+        }
         if (!stopTools(true)) return;
         toolLayer = key;
         if (cap.nm) {
@@ -216,6 +222,10 @@
         if (kind === 'point' || kind === 'line') {
             if (cap.geom !== kind || !cap.add) return;
             fa() && fa().start(cap.add);
+            const touch = (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) || ('ontouchstart' in window);
+            say(kind === 'point' ? '지도에서 위치를 누르면 바로 입력창이 열립니다 · Esc 취소'
+                : touch ? '꼭지점을 차례로 누르고, 선 도구를 다시 누르면 완료'
+                : '꼭지점을 차례로 누르고, 두 번 누르기·오른쪽 클릭·Enter 또는 선 도구를 다시 누르면 완료 · Backspace 되돌리기 · Esc 취소', 6000);
         } else if (kind === 'polygon') {
             if (cap.geom !== 'polygon') return;
             le() && le().start('block');
@@ -313,6 +323,6 @@
         editing: () => [...editing],
         isEditing: (key) => editing.has(key),
         pencilSvg: ICONS.pencilSmall,
-        _caps: CAPS
+        capOf: (key) => capOf(key)
     };
 })();

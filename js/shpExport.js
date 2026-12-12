@@ -285,14 +285,14 @@
                 { name: 'DIA', label: '구경', type: 'N' }, { name: 'USE_M3', label: '월 사용량(m³)', type: 'N', dec: 1 }, { name: 'DAY_M3', label: '일평균(m³)', type: 'N', dec: 1 }, { name: 'CLS', label: '상태', type: 'C' }, { name: 'DELETED', label: '현장 삭제 표시', type: 'C' }] };
         }
         if (key === 'reservoirs') {
-            return { name: def.name, type: 'point', features: (g.reservoirs || []).filter(r => r.lat).map(r => ({ g: [r.lat, r.lng], p: { ID: r.id, NAME: r.name, CDE: r.cde || '', HWL: (r.info || {}).hwl, LWL: (r.info || {}).lwl, VOL: (r.info || {}).vol } })),
+            return { name: def.name, type: 'point', features: (g.reservoirs || []).filter(r => r.lat && (mode === 'orig' || !r._deleted)).map(r => ({ g: mode === 'orig' && r._origGeom ? [r._origGeom.lat, r._origGeom.lng] : [r.lat, r.lng], p: { ID: r.id, NAME: r.name, CDE: r.cde || '', HWL: (r.info || {}).hwl, LWL: (r.info || {}).lwl, VOL: (r.info || {}).vol } })),
                 fields: [{ name: 'ID', label: '항목 번호', type: 'C' }, { name: 'NAME', label: '시설명', type: 'C' }, { name: 'CDE', label: '코드(SA113 정수장/SA114 배수지)', type: 'C' }, { name: 'HWL', label: 'H.W.L(EL.m)', type: 'N', dec: 2 }, { name: 'LWL', label: 'L.W.L(EL.m)', type: 'N', dec: 2 }, { name: 'VOL', label: '시설용량(m³)', type: 'N' }] };
         }
         if (key === 'added') {
             const list = FE ? FE.addedFeatures() : [];
             const fields = [{ name: 'ID', label: '현장 추가 ID', type: 'C' }, { name: 'TYPE', label: '종류', type: 'C' }, { name: 'ADDR', label: '주소', type: 'C' }, { name: 'BLK', label: '블록', type: 'C' }, { name: 'INFO', label: '입력값(JSON)', type: 'C' }, { name: 'REG_DATE', label: '등록일', type: 'C' }, { name: 'REG_BY', label: '등록자', type: 'C' }];
             const TN = { lm: '상수관로', sp: '급수관로', valve: '밸브', leak: '누수지점', consumer: '수용가' };
-            const f = (a) => ({ g: a._geom === 'line' ? a.coordinates : [a.lat, a.lng], p: { ID: a.id, TYPE: TN[a.t] || a.t, ADDR: (a.auto || {}).road || (a.auto || {}).parcel || '', BLK: (a.auto || {}).blk || '', INFO: JSON.stringify(a.init || {}), REG_DATE: String(a.createdAt || '').slice(0, 10), REG_BY: a.createdBy || '' } });
+            const f = (a) => ({ g: a._geom === 'line' ? a.coordinates : [a.lat, a.lng], p: { ID: a.id, TYPE: TN[a.t] || ((FE.addTypeOf && FE.addTypeOf(a.t)) || {}).name || a.t, ADDR: (a.auto || {}).road || (a.auto || {}).parcel || '', BLK: (a.auto || {}).blk || '', INFO: JSON.stringify(a.init || {}), REG_DATE: String(a.createdAt || '').slice(0, 10), REG_BY: a.createdBy || '' } });
             return [
                 { name: '현장추가_점', type: 'point', fields, features: list.filter(a => a._geom === 'point').map(f) },
                 { name: '현장추가_선', type: 'line', fields, features: list.filter(a => a._geom === 'line').map(f) }

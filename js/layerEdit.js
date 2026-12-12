@@ -78,16 +78,11 @@
     }
 
     // ───────────────────────── 원본 시설물: 위치 이동·삭제 반영 ─────────────────────────
-    const LAYER_OF_PREFIX = [
-        ['LM2-', 'pipesLm2', 'spatialIndexLm2', '상수관로(LM2)'],
-        ['LM-', 'pipesLm', 'spatialIndexLm', '상수관로(LM)'],
-        ['SP-', 'servicePipes', 'spatialIndexSp', '급수관로'],
-        ['VLV-', 'valves', 'spatialIndexValves', '밸브류'],
-        ['BIL-', 'billingConsumers', 'spatialIndexBilling', '부과 수용가']
-    ];
+    // 레이어 목록은 map.js gisEditLayers() 한 곳 (정수·배수지·가압장·유량계·앞으로 들어올 레이어 포함, 2026-12-12)
+    //  → [ID 앞글자, gisData 키, 공간 색인(없으면 null), 레이어 이름, 레이어 키]
     function prefixInfo(id) {
-        id = String(id || '');
-        return LAYER_OF_PREFIX.find(p => id.startsWith(p[0])) || null;
+        const e = window.gisEditLayerById ? window.gisEditLayerById(id) : null;
+        return e && e.data ? [e.prefix, e.data, e.grid || null, e.name, e.layer] : null;
     }
     // 항목 번호(LM-12) = 데이터셋 배열 순서 + 1 → 바로 찾음 (번호가 어긋난 경우만 훑어봄)
     function datasetItem(id) {
@@ -104,13 +99,14 @@
         const m = mm(), info = prefixInfo(id);
         const it = datasetItem(id);
         if (!m || !info || !it) return;
-        const grid = m[info[2]];
-        if (!grid) return;
+        const grid = info[2] ? m[info[2]] : null;   // 공간 색인이 없는 레이어(마커·새 레이어)는 항목 값만 바꿈
+        if (info[2] && !grid) return;
         const point = isPointItem(it);
         if (!it._origGeom) it._origGeom = point ? { lat: it.lat, lng: it.lng } : { c: it.coordinates };
-        if (!it._idxOut) grid.remove(it);
+        if (grid && !it._idxOut) grid.remove(it);
         it._idxOut = true;
-        if (rec && rec.deleted) { it._deleted = true; return; }
+        markerChanged.add(info[4]);
+        if (rec && rec.deleted) { it._deleted = true; it._geomEdited = true; return; }
         it._deleted = false;
         const g = rec || it._origGeom;
         if (point) {
@@ -119,16 +115,40 @@
                 const n = window.gisProjectLatLngToNorm(it.lat, it.lng);
                 it._nx = n[0]; it._ny = n[1];
             }
-            grid.insertPoint(it, it.lat, it.lng);
+            if (grid) grid.insertPoint(it, it.lat, it.lng);
         } else {
             const cs = (g.c || []).map(p => [Number(p[0]), Number(p[1])]);
             if (cs.length < 2) return;
             it.coordinates = cs;
             if (typeof window.gisPreprojectCoords === 'function') it._normCoords = window.gisPreprojectCoords(cs);
-            grid.insertPoly(it, cs);
+            if (grid) grid.insertPoly(it, cs);
         }
         it._idxOut = false;
         it._geomEdited = !!rec;
+    }
+    // 마커로 그리는 레이어(정수·배수지·가압장·유량계)는 항목 위치를 바꾼 뒤 마커·라벨을 옮김
+    const markerChanged = new Set();
+    function syncMarkers(m) {
+        if (!markerChanged.size) return;
+        const keys = [...markerChanged];
+        markerChanged.clear();
+        const g = m.gisData || {};
+        keys.forEach(k => {
+            const e = window.gisEditLayerOf ? window.gisEditLayerOf(k) : null;
+            if (!e || !e.marker || !Array.isArray(g[e.data])) return;
+            const grp = m.layers && m.layers[k];
+            g[e.data].forEach(it => {
+                const mk = window.gisMarkerOf ? window.gisMarkerOf(it) : null;
+                if (!mk) return;
+                if (it._deleted) { if (grp && grp.hasLayer(mk)) grp.removeLayer(mk); return; }
+                const ll = mk.getLatLng();
+                if (Math.abs(ll.lat - it.lat) > 1e-10 || Math.abs(ll.lng - it.lng) > 1e-10) mk.setLatLng([it.lat, it.lng]);
+                if (grp && !grp.hasLayer(mk) && k !== 'reservoirs') grp.addLayer(mk);
+            });
+            if (k === 'reservoirs' && m.applyReservoirSubVisibility) m.applyReservoirSubVisibility();   // 소분류 켜짐 + 라벨
+            else if (k === 'boosters' && m.renderBoosterLabels) m.renderBoosterLabels();
+            else if (k === 'meters' && m.renderMeterLabels) m.renderMeterLabels();
+        });
     }
     let appliedGeom = {};
     function applyAllGeom() {
@@ -140,6 +160,7 @@
             if (JSON.stringify(a || null) === JSON.stringify(b || null)) return;
             applyGeom(id, b || null); // b 가 없으면(되돌림) 원래 위치로
         });
+        syncMarkers(m);
         appliedGeom = JSON.parse(JSON.stringify(geomRaw || {}));
         if (m.gisCanvasLayer) m.gisCanvasLayer.redraw();
         return true;
@@ -533,7 +554,7 @@
         const info = prefixInfo(it.id);
         if (!info) return null;
         const point = isPointItem(it);
-        return { kind: point ? 'point' : 'line', src: 'orig', id: it.id, item: it, layerName: point && /^VLV-/.test(it.id) ? (it.cat || '밸브') : info[3] };
+        return { kind: point ? 'point' : 'line', src: 'orig', id: it.id, item: it, layerName: point && /^VLV-/.test(it.id) ? (it.cat || '밸브') : info[3], layerKey: info[4] };
     }
     function pickAt(ll) {
         const m = mm();
@@ -952,7 +973,8 @@
      * 대상 1개의 위치·모양 저장 내용을 updates 에 넣고, 저장 뒤 기기 쪽에 반영할 함수를 돌려줌
      */
     async function buildSave(t, geom, by, now, updates, excludeIds) {
-        let summary = t.kind === 'line' ? '관로 모양 수정' : '위치 이동';
+        const pipe = /^(LM2?-|SP-)/.test(t.id) || /^(lm|sp|g:pipes)/.test((t.item && t.item.t) || '');
+        let summary = t.kind === 'line' ? (pipe ? '관로 모양 수정' : '선 모양 수정') : '위치 이동';
         if (t.src === 'orig') {
             const rec = t.kind === 'point'
                 ? { lat: r7(geom.lat), lng: r7(geom.lng), at: now, by }
@@ -1004,7 +1026,11 @@
         applyAllGeom();
         refreshBlocksOnMap();
     }
-    function nameOf(t) { return t.kind === 'block' ? `블록 '${t.item.name}'` : `${t.layerName} ${t.id}`; }
+    function nameOf(t) {
+        if (t.kind === 'block') return `블록 '${t.item.name}'`;
+        const e = t.src === 'orig' && window.gisEditLayerById ? window.gisEditLayerById(t.id) : null;
+        return `${t.layerName} ${t.id}${e && e.marker && t.item.name ? ' (' + t.item.name + ')' : ''}`;
+    }
 
     async function saveEdit() {
         if (!ed) return;

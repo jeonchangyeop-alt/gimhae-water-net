@@ -989,6 +989,87 @@ function gisPolylabel(ring, precision = 2) {
  * QGIS 표준 밸브류 SA코드별 특화 심볼 렌더러 (사용자 제공 도식 100% 일치)
  */
 /**
+ * 편집할 수 있는 GIS 레이어 목록 (2026-12-12, [+] 편집 막대·꼭지점 도구·현장 추가가 함께 씀)
+ *  layer = 레이어 창 키(data-layer), data = gisData 키, prefix = 항목 ID 앞글자, grid = 공간 색인, geom = point | line | polygon
+ *  add = 현장 추가 전용 종류(fieldAdd.js). 없으면 'g:레이어키' 로 일반 점·선 추가(명칭·비고 입력).
+ *  marker = 캔버스가 아니라 Leaflet 마커로 그리는 레이어(정수·배수지·가압장·유량계).
+ * 새 레이어는 여기 한 줄을 더하면 되고, 한 줄이 없어도 레이어 창에 체크박스가 있고 gisData[레이어키] 자료가 있으면
+ * 첫 항목 모양(lat·lng → 점, 좌표 배열 → 선)으로 알아내 점은 점으로, 선은 선으로 편집됩니다.
+ */
+const GIS_EDIT_LAYERS = [
+    { layer: 'pipesLm', data: 'pipesLm', prefix: 'LM-', grid: 'spatialIndexLm', name: '상수관로(LM)', geom: 'line', add: 'lm' },
+    { layer: 'pipesLm2', data: 'pipesLm2', prefix: 'LM2-', grid: 'spatialIndexLm2', name: '상수관로(LM2)', geom: 'line' },
+    { layer: 'servicePipes', data: 'servicePipes', prefix: 'SP-', grid: 'spatialIndexSp', name: '급수관로', geom: 'line', add: 'sp' },
+    { layer: 'valves', data: 'valves', prefix: 'VLV-', grid: 'spatialIndexValves', name: '밸브류', geom: 'point', add: 'valve' },
+    { layer: 'billing', data: 'billingConsumers', prefix: 'BIL-', grid: 'spatialIndexBilling', name: '부과 수용가', geom: 'point', add: 'consumer' },
+    { layer: 'fieldLeaks', name: '누수지점', geom: 'point', add: 'leak' },
+    { layer: 'reservoirs', data: 'reservoirs', prefix: 'RES-', name: '정수·배수지', geom: 'point', marker: true, sym: (it) => (it && it.cde === 'SA113' ? 'SA113' : 'SA114'),
+        cat: (it) => (it.cde === 'SA113' ? '정수장' : '배수지'), ftype: 'RESERVOIR' },
+    { layer: 'boosters', data: 'boosters', prefix: 'BST-', name: '가압장', geom: 'point', marker: true, sym: () => 'SA206', cat: () => '가압장', ftype: 'BOOSTER' },
+    { layer: 'meters', data: 'flowMeters', prefix: 'FLOW-', name: '유량계', geom: 'point', marker: true, sym: () => 'SA117', cat: () => '유량계', ftype: 'FLOW_METER' },
+    { layer: 'blocks', data: 'blocks', name: '블록경계', geom: 'polygon' }
+];
+const GIS_EDIT_SKIP = new Set(['hybrid', 'cadastral']);   // 배경지도 설정 (편집 대상 아님)
+let _gisEditAuto = null;
+function gisEditLayers() {
+    const g = (window.mapManager && window.mapManager.gisData) || window.GIMHAE_GIS_DATA || null;
+    const keys = [...document.querySelectorAll('.glc-checkbox[data-layer]')].map(c => c.dataset.layer);
+    const sig = keys.join(',') + '|' + (g ? Object.keys(g).length : 0);
+    if (_gisEditAuto && _gisEditAuto.sig === sig) return _gisEditAuto.list;
+    const list = GIS_EDIT_LAYERS.slice();
+    keys.forEach(k => {
+        if (GIS_EDIT_SKIP.has(k) || list.some(e => e.layer === k)) return;
+        const arr = g && Array.isArray(g[k]) ? g[k] : null;
+        const it = arr && arr.find(x => x && (x.lat !== undefined || x.coordinates || x.c));
+        if (!it) return;
+        const cs = it.coordinates || it.c;
+        const geom = cs ? (/block|polygon|area/i.test(k) ? 'polygon' : 'line') : 'point';
+        if (geom === 'polygon') return;   // 면 레이어는 블록경계만 편집 (다른 면 레이어는 아직 저장 틀 없음)
+        const m = String(it.id || '').match(/^(.*?)\d+$/);
+        const c = document.querySelector(`.glc-checkbox[data-layer="${k}"]`);
+        const n = c && c.closest('.glc-layer-group') && c.closest('.glc-layer-group').querySelector('.glc-name');
+        list.push({ layer: k, data: k, prefix: m && m[1] ? m[1] : null, name: n ? n.textContent.trim() : k, geom, auto: true, cat: () => (n ? n.textContent.trim() : k), ftype: it.facilityType || 'FACILITY' });
+    });
+    _gisEditAuto = { sig, list };
+    return list;
+}
+function gisEditLayerOf(key) { return key ? (gisEditLayers().find(e => e.layer === key) || null) : null; }
+function gisEditLayerById(id) {
+    id = String(id || '');
+    let best = null;
+    gisEditLayers().forEach(e => { if (e.prefix && id.startsWith(e.prefix) && /^\d+$/.test(id.slice(e.prefix.length)) && (!best || e.prefix.length > best.prefix.length)) best = e; });
+    return best;
+}
+window.gisEditLayers = gisEditLayers;
+window.gisEditLayerOf = gisEditLayerOf;
+window.gisEditLayerById = gisEditLayerById;
+// 데이터 항목 → 지도 마커 (정수·배수지·가압장·유량계). 항목에 직접 붙이면 {...항목} 복사·JSON 에 마커가 딸려 가서 따로 둠
+const GIS_MARKER_OF = new WeakMap();
+window.gisMarkerOf = (it) => GIS_MARKER_OF.get(it) || null;
+
+// 정수장·배수지·가압장·유량계 심볼을 캔버스에 (현장 추가 점 표시용, gisFacilitySymbolHtml 과 같은 모양)
+function drawFacilitySymbolCanvas(ctx, type, x, y, s) {
+    const RED = '#E11D2A', h = s / 2, k = s / 24;
+    ctx.save();
+    ctx.translate(x - h, y - h);
+    ctx.scale(k, k);
+    ctx.lineWidth = 2;
+    if (type === 'SA206') {
+        ctx.fillStyle = '#fff'; ctx.fillRect(2.5, 2.5, 19, 19);
+        ctx.strokeStyle = RED; ctx.strokeRect(2.5, 2.5, 19, 19);
+        ctx.beginPath(); ctx.arc(12, 12, 4.2, 0, Math.PI * 2); ctx.fillStyle = RED; ctx.fill();
+    } else {
+        ctx.fillStyle = '#fff'; ctx.fillRect(2, 2, 20, 20);
+        ctx.fillStyle = '#000';
+        if (type === 'SA113') ctx.fillRect(2, 12, 20, 10);
+        else if (type === 'SA114') { ctx.beginPath(); ctx.moveTo(2, 2); ctx.lineTo(22, 2); ctx.lineTo(12, 12); ctx.closePath(); ctx.moveTo(2, 22); ctx.lineTo(22, 22); ctx.lineTo(12, 12); ctx.closePath(); ctx.fill(); }
+        else if (type === 'SA117') { ctx.font = '15px Arial, sans-serif'; ctx.textAlign = 'center'; ctx.fillText('M', 12, 17.2); }
+        ctx.strokeStyle = '#000'; ctx.strokeRect(2, 2, 20, 20);
+    }
+    ctx.restore();
+}
+
+/**
  * 정수장(SA113)·배수지(SA114)·가압장(SA206)·유량계(SA117) 지도 심볼 (범례 기준 SVG, 크기는 바깥 div 폭·높이로 조절)
  */
 function gisFacilitySymbolHtml(type, size) {
@@ -2152,16 +2233,17 @@ function initGisCanvasLayerClass() {
                         path.moveTo(nc[0] * scale - originX, nc[1] * scale - originY);
                         for (let j = 2; j < nc.length; j += 2) path.lineTo(nc[j] * scale - originX, nc[j + 1] * scale - originY);
                         const isSp = a.t === 'sp';
+                        const gen = a.t && a.t.startsWith('g:') && !/^g:pipes/.test(a.t);   // 관로가 아닌 일반 선 레이어 (2026-12-12)
                         const w = isSp ? 2 : (a.dia > 250 ? 3 : 2.4);
                         // 현장 추가 표시: 분홍 테두리
                         ctx.strokeStyle = 'rgba(236, 72, 153, 0.55)';
                         ctx.lineWidth = w + 5;
                         ctx.stroke(path);
-                        ctx.strokeStyle = isSp ? ((mm.pipeColors && mm.pipeColors.servicePipes) || '#00E5FF')
+                        ctx.strokeStyle = gen ? '#7C3AED' : isSp ? ((mm.pipeColors && mm.pipeColors.servicePipes) || '#00E5FF')
                             : (a.dia > 250 ? ((mm.pipeColors && mm.pipeColors.d500) || '#DC2626') : ((mm.pipeColors && mm.pipeColors.d250) || '#0040FF'));
                         ctx.lineWidth = w;
                         ctx.stroke(path);
-                        if (zoom >= 17 && mm.labelVisibility && mm.labelVisibility[isSp ? 'servicePipes' : 'pipesLm']) addedLabelJobs.push(a);
+                        if (!gen && zoom >= 17 && mm.labelVisibility && mm.labelVisibility[isSp ? 'servicePipes' : (a._vis === 'pipesLm2' ? 'pipesLm2' : 'pipesLm')]) addedLabelJobs.push(a);
                     } else {
                         if (zoom < 15 || a._nx === undefined) continue;
                         if (stHide && stHide.has(a.id)) continue;
@@ -2176,7 +2258,20 @@ function initGisCanvasLayerClass() {
                         ctx.lineWidth = 1.5;
                         ctx.strokeStyle = 'rgba(236, 72, 153, 0.9)';
                         ctx.stroke();
-                        if (a.t === 'valve') {
+                        const ge = a.t && a.t.startsWith('g:') ? gisEditLayerOf(a.t.slice(2)) : null;
+                        if (ge) {
+                            // 일반 점 레이어 (정수·배수지·가압장·유량계·새 레이어): 그 레이어 심볼, 없으면 보라 점
+                            if (ge.sym) drawFacilitySymbolCanvas(ctx, ge.sym(a), px, py, 17 * zs);
+                            else {
+                                ctx.beginPath();
+                                ctx.arc(px, py, 4.5 * zs, 0, Math.PI * 2);
+                                ctx.fillStyle = '#7C3AED';
+                                ctx.fill();
+                                ctx.lineWidth = 1.2;
+                                ctx.strokeStyle = '#FFFFFF';
+                                ctx.stroke();
+                            }
+                        } else if (a.t === 'valve') {
                             this._blitValve(ctx, (a.cde || 'SA200') + (a._editCl ? '#CL' : ''), 5.0 * zs, dpr, px, py, bearingRad);
                         } else if (a.t === 'leak') {
                             const r = 5.5 * zs;
@@ -2621,6 +2716,51 @@ class WaterMapManager {
     }
 
     /**
+     * 마우스 휠(가운데 단추)을 누른 채 끌면 지도 이동 (2026-12-12 사용자 요청)
+     * 조사항목 선택·편집 도구처럼 왼쪽 끌기를 다른 일에 쓰는 화면에서도 늘 이동됨 (Space+끌기와 같은 역할).
+     * Leaflet 끌기는 왼쪽 단추만 받으므로 직접 처리: 지도판을 CSS 로만 옮기고(_rawPanBy) 놓을 때 moveend 한 번 → 관망 캔버스는 놓은 뒤 1회 렌더링
+     */
+    _initMiddlePan() {
+        const mp = this.map, c = mp && mp.getContainer();
+        if (!c) return;
+        let st = null;
+        // 가운데 단추의 기본 동작(자동 스크롤 화살표)을 막음
+        c.addEventListener('mousedown', (e) => { if (e.button === 1) e.preventDefault(); }, true);
+        c.addEventListener('auxclick', (e) => { if (e.button === 1) e.preventDefault(); }, true);
+        c.addEventListener('pointerdown', (e) => {
+            if (e.pointerType !== 'mouse' || e.button !== 1) return;
+            e.preventDefault();
+            e.stopPropagation();
+            // 진행 중인 이동·flyTo 애니메이션만 멈춤 (stop() 은 늘 setZoom → moveend 가 한 번 더 나서, 돌 때만 부름)
+            if ((mp._panAnim && mp._panAnim._inProgress) || mp._flyToFrame) mp.stop();
+            st = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
+            try { c.setPointerCapture(e.pointerId); } catch (er) {}
+            c.classList.add('gis-mid-panning');
+        }, true);
+        const onMove = (e) => {
+            if (!st || e.pointerId !== st.id) return;
+            const dx = e.clientX - st.x, dy = e.clientY - st.y;
+            if (!dx && !dy) return;
+            st.x = e.clientX; st.y = e.clientY;
+            if (!st.moved) { st.moved = true; mp.fire('movestart'); }
+            mp._rawPanBy(L.point(-dx, -dy));
+            mp.fire('move');
+        };
+        const onUp = (e) => {
+            if (!st || e.pointerId !== st.id) return;
+            const moved = st.moved;
+            st = null;
+            try { c.releasePointerCapture(e.pointerId); } catch (er) {}
+            c.classList.remove('gis-mid-panning');
+            if (moved) mp.fire('moveend');
+        };
+        c.addEventListener('pointermove', onMove, true);
+        c.addEventListener('pointerup', onUp, true);
+        c.addEventListener('pointercancel', onUp, true);
+        c.addEventListener('lostpointercapture', onUp, true);
+    }
+
+    /**
      * (모바일 회전) 두 손가락 핀치 줌 중 의도치 않은 회전 방지:
      * 손가락을 일정 각도(12도) 이상 비틀었을 때부터 회전을 시작하고, 그 전에는 확대/축소만 적용
      */
@@ -2780,6 +2920,7 @@ class WaterMapManager {
         this.map = L.map(this.containerId, mapOptions);
 
         // 확대·축소는 손가락(핀치)·마우스 휠·더블클릭으로 하므로 +/- 버튼은 두지 않음 (2026-11-30 사용자 요청)
+        this._initMiddlePan();
 
         if (rotateAvailable) {
             this._initRotationGestureThreshold();
@@ -3394,10 +3535,9 @@ class WaterMapManager {
             let hit = null;
             try { hit = this.pickFacilityAt(ll); } finally { this.layerVisibility = saved; }
             if (!hit) return null;
-            const it = hit.item, id = String(it.id || '');
-            const key = it._added ? it._vis
-                : /^VLV-/.test(id) ? 'valves' : /^BIL-/.test(id) ? 'billing' : /^LM2-/.test(id) ? 'pipesLm2'
-                : /^LM-/.test(id) ? 'pipesLm' : /^SP-/.test(id) ? 'servicePipes' : null;
+            const it = hit.item;
+            const e = it._added ? null : gisEditLayerById(it.id);
+            const key = it._added ? it._vis : (e ? e.layer : null);
             return key === only ? hit : null;
         }
         const ptTol = this.pickTolPx('point');
@@ -3422,10 +3562,61 @@ class WaterMapManager {
             const v = this.findNearestGisValve(ll.lat, ll.lng, ptTol);
             if (v) return { item: v, sel: { kind: 'point', lat: v.lat, lng: v.lng, item: v }, facility: { ...v, category: v.cat || '제수변', facilityType: 'VALVE' } };
         }
+        const other = this._pickOtherLayers(ll, 'point');
+        if (other) return other;
         const pm = Math.max(0.2, this.metersPerPixel(ll.lat) * this.pickTolPx('line'));
         const p = this.findNearestGisPipe(ll.lat, ll.lng, pm);
         if (p) return { item: p, sel: { kind: 'line', item: p }, facility: { ...p, category: '상수관로', facilityType: 'PIPE' } };
-        return null;
+        return this._pickOtherLayers(ll, 'line');
+    }
+
+    /**
+     * 공간 색인이 없는 레이어(정수·배수지·가압장·유량계 마커, 앞으로 들어올 레이어)에서 고르기 (2026-12-12)
+     * 항목 수가 적어(수백 개) 범위로 먼저 거른 뒤 화면 픽셀 거리로 비교, 약 0.1ms
+     */
+    _pickOtherLayers(ll, geom) {
+        const g = this.gisData, mp = this.map;
+        if (!g || !mp) return null;
+        const tol = this.pickTolPx(geom);
+        const mpp = this.metersPerPixel(ll.lat);
+        const dLat = (tol + 14) * mpp / 111320, dLng = dLat / Math.cos(ll.lat * Math.PI / 180);
+        const cp = mp.latLngToContainerPoint(ll);
+        let best = null, bd = tol + (geom === 'point' ? 4 : 0), bestE = null;
+        gisEditLayers().forEach(e => {
+            if (e.geom !== geom || e.grid || !e.data || !e.prefix) return;
+            if (this.layerVisibility[e.layer] === false || (this.layerVisibility[e.layer] === undefined && !e.marker)) return;
+            const list = g[e.data];
+            if (!Array.isArray(list)) return;
+            for (let i = 0; i < list.length; i++) {
+                const it = list[i];
+                if (!it || it._deleted) continue;
+                if (geom === 'point') {
+                    if (!(Math.abs(it.lat - ll.lat) <= dLat && Math.abs(it.lng - ll.lng) <= dLng)) continue;
+                    const mk = GIS_MARKER_OF.get(it);
+                    if (mk && !mp.hasLayer(mk)) continue;   // 소분류를 끈 마커(예: 정수장만 끔)
+                    const q = mp.latLngToContainerPoint([it.lat, it.lng]);
+                    const d = Math.hypot(q.x - cp.x, q.y - cp.y);
+                    if (d < bd) { bd = d; best = it; bestE = e; }
+                } else {
+                    const cs = it.coordinates || it.c;
+                    if (!cs || cs.length < 2) continue;
+                    for (let j = 0; j < cs.length - 1; j++) {
+                        const dm = this.distToSegmentMeters(ll.lat, ll.lng, cs[j][0], cs[j][1], cs[j + 1][0], cs[j + 1][1]) / mpp;
+                        if (dm < bd) { bd = dm; best = it; bestE = e; }
+                    }
+                }
+            }
+        });
+        if (!best) return null;
+        const facility = { ...best, category: bestE.cat ? bestE.cat(best) : bestE.name, facilityType: bestE.ftype || best.facilityType || 'FACILITY' };
+        return { item: best, sel: geom === 'point' ? { kind: 'point', lat: best.lat, lng: best.lng, item: best } : { kind: 'line', item: best }, facility };
+    }
+
+    // 마커(정수·배수지·가압장·유량계)를 눌렀는데 편집·그리기 도구가 돌고 있으면 지도 클릭으로 넘김 → 도구가 그 위치를 받음
+    _forwardMarkerClick(m, e) {
+        if (!this.map) return;
+        const latlng = m.getLatLng();
+        this.map.fire('click', { latlng, layerPoint: this.map.latLngToLayerPoint(latlng), containerPoint: this.map.latLngToContainerPoint(latlng), originalEvent: e && e.originalEvent });
     }
 
     /**
@@ -3801,7 +3992,7 @@ class WaterMapManager {
         const resHalf = Math.round(resSize / 2);
         if (gisData.reservoirs && gisData.reservoirs.length > 0) {
             gisData.reservoirs.forEach(res => {
-                if (res.lat && res.lng) {
+                if (res.lat && res.lng && !res._deleted) {
                     const icon = L.divIcon({
                         className: 'gis-marker-reservoir',
                         html: gisFacilitySymbolHtml(res.cde === 'SA113' ? 'SA113' : 'SA114', resSize),
@@ -3810,9 +4001,10 @@ class WaterMapManager {
                     });
                     const m = L.marker([res.lat, res.lng], { icon: icon });
                     m._resCde = res.cde === 'SA113' ? 'SA113' : 'SA114';
+                    m._item = res; GIS_MARKER_OF.set(res, m);
                     m.bindTooltip(`<b>${res.name}</b>`, { sticky: true });
-                    m.on('click', () => {
-                    if (window.__gisToolBusy && window.__gisToolBusy()) return; // 현장 추가 그리는 중에는 선택 안 함
+                    m.on('click', (e) => {
+                    if (window.__gisToolBusy && window.__gisToolBusy()) { this._forwardMarkerClick(m, e); return; } // 편집·그리기 도구가 받음
                         this.onFacilitySelect({ ...res, category: m._resCde === 'SA113' ? '정수장' : '배수지', facilityType: 'RESERVOIR' });
                     });
                     (this._reservoirMarkers = this._reservoirMarkers || []).push(m);
@@ -3830,7 +4022,7 @@ class WaterMapManager {
         const bstHalf = Math.round(bstSize / 2);
         if (gisData.boosters && gisData.boosters.length > 0) {
             gisData.boosters.forEach(bst => {
-                if (bst.lat && bst.lng) {
+                if (bst.lat && bst.lng && !bst._deleted) {
                     const icon = L.divIcon({
                         className: 'gis-marker-booster',
                         html: gisFacilitySymbolHtml('SA206', bstSize),
@@ -3838,9 +4030,10 @@ class WaterMapManager {
                         iconAnchor: [bstHalf, bstHalf]
                     });
                     const m = L.marker([bst.lat, bst.lng], { icon: icon });
+                    m._item = bst; GIS_MARKER_OF.set(bst, m);
                     m.bindTooltip(`<b>${bst.name}</b>`, { sticky: true });
-                    m.on('click', () => {
-                    if (window.__gisToolBusy && window.__gisToolBusy()) return; // 현장 추가 그리는 중에는 선택 안 함
+                    m.on('click', (e) => {
+                    if (window.__gisToolBusy && window.__gisToolBusy()) { this._forwardMarkerClick(m, e); return; } // 편집·그리기 도구가 받음
                         this.onFacilitySelect({ ...bst, category: '가압장', facilityType: 'BOOSTER' });
                     });
                     this.layers.boosters.addLayer(m);
@@ -3856,7 +4049,7 @@ class WaterMapManager {
         const meterR = (this.symbolSizes && this.symbolSizes.facilities && this.symbolSizes.facilities.meters) || 5.5;
         if (gisData.flowMeters && gisData.flowMeters.length > 0) {
             gisData.flowMeters.forEach(flw => {
-                if (flw.lat && flw.lng) {
+                if (flw.lat && flw.lng && !flw._deleted) {
                     // 유량계 심볼: 사각형 안 M (크기 = 반지름 설정값 × 2.6)
                     const mSize = Math.round(meterR * 2.6);
                     const m = L.marker([flw.lat, flw.lng], {
@@ -3867,9 +4060,10 @@ class WaterMapManager {
                             iconAnchor: [mSize / 2, mSize / 2]
                         })
                     });
+                    m._item = flw; GIS_MARKER_OF.set(flw, m);
                     m.bindTooltip(`<b>${flw.name}</b>`, { sticky: true });
-                    m.on('click', () => {
-                    if (window.__gisToolBusy && window.__gisToolBusy()) return; // 현장 추가 그리는 중에는 선택 안 함
+                    m.on('click', (e) => {
+                    if (window.__gisToolBusy && window.__gisToolBusy()) { this._forwardMarkerClick(m, e); return; } // 편집·그리기 도구가 받음
                         this.onFacilitySelect({ ...flw, category: '유량계', facilityType: 'FLOW_METER' });
                     });
                     this.layers.meters.addLayer(m);
@@ -4648,7 +4842,7 @@ class WaterMapManager {
         const grp = this.layers && this.layers.reservoirs;
         if (grp && this._reservoirMarkers) {
             this._reservoirMarkers.forEach(m => {
-                const on = sv[m._resCde] !== false;
+                const on = sv[m._resCde] !== false && !(m._item && m._item._deleted);
                 if (on && !grp.hasLayer(m)) grp.addLayer(m);
                 else if (!on && grp.hasLayer(m)) grp.removeLayer(m);
             });
@@ -4665,7 +4859,7 @@ class WaterMapManager {
         const resSub = (this.subLayerVisibility && this.subLayerVisibility.reservoirs) || {};
         this.gisData.reservoirs.forEach(res => {
             if (resSub[res.cde === 'SA113' ? 'SA113' : 'SA114'] === false) return;
-            if (res.lat && res.lng) {
+            if (res.lat && res.lng && !res._deleted) {
                 const resFld = (this.labelFields && this.labelFields.reservoirs) || 'name';
                 let resText = res.name;
                 if (resFld === 'capacity') resText = `${res.name} (${res.capacity || '-'}m³)`;
@@ -4692,7 +4886,7 @@ class WaterMapManager {
         const size = (this.labelSizes && this.labelSizes.boosters) || 10;
 
         this.gisData.boosters.forEach(bst => {
-            if (bst.lat && bst.lng) {
+            if (bst.lat && bst.lng && !bst._deleted) {
                 const bstFld = (this.labelFields && this.labelFields.boosters) || 'name';
                 let bstText = bst.name;
                 if (bstFld === 'capacity') bstText = `${bst.name} (${bst.capacity || '-'})`;
@@ -4719,7 +4913,7 @@ class WaterMapManager {
         const size = (this.labelSizes && this.labelSizes.meters) || 9;
 
         this.gisData.flowMeters.forEach(flw => {
-            if (flw.lat && flw.lng) {
+            if (flw.lat && flw.lng && !flw._deleted) {
                 const mtrFld = (this.labelFields && this.labelFields.meters) || 'name';
                 let mtrText = flw.name;
                 if (mtrFld === 'id') mtrText = flw.id || flw.name;

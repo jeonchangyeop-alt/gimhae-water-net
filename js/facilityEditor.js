@@ -36,6 +36,17 @@
         leak: { key: 'fieldLeaks', name: '누수지점', kind: 'leak', geom: 'point', vis: 'fieldLeaks', added: true },
         consumer: { key: 'billingConsumers', name: '부과 수용가', kind: 'consumerNew', geom: 'point', vis: 'billing', added: true }
     };
+    // 그 밖의 레이어(LM2·정수·배수지·가압장·유량계·앞으로 들어올 레이어)는 종류 'g:레이어키' (2026-12-12)
+    //  → map.js gisEditLayerOf 로 모양을 알아내 점은 점, 선은 선으로 저장. 관로 레이어(pipes…)는 관로 항목, 나머지는 명칭·비고
+    function addTypeOf(t) {
+        if (ADD_TYPES[t]) return ADD_TYPES[t];
+        if (!t || !String(t).startsWith('g:')) return null;
+        const key = String(t).slice(2);
+        const e = window.gisEditLayerOf ? window.gisEditLayerOf(key) : null;
+        if (!e || (e.geom !== 'point' && e.geom !== 'line')) return null;
+        const kind = e.geom === 'line' ? (/^pipes/.test(key) ? 'pipe' : 'lineNew') : (key === 'reservoirs' ? 'resNew' : 'facNew');
+        return (ADD_TYPES[t] = { key: e.data || key, name: e.name, kind, geom: e.geom, vis: key, added: true, generic: true });
+    }
     const VALVE_TYPES = [
         { v: 'SA200', l: '제수변' }, { v: 'SA910', l: '제수변(원형)' }, { v: 'SA201', l: '역지밸브' },
         { v: 'SA119', l: '소화전' }, { v: 'SA203', l: '공기변' }, { v: 'SA202', l: '퇴수밸브' },
@@ -46,7 +57,7 @@
     function layerOf(f) {
         if (!f || !f.id) return null;
         const id = String(f.id);
-        if (id.startsWith('ADD-')) return ADD_TYPES[f.t] || null;
+        if (id.startsWith('ADD-')) return addTypeOf(f.t);
         for (const p of ['LM2-', 'LM-', 'SP-', 'VLV-', 'BIL-']) {
             if (id.startsWith(p)) return LAYERS[p];
         }
@@ -90,6 +101,23 @@
             { key: 'qty', label: '추정 누수량', unit: 'm³/일', type: 'number', step: '0.1' },
             { key: 'state', label: '복구 상태', type: 'select', options: ['미복구', '복구 완료'] },
             { key: 'rdate', label: '복구일', type: 'date' }
+        ],
+        // 일반 레이어 현장 추가 (2026-12-12)
+        facNew: [
+            { key: 'name', label: '명칭', type: 'text' },
+            { key: 'year', label: '설치년도', type: 'text', placeholder: '예: 2026' },
+            { key: 'memo', label: '비고', type: 'text' }
+        ],
+        resNew: [
+            { key: 'cde', label: '구분', type: 'select', options: [{ v: 'SA114', l: '배수지' }, { v: 'SA113', l: '정수장' }] },
+            { key: 'name', label: '명칭', type: 'text' },
+            { key: 'year', label: '설치년도', type: 'text', placeholder: '예: 2026' },
+            { key: 'memo', label: '비고', type: 'text' }
+        ],
+        lineNew: [
+            { key: 'name', label: '명칭', type: 'text' },
+            { key: 'len', label: '연장', unit: 'm', type: 'number', step: '0.1' },
+            { key: 'memo', label: '비고', type: 'text' }
         ],
         consumerNew: [
             { key: 'name', label: '수용가명', type: 'text' },
@@ -204,7 +232,7 @@
         return [a, b, c, d];
     }
     function featureFromRec(id, rec) {
-        const type = ADD_TYPES[rec.t];
+        const type = addTypeOf(rec.t);
         if (!type) return null;
         const prev = addedObjs.get(id);
         const f = prev || { id };
@@ -229,11 +257,13 @@
     }
     // 수정값까지 반영한 지도 표시용 값(관경 색상·밸브 심볼·관로 라벨)
     function refreshAddedLook(f) {
-        const layer = ADD_TYPES[f.t];
+        const layer = addTypeOf(f.t);
         const v = { ...originalValues(f, layer, {}), ...((current[f.id] && current[f.id].fields) || {}) };
         f.dia = parseFloat(v.dia) || 0;
         if (layer.kind === 'valveNew') { f.cde = v.cde || 'SA200'; f._editCl = v.state === '닫힘'; }
         if (layer.kind === 'leak') f.state = v.state || '미복구';
+        if (layer.kind === 'resNew') f.cde = v.cde || 'SA114';
+        if (layer.kind === 'facNew' || layer.kind === 'resNew' || layer.kind === 'lineNew') f.name = v.name || '';
         if (layer.kind === 'pipe') {
             f.pip_lbl = `${v.year || ''}/${v.mat || ''}/Ø${v.dia || ''}/L${v.len || ''}/D${v.dep || ''}`;
             delete f._editLbl;
@@ -406,6 +436,8 @@
             if (layer.kind === 'valveNew') return { code: v.cde || '-', codeName: valveTypeName(v.cde) };
             if (layer.kind === 'leak') return { code: '누수지점', codeName: v.state || '' };
             if (layer.kind === 'consumerNew') return { code: v.cat || '수용가', codeName: v.name || '' };
+            if (layer.kind === 'resNew') return { code: v.cde === 'SA113' ? '정수장' : '배수지', codeName: v.name || '' };
+            if (layer.kind === 'facNew' || layer.kind === 'lineNew') return { code: layer.name, codeName: v.name || '' };
             return { code: layer.name, codeName: v.dia ? `Ø${v.dia}` : '' };
         }
         if (layer.kind === 'pipe') {
@@ -487,6 +519,12 @@
     }
     function facilityTypeOf(f) {
         if (!f || !f._added) return null;
+        const g = addTypeOf(f.t);
+        if (g && g.generic) {
+            if (g.kind === 'pipe') return 'PIPE';
+            const e = window.gisEditLayerOf ? window.gisEditLayerOf(g.vis) : null;
+            return (e && e.ftype) || (g.geom === 'line' ? 'LINE' : 'FACILITY');
+        }
         return { valve: 'VALVE', leak: 'LEAK', consumer: 'CONSUMER' }[f.t] || 'PIPE';
     }
 
@@ -1056,6 +1094,7 @@
         pipeInfo,
         loadAttrsReady: () => !!attrs,
         facilityTypeOf,
+        addTypeOf,
         refreshDraftAddress,
         cancelDraft,
         _resetDb: () => { listening = false; listen(); },

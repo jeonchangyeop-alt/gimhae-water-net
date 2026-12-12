@@ -19,6 +19,14 @@
         leak: { name: '누수지점', geom: 'point', snap: true, color: '#DC2626' },
         consumer: { name: '수용가', geom: 'point', snap: false, color: '#10B981' }
     };
+    // 그 밖의 레이어는 'g:레이어키' (2026-12-12, map.js gisEditLayerOf 로 점·선을 알아냄)
+    function typeOf(t) {
+        if (TYPES[t]) return TYPES[t];
+        if (!t || !String(t).startsWith('g:')) return null;
+        const e = window.gisEditLayerOf ? window.gisEditLayerOf(String(t).slice(2)) : null;
+        if (!e || (e.geom !== 'point' && e.geom !== 'line')) return null;
+        return (TYPES[t] = { name: e.name, geom: e.geom, snap: true, color: '#7C3AED' });
+    }
     const LS_SNAP = 'field_add_snap_v1';
     const isTouch = () => (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) || ('ontouchstart' in window);
 
@@ -332,7 +340,7 @@
     // ───────────────────────── 그리기 진행 ─────────────────────────
     function start(t) {
         const mp = map();
-        if (!mp || !TYPES[t]) return;
+        if (!mp || !typeOf(t)) return;
         if (st) stop();
         if (window.LayerEdit && window.LayerEdit.isBusy()) window.LayerEdit.stop();
         if (window.SurveyTargets && window.SurveyTargets.isSelecting()) window.SurveyTargets.stopSelect();
@@ -340,10 +348,12 @@
         if (window.FacilityEditor && window.FacilityEditor.cancelDraft) window.FacilityEditor.cancelDraft();
         toggleMenu(false);
         if (typeof window.closeSidePanel === 'function') window.closeSidePanel();
-        st = { t, type: TYPES[t], pts: [], phase: 'draw', group: L.layerGroup().addTo(mp), line: null, rubber: null, ind: null, markers: [] };
+        st = { t, type: typeOf(t), pts: [], phase: 'draw', group: L.layerGroup().addTo(mp), line: null, rubber: null, ind: null, markers: [] };
         if (mp.doubleClickZoom) mp.doubleClickZoom.disable();
         mp.getContainer().classList.add('field-add-drawing');
-        $('fieldAddBar').style.display = 'flex';
+        // 아래 '…추가 · 스냅·내 위치·취소·완료' 막대는 띄우지 않음 (2026-12-12 사용자 요청, 편집 막대만 씀)
+        //  점 = 한 번 누르면 바로 속성 입력창 / 선 = 두 번 누르기·오른쪽 클릭·Enter·선 도구 다시 누르기로 완료, Esc 취소, Backspace 되돌리기
+        $('fieldAddBar').style.display = 'none';
         $('btnFieldAdd') && $('btnFieldAdd').classList.add('drawing');
         if (window.QgEdit) window.QgEdit.sync();
         mp.on('click', onMapClick);
@@ -387,6 +397,7 @@
         showIndicator(null);
         redrawPreview();
         setHint();
+        if (st.type.geom === 'point') finish();   // 완료 단추가 없으므로 점은 찍으면 바로 속성 입력
     }
 
     function onMapClick(e) { addPoint(e.latlng); }
@@ -461,6 +472,7 @@
             midLat = (a.lat + b.lat) / 2; midLng = (a.lng + b.lng) / 2;
         }
 
+        const AT = FE.addTypeOf ? FE.addTypeOf(t) : null;
         const auto = { addrPending: true };
         auto.blk = (m && m.findContainingBlock && m.findContainingBlock(midLat, midLng)) || '';
         const info = (p, d) => (p ? FE.pipeInfo(p, d) : null);
@@ -483,7 +495,16 @@
                 });
             } else if (t === 'consumer') {
                 Object.assign(init, { name: '', cno: '', mno: '', dia: '', cat: '' });
+            } else if (AT && AT.kind === 'resNew') {
+                Object.assign(init, { cde: 'SA114', name: '', year, memo: '' });
+            } else if (AT && AT.kind === 'facNew') {
+                Object.assign(init, { name: '', year, memo: '' });
             }
+        } else if (AT && AT.kind === 'lineNew') {
+            const a = pts[0], b = pts[pts.length - 1];
+            auto.start = a.pipe ? info(a.pipe, 0) : null;
+            auto.end = b.pipe ? info(b.pipe, 0) : null;
+            Object.assign(init, { name: '', len: lengthM(pts).toFixed(1), memo: '' });
         } else {
             const a = pts[0], b = pts[pts.length - 1];
             auto.start = a.pipe ? info(a.pipe, 0) : null;
@@ -500,7 +521,7 @@
 
         const draft = {
             id, t, _draft: true, _added: true, _geom: type.geom, auto, init,
-            facilityType: { valve: 'VALVE', leak: 'LEAK', consumer: 'CONSUMER' }[t] || 'PIPE'
+            facilityType: (FE.facilityTypeOf && FE.facilityTypeOf({ _added: true, t })) || 'PIPE'
         };
         if (type.geom === 'point') { draft.lat = pts[0].lat; draft.lng = pts[0].lng; }
         else draft.coordinates = pts.map(p => [p.lat, p.lng]);

@@ -12370,6 +12370,8 @@ body.theme-navy .glc-base-btn.active { background: #1E3A8A; border-color: #38BDF
 .survey-sel-rect.remove { border-color: #DC2626; background: rgba(220, 38, 38, 0.10); }
 .survey-sel-rect.add { border-style: solid; }
 #map.survey-selecting.survey-panning, #map.survey-selecting.survey-panning .leaflet-interactive { cursor: grab !important; }
+/* 휠(가운데 단추)을 누른 채 끄는 지도 이동 (map.js _initMiddlePan, 2026-12-12) */
+.gis-mid-panning, .gis-mid-panning * { cursor: grabbing !important; }
 /* 조사항목 지정 아이콘: 선택 모드에서만 보임, 오른쪽 위에 선택 개수 */
 #btnSurveyAssign { display: none !important; position: relative; }
 body.survey-mode #btnSurveyAssign { display: flex !important; }
