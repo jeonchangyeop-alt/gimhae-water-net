@@ -5416,12 +5416,40 @@ class WaterMapManager {
     }
 
     initDraggableControls() {
-        const makeDraggable = (el, storageKey) => {
+        // anchorRight: 오른쪽 위 도구 묶음처럼 오른쪽 끝에 붙는 것은 '지도 칸 오른쪽 끝에서 거리·위에서 거리'로 저장해
+        //   창 크기가 바뀌어도 오른쪽에 붙어 있게 함 (2026-12-12 사용자 요청: 기본 실행 때 오른쪽 위에 붙게).
+        //   예전 left/top 저장값은 버리고 기본 자리(CSS right·top)로 돌아감. 두 번 누르면 기본 자리.
+        const placeRight = (el, pos) => {
+            const host = el.offsetParent || el.parentElement;
+            const hw = host ? host.clientWidth : window.innerWidth, hh = host ? host.clientHeight : window.innerHeight;
+            const w = el.offsetWidth || 40, h = el.offsetHeight || 40;
+            el.style.right = Math.round(Math.min(Math.max(4, pos.r), Math.max(4, hw - w - 4))) + 'px';
+            el.style.top = Math.round(Math.min(Math.max(4, pos.t), Math.max(4, hh - h - 4))) + 'px';
+            el.style.left = 'auto';
+            el.style.bottom = 'auto';
+        };
+        const makeDraggable = (el, storageKey, anchorRight) => {
             if (!el) return;
+            const keyR = `pos_${storageKey}_r`;
+            if (anchorRight) {
+                try { localStorage.removeItem(`pos_${storageKey}`); } catch (e) {}
+                let pos = null;
+                try { pos = JSON.parse(localStorage.getItem(keyR) || 'null'); } catch (e) {}
+                if (pos && typeof pos.r === 'number' && typeof pos.t === 'number') {
+                    placeRight(el, pos);
+                    // 지도 칸이 처음엔 숨겨져 있어 크기가 0 일 수 있으므로, 창 크기가 바뀔 때도 다시 맞춤
+                    window.addEventListener('resize', () => { if (el.style.right !== '') placeRight(el, pos); });
+                }
+                el.addEventListener('dblclick', (e) => {
+                    if (e.target.closest('button, input, select, textarea')) return;
+                    ['left', 'top', 'right', 'bottom'].forEach(k => { el.style[k] = ''; });
+                    try { localStorage.removeItem(keyR); } catch (er) {}
+                });
+            }
 
             // 1. 기존 저장된 위치 복원 (화면 밖 벗어남 방지 클램핑)
             try {
-                const saved = localStorage.getItem(`pos_${storageKey}`);
+                const saved = anchorRight ? null : localStorage.getItem(`pos_${storageKey}`);
                 if (saved) {
                     const pos = JSON.parse(saved);
                     if (typeof pos.left === 'number' && typeof pos.top === 'number') {
@@ -5442,6 +5470,7 @@ class WaterMapManager {
             let startX = 0, startY = 0;
             let initialLeft = 0, initialTop = 0;
             let dragDistance = 0;
+            let offX = 0, offY = 0, hostW = window.innerWidth, hostH = window.innerHeight;
 
             el.addEventListener('pointerdown', (e) => {
                 if (e.button && e.button !== 0) return;
@@ -5466,6 +5495,10 @@ class WaterMapManager {
                 const rect = el.getBoundingClientRect();
                 initialLeft = rect.left;
                 initialTop = rect.top;
+                // 오른쪽에 붙는 것은 지도 칸(offsetParent) 기준 좌표로 옮김
+                const host = anchorRight && (el.offsetParent || el.parentElement);
+                if (host) { const hr = host.getBoundingClientRect(); offX = hr.left; offY = hr.top; hostW = hr.width; hostH = hr.height; }
+                else { offX = 0; offY = 0; hostW = window.innerWidth; hostH = window.innerHeight; }
             });
 
             el.addEventListener('pointermove', (e) => {
@@ -5486,8 +5519,8 @@ class WaterMapManager {
                     e.preventDefault();
                     const w = el.offsetWidth || 40;
                     const h = el.offsetHeight || 40;
-                    const newLeft = Math.min(Math.max(4, initialLeft + dx), window.innerWidth - w - 4);
-                    const newTop = Math.min(Math.max(4, initialTop + dy), window.innerHeight - h - 4);
+                    const newLeft = Math.min(Math.max(4, initialLeft - offX + dx), hostW - w - 4);
+                    const newTop = Math.min(Math.max(4, initialTop - offY + dy), hostH - h - 4);
 
                     el.style.left = newLeft + 'px';
                     el.style.top = newTop + 'px';
@@ -5517,6 +5550,17 @@ class WaterMapManager {
                     window.addEventListener('click', captureClickBlocker, true);
 
                     // 새 좌표 로컬스토리지 저장
+                    if (anchorRight) {
+                        try {
+                            const rect = el.getBoundingClientRect();
+                            const host = el.offsetParent || el.parentElement;
+                            const hr = host ? host.getBoundingClientRect() : { right: window.innerWidth, top: 0 };
+                            const pos = { r: Math.round(hr.right - rect.right), t: Math.round(rect.top - hr.top) };
+                            placeRight(el, pos);
+                            localStorage.setItem(keyR, JSON.stringify(pos));
+                        } catch (err) {}
+                        return;
+                    }
                     try {
                         const rect = el.getBoundingClientRect();
                         localStorage.setItem(`pos_${storageKey}`, JSON.stringify({
@@ -5531,7 +5575,7 @@ class WaterMapManager {
             el.addEventListener('pointercancel', endDrag);
         };
 
-        makeDraggable(document.getElementById('mapTopRightControls'), 'map_top_controls');
+        makeDraggable(document.getElementById('mapTopRightControls'), 'map_top_controls', true);
         // 내 위치 버튼과 회전 버튼(나침반·잠금)은 한 묶음으로 끌어 옮김 (예전 내 위치 버튼 단독 위치는 버림)
         try { localStorage.removeItem('pos_map_gps_btn'); } catch (e) {}
         makeDraggable(document.getElementById('mapRightFabs'), 'map_right_fabs');
