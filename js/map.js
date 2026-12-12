@@ -3057,6 +3057,9 @@ class WaterMapManager {
                 return;
             }
 
+            // 객체를 고른 뒤 빈 지도를 누르면 선택만 풂 (2026-12-12 사용자 요청). 다음 누르기부터 블록 선택
+            if (!shift && this.releaseSelection()) return;
+
             // 시설물이 없는 빈 지도: 그 지점을 감싸는 블록(겹치면 가장 작은 블록)을 선택. 지도는 움직이지 않음
             if (!shift && this.layerVisibility.blocks !== false && this.layers.blocks && this.map.hasLayer(this.layers.blocks)) {
                 const blk = this.findContainingBlock(e.latlng.lat, e.latlng.lng);
@@ -3718,6 +3721,27 @@ class WaterMapManager {
         this.gisSelectionMulti = this.multiSel.map(h => h.sel);
         if (this.gisCanvasLayer) this.gisCanvasLayer.redraw();
         if (typeof window.showMultiSelection === 'function') window.showMultiSelection(this.multiSel.slice());
+    }
+
+    /**
+     * 객체 선택 풀기 (빈 지도 누르기): 선택 표시를 지우고, 상세창이 그 객체(시설물·다중 선택 목록)를 보이고 있으면 닫음
+     * 신규 등록 입력 중(_draft)이면 입력창은 그대로 둠. 고른 것이 있었으면 true
+     */
+    releaseSelection() {
+        const had = !!(this.gisSelection || (this.multiSel && this.multiSel.length));
+        if (!had) return false;
+        const FE = window.FacilityEditor;
+        const sel = FE && FE._state ? FE._state().selected : null;
+        if (sel && sel._draft) return false;
+        this.clearMultiSelect();
+        this.clearGisSelection();
+        this._lastPickHit = null;
+        const c = document.getElementById('facilityDetailContent');
+        const owner = c ? (c.dataset.owner || '') : '';
+        const panel = document.getElementById('sidePanel');
+        const open = panel && !panel.classList.contains('collapsed');
+        if (open && (owner === '' || owner === 'multi' || owner.startsWith('fe:')) && typeof window.closeSidePanel === 'function') window.closeSidePanel();
+        return true;
     }
 
     clearMultiSelect() {

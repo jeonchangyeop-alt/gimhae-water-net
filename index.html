@@ -109,16 +109,16 @@
 
         <!-- 헤더 우측 유틸리티 (테마 설정) -->
         <div class="header-controls">
-            <!-- 관리자 모드 (메뉴 항목이 아닌 오른쪽 위 방패 아이콘) -->
-            <button id="btnMenuAdmin" class="btn-admin-mode" title="관리자 모드 (기초자료 배포·데이터 관리)">
-                <i class="fa-solid fa-user-shield"></i>
-                <span class="btn-admin-text">관리자</span>
-            </button>
             <!-- 수정사항: 직원별 추가·수정·삭제 내역, 숫자 = 마지막으로 본 뒤 새 변경 (js/changeLog.js, 2026-12-12) -->
             <button id="btnChangeLog" class="btn-change-log" title="수정사항 (직원별 추가·수정·삭제 내역)">
                 <i class="fa-solid fa-clipboard-list"></i>
                 <span class="btn-cl-text">수정사항</span>
                 <span class="cl-count" id="changeLogCount">00</span>
+            </button>
+            <!-- 관리자 모드 (메뉴 항목이 아닌 오른쪽 위 방패 아이콘) -->
+            <button id="btnMenuAdmin" class="btn-admin-mode" title="관리자 모드 (기초자료 배포·데이터 관리)">
+                <i class="fa-solid fa-user-shield"></i>
+                <span class="btn-admin-text">관리자</span>
             </button>
             <!-- 화면 테마 토글 버튼 (밤/낮모드) -->
             <button id="btnThemeToggle" class="btn-theme-toggle" title="화면 테마 전환 (밤/낮모드)">
@@ -3318,7 +3318,7 @@
 <script src="js/offlineStore.js?v=20261112f"></script>
 <!-- 김해시 실제 관망 GIS 공간데이터셋 (WGS84 변환) -->
 <script src="data/gimhae_gis_dataset.js?v=20261201C"></script>
-<script src="js/map.js?v=20261212D"></script>
+<script src="js/map.js?v=20261212E"></script>
 <!-- 수용가 부과량 데이터 (file:// 환경 CORS 차단 방지 및 고속 로드) -->
 <script defer src="data/consumer_charge_data.js"></script>
 <!-- 1. 유량 및 유수율 관리(수정작업) 100% 검증 기준 데이터셋 -->
@@ -3334,12 +3334,12 @@
 <script src="js/fieldAdd.js?v=20261212C"></script>
 <script src="js/layerEdit.js?v=20261212B"></script>
 <script src="js/qgEdit.js?v=20261212C"></script>
-<script src="js/qgSelect.js?v=20261212A"></script>
+<script src="js/qgSelect.js?v=20261212B"></script>
 <script src="js/changeLog.js?v=20261212A"></script>
 <script src="js/blockInfo.js?v=20261202P"></script>
 <script src="js/shpExport.js?v=20261212A"></script>
 <script src="js/netManage.js?v=20261212A"></script>
-<script src="js/surveyTargets.js?v=20261212A"></script>
+<script src="js/surveyTargets.js?v=20261212B"></script>
 <script src="js/modernManage.js?v=20261202G"></script>
 <script src="js/supplyAudit.js?v=20261211C"></script>
 <script src="js/supplyReview.js?v=20261211C"></script>

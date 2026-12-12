@@ -363,7 +363,8 @@
         } else {
             // 그냥 누름: 시설이면 넣거나(없을 때) 빼기(있을 때)
             const it = itemAt({ x: d.x, y: d.y });
-            if (!it) return;
+            // 빈 곳을 누르면 선택을 풂 (2026-12-12 사용자 요청, Shift 는 그대로 둠)
+            if (!it) { if (!d.shift && !d.sub && sel.size) { sel.clear(); setHint(); redraw(); } return; }
             if (sel.has(it.id)) sel.delete(it.id);
             else sel.set(it.id, { lat: it.lat, lng: it.lng });
             setHint();

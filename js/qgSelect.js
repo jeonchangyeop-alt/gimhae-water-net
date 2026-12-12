@@ -116,7 +116,7 @@
         } else {
             const ll = m.map.containerPointToLatLng([d.x, d.y]);
             const hit = m.pickFacilityAt(ll, layer);
-            if (!hit) { if (!d.shift) setSel([], 'set'); }
+            if (!hit) { if (!d.shift && sel.length) { sel = []; mm().releaseSelection(); if (window.QgEdit) window.QgEdit.sync(); } }
             else setSel([hit], d.shift ? 'toggle' : 'set');
         }
         lastMs = performance.now() - t0;
