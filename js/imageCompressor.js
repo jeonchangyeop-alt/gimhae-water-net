@@ -11,13 +11,13 @@ class ImageCompressor {
         // 기본 프로파일 설정
         this.profiles = {
             normal: {
-                maxDimension: 1920, // 일반 사진: 긴 변 최대 1920px
-                quality: 0.8,       // 품질 0.8
+                maxDimension: 1024, // 일반 사진: 긴 변 최대 1024px (2026-12-13 무료 저장 용량 때문에 줄임, 예전 1920·0.8)
+                quality: 0.6,
                 format: 'image/webp' // 최신 WebP 우선 (브라우저 지원)
             },
             highQuality: {
-                maxDimension: 3840, // 계량기/명판 판독용 4K급
-                quality: 0.95,
+                maxDimension: 2048, // 계량기/명판 판독용 (예전 3840·0.95 = 한 장 수 MB)
+                quality: 0.82,
                 format: 'image/webp'
             },
             thumbnail: {
@@ -127,7 +127,8 @@ class ImageCompressor {
 
             canvas.toBlob((blob) => {
                 // 만약 WebP 변환이 브라우저에서 안 되면 JPEG로 대체
-                if (!blob) {
+                // (아이폰 사파리는 null 이 아니라 PNG 로 돌려줘서 수 MB 가 됨 → 형식이 다르면 JPEG)
+                if (!blob || (mimeType && blob.type !== mimeType)) {
                     canvas.toBlob((fallbackBlob) => {
                         resolve({ blob: fallbackBlob, width, height });
                     }, 'image/jpeg', quality);
@@ -163,7 +164,8 @@ class ImageCompressor {
             ctx.imageSmoothingEnabled = true;
             ctx.drawImage(img, 0, 0, width, height);
 
-            const dataUrl = canvas.toDataURL('image/webp', quality);
+            let dataUrl = canvas.toDataURL('image/webp', quality);
+            if (!/^data:image\/webp/.test(dataUrl)) dataUrl = canvas.toDataURL('image/jpeg', quality);   // 사파리: WebP 를 못 만들면 PNG 대신 JPEG
             resolve({ dataUrl, width, height });
         });
     }

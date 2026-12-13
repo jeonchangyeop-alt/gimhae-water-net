@@ -1282,19 +1282,21 @@
             return P;
         } catch (e) { return normPh(null); }
     }
-    // 긴 변 1280px, JPEG 0.72 (한 장 약 100~250KB)
+    // 긴 변 1024px, JPEG 0.6 (한 장 약 50~120KB) - 2026-12-13 사용자 요청: 무료 저장 용량(1GB) 안에서 오래 쓰게 줄임 (예전 1280px·0.72)
     function compressImg(file) {
         return new Promise((res, rej) => {
             const url = URL.createObjectURL(file);
             const img = new Image();
             img.onload = () => {
-                const M = 1280, sc = Math.min(1, M / Math.max(img.naturalWidth, img.naturalHeight));
+                const M = 1024, sc = Math.min(1, M / Math.max(img.naturalWidth, img.naturalHeight));
                 const w = Math.max(1, Math.round(img.naturalWidth * sc)), h = Math.max(1, Math.round(img.naturalHeight * sc));
                 const cv = document.createElement('canvas');
                 cv.width = w; cv.height = h;
-                cv.getContext('2d').drawImage(img, 0, 0, w, h);
+                const cx = cv.getContext('2d');
+                cx.imageSmoothingEnabled = true; cx.imageSmoothingQuality = 'high';
+                cx.drawImage(img, 0, 0, w, h);
                 URL.revokeObjectURL(url);
-                res(cv.toDataURL('image/jpeg', 0.72));
+                res(cv.toDataURL('image/jpeg', 0.6));
             };
             img.onerror = () => { URL.revokeObjectURL(url); rej(new Error('image')); };
             img.src = url;
