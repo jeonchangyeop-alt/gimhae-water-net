@@ -205,9 +205,28 @@ function computeSupplyGapFill() {
             tot[i] = d1[i];
         }
         const off = (i, nb) => tot[i] === null || Math.abs(tot[i] - nb) / nb > GAP_FILL_TOL;   // 그날 값이 이상함(0·크게 다름)
+        // 빠진 구간의 시작 적산값: 끊긴 날의 첫 적산값(적산 시작 = 그날 00시) → 없으면 마지막 정상일 적산 끝(= 다음 날 00시)
+        const startAcc = (last) => {
+            const s1 = aS[last + 1], e0 = aE[last];
+            if (s1 !== null && s1 > 0 && (e0 === null || e0 <= 0 || s1 >= e0)) return s1;
+            return e0 !== null && e0 > 0 ? e0 : null;
+        };
         const tryFill = (last, j, nb) => {
+            const S = startAcc(last);
+            // (1) 값이 다시 들어온 날에 00시 적산값(적산 시작)이 있으면 그 값까지만 = 빠진 날만 나누고, 그날은 제 값 그대로
+            //     (2026-12-14 사용자 요청: 끊긴 날 00시 ~ 값이 들어온 날 00시 적산값으로 계산)
+            if (!window.__GAP_AT00_OFF && j - last - 1 > 0 && S !== null && aS[j] !== null && aS[j] > S && aE[j] !== null && aE[j] >= aS[j] && !off(j, nb)) {
+                const n = j - last - 1, total = aS[j] - S, per = total / n;
+                if (Math.abs(per - nb) / nb <= GAP_FILL_TOL) {
+                    const info = { v: Math.round(per), kind: 'fill', n, total, from: cal[last], to: cal[j - 1], nb: Math.round(nb), a0: S, a1: aS[j], at00: true };
+                    for (let k = last + 1; k < j; k++) (SUPPLY_GAP_FILL[cal[k]] = SUPPLY_GAP_FILL[cal[k]] || {})[m] = Object.assign({ orig: tot[k] }, info);
+                    SUPPLY_GAP_FILL_LOG.push({ meter: m, kind: 'fill', at00: true, from: cal[last + 1], to: cal[j - 1], n, total, per: Math.round(per), nb: Math.round(nb), orig: tot[j - 1] });
+                    return true;
+                }
+            }
+            // (2) 그날 00시 적산값이 없으면(그날도 일부만 들어옴) 그날 적산 끝(= 다음 날 00시)까지 = 그날도 함께 나눔
             let total = null;
-            if (aE[j] !== null && aE[last] !== null && aE[last] > 0 && aE[j] >= aE[last]) total = aE[j] - aE[last];
+            if (aE[j] !== null && S !== null && aE[j] >= S) total = aE[j] - S;
             else if (j - last - 1 > 0 && tot[j] !== null && tot[j] > 0) {
                 // 적산값을 못 쓰는 경우(계량기 교체·초기화로 끝값이 앞보다 작음): 그날 값 + 사이에 일부 들어온 값
                 total = tot[j];
@@ -216,7 +235,7 @@ function computeSupplyGapFill() {
             if (total === null) return false;
             const n = j - last, per = total / n;
             if (Math.abs(per - nb) / nb > GAP_FILL_TOL) return false;
-            const info = { v: Math.round(per), kind: 'fill', n, total, from: cal[last], to: cal[j], nb: Math.round(nb) };
+            const info = { v: Math.round(per), kind: 'fill', n, total, from: cal[last], to: cal[j], nb: Math.round(nb), a0: aE[j] !== null && S !== null && aE[j] >= S ? S : null, a1: aE[j] !== null && S !== null && aE[j] >= S ? aE[j] : null };
             for (let k = last + 1; k <= j; k++) (SUPPLY_GAP_FILL[cal[k]] = SUPPLY_GAP_FILL[cal[k]] || {})[m] = Object.assign({ orig: tot[k] }, info);
             SUPPLY_GAP_FILL_LOG.push({ meter: m, kind: 'fill', from: cal[last + 1], to: cal[j], n, total, per: Math.round(per), nb: Math.round(nb), orig: tot[j] });
             return true;

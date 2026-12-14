@@ -24,6 +24,35 @@
     const has = (v) => typeof v === 'number' && !isNaN(v);
     const fmt = (v, d) => (has(v) ? Number(v).toLocaleString(undefined, { maximumFractionDigits: d === undefined ? 0 : d }) : '-');
     const months = () => (typeof YIELD_REPORT_MONTHS !== 'undefined' ? YIELD_REPORT_MONTHS : []);
+    // 보정 목록·내역 창용 달 목록 = 유수율 리포트 달 + 그 뒤 공급량 일자료가 있는 달까지 (2026-12-14 사용자 요청:
+    //  부과량이 없어 유수율은 26년 9월까지지만 공급량은 최신까지 있으므로 보정 내역도 최신까지)
+    let _amKey = '', _am = null;
+    function auditMonths() {
+        const base = months();
+        const sd = (window.GlobalWaterData && window.GlobalWaterData.supplyData) || {};
+        let lastD = '';
+        for (const d in sd) if (d > lastD && /^\d{4}-\d{2}-\d{2}$/.test(d)) lastD = d;
+        const key = base.length + '|' + lastD;
+        if (key === _amKey && _am) return _am;
+        const out = base.slice();
+        if (lastD && base.length) {
+            const mt = base[base.length - 1].label.match(/(\d+)년\s+(\d+)월/);
+            const ld = lastD.split('-').map(Number);
+            // 마지막 자료일이 든 검침 달 (16일부터는 다음 달)
+            let ey = ld[0], em = ld[1] + (ld[2] >= 16 ? 1 : 0);
+            if (em > 12) { em = 1; ey++; }
+            if (mt) {
+                let y = 2000 + +mt[1], m = +mt[2];
+                for (let k = 0; k < 36; k++) {
+                    m++; if (m > 12) { m = 1; y++; }
+                    if (y * 12 + m > ey * 12 + em) break;
+                    out.push({ key: `${y}-${String(m).padStart(2, '0')}`, label: `${String(y).slice(2)}년 ${m}월`, extra: true });
+                }
+            }
+        }
+        _amKey = key; _am = out;
+        return out;
+    }
 
     function periodOf(label) {
         const m = String(label).match(/(\d+)년\s+(\d+)월/);
@@ -84,8 +113,8 @@
         if (!opts.light && i >= 0 && typeof getYieldBlockSeries === 'function') {
             const sr = getYieldBlockSeries(block);
             shown = { supply: sr.supply[i], mnf: sr.mnf[i] };
-        }
-        return Object.assign(a, { label, shown, source });
+        } else if (i < 0) shown = { supply: a.supplyAvg, mnf: a.mnfAvg, extra: true };   // 유수율 리포트 밖 달 = 같은 식의 일자료 평균
+        return Object.assign(a, { label, shown, source, extra: i < 0 });
     }
 
     /**
@@ -200,7 +229,7 @@
         if (f.kind === 'ext') return `<span class="sa-fill" title="${esc(f.meter)} ${fmt(f.v)} m³: 계측 자료에 없어 외부 자료(${esc(f.src || '')})로 더함">사용 · ${esc(f.meter)} 더함</span>`;
         if (f.kind === 'fill' && f.lh) return `<span class="sa-fill" title="${esc(f.meter)}: 적은 날·많은 날 ${f.n}일 합 ${fmt(f.total)} m³ ÷ ${f.n} = ${fmt(f.v)} (앞뒤 정상일 중앙값 ${fmt(f.nb)})">사용 · 적은 날·많은 날 짝 나눔</span> <small>${f.n}일 ÷</small>`;
         if (f.kind === 'fill' && f.pair) return `<span class="sa-fill" title="${esc(f.meter)}: 마이너스·플러스 두 날 합 ${fmt(f.total)} m³ ÷ 2 = ${fmt(f.v)} (앞뒤 정상일 중앙값 ${fmt(f.nb)})">사용 · 음수·양수 짝 나눔</span> <small>2일 ÷</small>`;
-        if (f.kind === 'fill') return `<span class="sa-fill" title="${esc(f.meter)}: ${esc(f.from)} 다음 날 ~ ${esc(f.to)} ${f.n}일치 ${fmt(f.total)} m³ ÷ ${f.n} = ${fmt(f.v)} (앞뒤 정상일 중앙값 ${fmt(f.nb)})">사용 · 나눠 채움</span> <small>${f.n}일 ÷</small>`;
+        if (f.kind === 'fill') return `<span class="sa-fill" title="${esc(f.meter)}: ${esc(f.from)} 다음 날 ~ ${esc(f.to)} ${f.n}일치 ${fmt(f.total)} m³ ÷ ${f.n} = ${fmt(f.v)}${esc(accSpan(f))} (앞뒤 정상일 중앙값 ${fmt(f.nb)})">사용 · 나눠 채움</span> <small>${f.n}일 ÷</small>`;
         return '';
     }
     function useCell(x, block) {
@@ -220,8 +249,9 @@
     function openModal(block, label, range) {
         const blocks = range ? (range.blocks || window.SUPPLY_BLOCKS_94 || []) : ((typeof getAllYieldReportBlocks === 'function') ? getAllYieldReportBlocks() : []);
         block = block || (typeof currentYieldSelectedBlock !== 'undefined' ? currentYieldSelectedBlock : blocks[0]);
-        const ms = months();
-        label = label || (ms.length ? ms[ms.length - 1].label : '');
+        const ms = auditMonths();
+        const rms = months();
+        label = label || (rms.length ? rms[rms.length - 1].label : '');
         const a = range ? Object.assign(auditDates(block, range.dates), { label: `${range.from} ~ ${range.to}`, shown: null }) : auditMonth(block, label);
         let w = $('saModal');
         if (w) w.remove();
@@ -250,13 +280,13 @@
                 <div class="svm-row">
                     ${range && range.onBack ? '<button type="button" class="svm-btn" id="saBack"><i class="fa-solid fa-arrow-left"></i> 목록</button>' : ''}
                     <select class="svm-input" id="saBlock">${blocks.map(b => `<option ${b === block ? 'selected' : ''}>${esc(b)}</option>`).join('')}</select>
-                    ${range ? `<span class="sa-range">${esc(range.from)} ~ ${esc(range.to)}</span>` : `<select class="svm-input" id="saMonth" style="max-width:130px">${ms.map(m => `<option ${m.label === label ? 'selected' : ''}>${esc(m.label)}</option>`).join('')}</select>`}
+                    ${range ? `<span class="sa-range">${esc(range.from)} ~ ${esc(range.to)}</span>` : `<select class="svm-input" id="saMonth" style="max-width:130px">${ms.map(m => `<option ${m.label === label ? 'selected' : ''}>${esc(m.label)}${m.extra ? ' (공급량만)' : ''}</option>`).join('')}</select>`}
                 </div>
                 <div class="sa-summary">
                     ${range ? `<div><span>기간 평균 공급량</span><b>${fmt(a.supplyAvg)} m³/일</b></div>
                     <div><span>기간 평균 야간최소</span><b>${fmt(a.mnfAvg, 1)} m³/h</b></div>
-                    <div><span>사용 / 전체</span><b>${a.used} / ${a.total}일</b></div>` : `<div><span>리포트 공급량</span><b>${fmt(a.shown && a.shown.supply)} m³/일</b></div>
-                    <div><span>리포트 야간최소</span><b>${fmt(a.shown && a.shown.mnf, 1)} m³/h</b></div>
+                    <div><span>사용 / 전체</span><b>${a.used} / ${a.total}일</b></div>` : `<div><span>${a.extra ? '월 공급량 (리포트 밖)' : '리포트 공급량'}</span><b>${fmt(a.shown && a.shown.supply)} m³/일</b></div>
+                    <div><span>${a.extra ? '월 야간최소' : '리포트 야간최소'}</span><b>${fmt(a.shown && a.shown.mnf, 1)} m³/h</b></div>
                     <div><span>계산 기간</span><b>${esc(a.rows.length ? a.rows[0].d.slice(5) + ' ~ ' + a.rows[a.rows.length - 1].d.slice(5) : '-')}</b></div>`}
                 </div>
                 <div class="sa-src ${a.source}">${esc(srcTxt)}${a.source === 'daily' ? ` · ${a.total}일 중 ${a.used}일 평균 = <b>${fmt(a.supplyAvg)}</b>` : ''}</div>
@@ -441,11 +471,14 @@
     ];
     function collectFixes() {
         const blocks = (typeof getAllYieldReportBlocks === 'function') ? getAllYieldReportBlocks() : (window.SUPPLY_BLOCKS_94 || []);
-        const ms = months();
+        const ms = auditMonths();
         if (!ms.length) return { items: [], from: '', to: '' };
-        const from = periodOf(ms[0].label)[0], to = periodOf(ms[ms.length - 1].label).slice(-1)[0];
-        const days = [];
-        ms.forEach(m => periodOf(m.label).forEach(d => days.push([d, m.label])));
+        const sd = (window.GlobalWaterData && window.GlobalWaterData.supplyData) || {};
+        let d0 = '', d1 = '';
+        for (const d in sd) if (/^\d{4}-\d{2}-\d{2}$/.test(d)) { if (!d0 || d < d0) d0 = d; if (d > d1) d1 = d; }
+        const days = [];   // 일자료 첫날 ~ 마지막 날 (중간에 기록이 통째로 빠진 날도 넣음 = 나눠 채운 날)
+        ms.forEach(m => periodOf(m.label).forEach(d => { if (d >= d0 && d <= d1) days.push([d, m.label]); }));
+        const from = days.length ? days[0][0] : '', to = days.length ? days[days.length - 1][0] : '';
         const items = [];
         const run = () => blocks.forEach(b => {
             const rvMap = window.SupplyReview ? window.SupplyReview.analyze(b) : new Map();
@@ -476,7 +509,12 @@
         if (f.lh) return `${f.meter}: 적은 날·많은 날 ${f.n}일 합 ${fmt(f.total)} m³ ÷ ${f.n} (앞뒤 중앙값 ${fmt(f.nb)})`;
         if (f.pair) return `${f.meter}: 마이너스·플러스 두 날 합 ${fmt(f.total)} m³ ÷ 2 (앞뒤 중앙값 ${fmt(f.nb)})`;
         if (f.kind === 'cancel') return `${f.meter}: 하루 튀고 다음 날 그만큼 마이너스(${fmt(f.orig)})`;
-        return `${f.meter}: ${f.from} 다음 날 ~ ${f.to} ${f.n}일치 ${fmt(f.total)} m³ ÷ ${f.n} (앞뒤 중앙값 ${fmt(f.nb)})`;
+        return `${f.meter}: ${f.from} 다음 날 ~ ${f.to} ${f.n}일치 ${fmt(f.total)} m³ ÷ ${f.n}${accSpan(f)} (앞뒤 중앙값 ${fmt(f.nb)})`;
+    }
+    // 나눠 채움에 쓴 적산값: 끊긴 날 00시 → 다시 들어온 날 00시(그날 00시 값이 없으면 그날 24시)
+    function accSpan(f) {
+        if (!f || !has(f.a0) || !has(f.a1)) return '';
+        return f.at00 ? ` · 적산 ${fmt(f.a0)}(끊긴 날 00시) → ${fmt(f.a1)}(다시 들어온 날 00시)` : ` · 적산 ${fmt(f.a0)}(끊긴 날 00시) → ${fmt(f.a1)}(${f.to.slice(5)} 24시, 그날 00시 값 없음)`;
     }
     // 블록·월 단위로 묶기 (대표 한 줄: 기존 월 공급량 → 적용 월 공급량, 보정 종류별 일수)
     function groupFixes(items) {
@@ -489,6 +527,7 @@
             g.cnt[it.type] = (g.cnt[it.type] || 0) + 1;
         });
         const ms = months().map(m => m.label);
+        const ams = auditMonths().map(m => m.label);
         const groups = [...map.values()];
         const series = new Map();
         const seriesOf = (b) => { if (!series.has(b)) series.set(b, (typeof getYieldBlockSeries === 'function') ? getYieldBlockSeries(b) : null); return series.get(b); };
@@ -502,10 +541,17 @@
             g.orig = n ? sum / n : null;
             g.origN = n;
             const i = ms.indexOf(g.mo);
-            const sr = seriesOf(g.b);
-            g.applied = sr && i >= 0 && has(sr.supply[i]) ? sr.supply[i] : null;
+            if (i >= 0) {
+                const sr = seriesOf(g.b);
+                g.applied = sr && has(sr.supply[i]) ? sr.supply[i] : null;
+            } else {
+                // 유수율 리포트 밖 달: 리포트와 같은 식(보정 뒤 사용한 날 평균)
+                const a = auditDates(g.b, periodOf(g.mo), { inCache: true });
+                g.applied = has(a.supplyAvg) ? a.supplyAvg : null;
+                g.extra = true;
+            }
             g.chg = has(g.orig) && has(g.applied) && g.orig > 0 ? (g.applied - g.orig) / g.orig : null;
-            g.mi = i;
+            g.mi = ams.indexOf(g.mo);
         });
         if (window.runWithNetFlowCache) window.runWithNetFlowCache(run); else run();
         return groups;
@@ -550,11 +596,11 @@
                 <div class="mw-top"><div class="mw-regions">${FIX_TYPES.map(([k, t]) => `<button type="button" data-k="${k}" class="${show === k ? 'on' : ''}">${t} <span>${cnt(k)}</span></button>`).join('')}</div>
                     <select id="saFixSort" class="svm-input" style="max-width:120px;margin-left:auto"><option value="block" ${sortBy === 'block' ? 'selected' : ''}>블록·월 순</option><option value="chg" ${sortBy === 'chg' ? 'selected' : ''}>변화 큰 순</option></select>
                     <input type="search" id="saFixFind" class="svm-input" placeholder="블록 찾기" value="${esc(q)}" style="max-width:130px"></div>
-                <div class="svm-note">보정이 있었던 블록·월 ${groups.length}개 (날짜 ${items.length}일). 기존 = 보정 전 원래 자료의 월 평균, 적용 = 유수율 리포트 월 공급량. 줄을 누르면 그 달 날짜별 값과 보정 내역을 봅니다.${freq.length ? `<br>보정 달이 많은 블록: ${freq.map(([b, n]) => `${esc(b)} ${n}`).join(' · ')}` : ''}</div>
+                <div class="svm-note">보정이 있었던 블록·월 ${groups.length}개 (날짜 ${items.length}일). 기존 = 보정 전 원래 자료의 월 평균, 적용 = 유수율 리포트 월 공급량(리포트 밖 '공급량만' 달은 같은 식으로 계산한 월 평균). 줄을 누르면 그 달 날짜별 값과 보정 내역을 봅니다.${freq.length ? `<br>보정 달이 많은 블록: ${freq.map(([b, n]) => `${esc(b)} ${n}`).join(' · ')}` : ''}</div>
                 <div class="sa-table-wrap"><table class="nm-tbl sa-table sa-list sa-rv-list">
                     <thead><tr><th>블록</th><th>월</th><th>기존</th><th>적용</th><th>보정</th><th>대표 내용</th></tr></thead>
                     <tbody>${sel.length ? sel.map(g => `<tr data-b="${esc(g.b)}" data-m="${esc(g.mo)}">
-                        <td><b>${esc(g.b)}</b></td><td>${esc(g.mo)}</td>
+                        <td><b>${esc(g.b)}</b></td><td>${esc(g.mo)}${g.extra ? '<br><small class="sa-extra" title="부과량이 아직 없어 유수율 리포트에는 없는 달 - 공급량만">공급량만</small>' : ''}</td>
                         <td><span class="sa-fix-orig">${has(g.orig) ? fmt(g.orig) : '없음'}</span></td>
                         <td><b>${has(g.applied) ? fmt(g.applied) : '비움'}</b> ${chgTxt(g)}</td>
                         <td>${summary(g)}</td>

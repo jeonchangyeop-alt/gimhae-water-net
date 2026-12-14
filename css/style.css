@@ -13525,6 +13525,7 @@ td.sa-review-cell { box-shadow: inset 0 0 0 2px #A78BFA; }
 .sa-gchip.ext { background: #ECFDF5; color: #047857; border-color: #A7F3D0; }
 .sa-chg-big { color: #DC2626; font-weight: 700; }
 .sa-table .sa-kfix { font-size: 10px; color: #2563EB; }
+.sa-table .sa-extra { display: inline-block; margin-top: 2px; padding: 0 5px; border-radius: 8px; background: #FEF3C7; color: #92400E; font-size: 10px; font-weight: 600; }
 .sa-table th.sa-kid-h { font-size: 11px; color: #475569; white-space: nowrap; }
 body.dark-mode .sa-gchip { background: #1E293B; color: #93C5FD; border-color: #334155; }
 
