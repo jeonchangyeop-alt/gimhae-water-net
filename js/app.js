@@ -6005,61 +6005,7 @@ function initUIEvents() {
         });
     }
 
-    // 1. 공급량 드롭존
-    const dzSupply = document.getElementById('dropZoneSupply');
-    const inputSupply = document.getElementById('fileSupplyInput');
-    if (dzSupply && inputSupply) {
-        bindDropZoneEffects(dzSupply, inputSupply, (files) => {
-            document.getElementById('supplyFileStatus').textContent = `✅ 드래그 완료: ${files.length}개 공급량 파일 등록됨`;
-            document.getElementById('supplyFileStatus').style.color = '#10B981';
-        });
-        inputSupply.addEventListener('change', (e) => {
-            document.getElementById('supplyFileStatus').textContent = `✅ 선택됨: ${e.target.files.length}개 공급량 파일`;
-            document.getElementById('supplyFileStatus').style.color = '#10B981';
-        });
-    }
-
-    // 2. 부과량 드롭존
-    const dzCharge = document.getElementById('dropZoneCharge');
-    const inputCharge = document.getElementById('fileChargeInput');
-    if (dzCharge && inputCharge) {
-        bindDropZoneEffects(dzCharge, inputCharge, (files) => {
-            document.getElementById('chargeFileStatus').textContent = `✅ 드래그 완료: ${files.length}개 부과량 파일 등록됨`;
-            document.getElementById('chargeFileStatus').style.color = '#10B981';
-        });
-        inputCharge.addEventListener('change', (e) => {
-            document.getElementById('chargeFileStatus').textContent = `✅ 선택됨: ${e.target.files.length}개 부과량 파일`;
-            document.getElementById('chargeFileStatus').style.color = '#10B981';
-        });
-    }
-
-    // 3. 누수수리 드롭존
-    const dzRepair = document.getElementById('dropZoneRepair');
-    const inputRepair = document.getElementById('fileRepairInput');
-    if (dzRepair && inputRepair) {
-        bindDropZoneEffects(dzRepair, inputRepair, (files) => {
-            document.getElementById('repairFileStatus').textContent = `✅ 드래그 완료: ${files.length}개 누수수리 파일 등록됨`;
-            document.getElementById('repairFileStatus').style.color = '#10B981';
-        });
-        inputRepair.addEventListener('change', (e) => {
-            document.getElementById('repairFileStatus').textContent = `✅ 선택됨: ${e.target.files.length}개 누수수리 파일`;
-            document.getElementById('repairFileStatus').style.color = '#10B981';
-        });
-    }
-
-    // 4. 목표유수율 드롭존
-    const dzTarget = document.getElementById('dropZoneTarget');
-    const inputTarget = document.getElementById('fileTargetInput');
-    if (dzTarget && inputTarget) {
-        bindDropZoneEffects(dzTarget, inputTarget, (files) => {
-            document.getElementById('targetFileStatus').textContent = `✅ 드래그 완료: ${files.length}개 목표유수율 파일 등록됨`;
-            document.getElementById('targetFileStatus').style.color = '#10B981';
-        });
-        inputTarget.addEventListener('change', (e) => {
-            document.getElementById('targetFileStatus').textContent = `✅ 선택됨: ${e.target.files.length}개 목표유수율 파일`;
-            document.getElementById('targetFileStatus').style.color = '#10B981';
-        });
-    }
+    // 1~4. 공급량·부과량·누수수리·목표유수율 올리기(끌어 놓기 포함)는 js/baseData.js 가 맡음 (2026-12-14)
 
     // 5. [핵심] 관망도 GIS 공간자료 드롭존 (SHP, ZIP, GeoJSON)
     const dzShp = document.getElementById('dropZoneShp');
@@ -6206,24 +6152,7 @@ function initUIEvents() {
         inputShp.addEventListener('change', (e) => handleGisUploadFiles(e.target.files));
     }
 
-    // [🚀 클라우드 최신화 배포 (대표자)] 버튼 실행
-    const btnDeployModal = document.getElementById('btnDeployCloud');
-    if (btnDeployModal) {
-        btnDeployModal.addEventListener('click', async () => {
-            if (typeof window.uploadDataToCloud === 'function' && window.isCloudReady) {
-                await window.uploadDataToCloud();
-            } else {
-                btnDeployModal.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> 클라우드 데이터 최신화 배포 중...';
-                btnDeployModal.disabled = true;
-
-                setTimeout(() => {
-                    btnDeployModal.innerHTML = '<i class="fa-solid fa-rocket"></i> 🚀 클라우드 최신화 배포 (대표자)';
-                    btnDeployModal.disabled = false;
-                    applyGisDataToSystem();
-                }, 800);
-            }
-        });
-    }
+    // (2026-12-14) 예전 [클라우드 최신화 배포] 버튼(전체 + GIS 올리기) 처리는 없앰 → js/baseData.js [새로 올린 항목 배포]
 
     // 화면 테마 토글 버튼 (라이트 ☀️ vs 다크 네이비 🌙)
     const btnTheme = document.getElementById('btnThemeToggle');

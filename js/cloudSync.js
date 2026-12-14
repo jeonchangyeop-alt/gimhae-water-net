@@ -513,6 +513,9 @@ async function compressState(stateObj) {
     }
 }
 
+window.__cloudCompress = compressState;
+window.__cloudDecompress = decompressState;
+
 /**
  * 클라우드 동기화 UI 상태 갱신
  */
@@ -664,66 +667,9 @@ async function checkAndAutoSyncCloud() {
 }
 
 /**
- * 대표자 전용: 클라우드로 최신화 배포 (uploadDataToCloud)
+ * (2026-12-14) 예전 '클라우드 최신화 배포'(전체 묶음 + GIS 를 payload 한 칸에 올림)는 없앰 → js/baseData.js 항목별 배포.
+ *  관망도까지 붙이면 Firebase 글자 값 한도 10MB 를 넘어 'values argument contains a string greater than 10485760' 로 실패했음.
  */
-async function uploadDataToCloud() {
-    if (!isCloudReady || !cloudDb) {
-        alert("클라우드 서버에 연결할 수 없습니다. 인터넷 연결을 확인해 주세요.");
-        return;
-    }
-
-    const deployBtn = document.getElementById('btnDeployCloud');
-    if (deployBtn) deployBtn.disabled = true;
-
-    updateCloudStatusUI('syncing', '클라우드 압축 배포 중...');
-
-    try {
-        if (window.GIMHAE_GIS_DATA) {
-            window.GlobalWaterData.gisData = window.GIMHAE_GIS_DATA;
-        } else {
-            delete window.GlobalWaterData.gisData;
-        }
-        const payloadBase64 = await compressState(window.GlobalWaterData);
-
-        const now = new Date();
-        const dateStr = `${now.getFullYear()}.${String(now.getMonth() + 1).padStart(2, '0')}.${String(now.getDate()).padStart(2, '0')} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-        const timestamp = now.getTime();
-
-        const metadata = {
-            updatedAt: dateStr,
-            timestamp: timestamp,
-            supplyDays: Object.keys(window.GlobalWaterData.supplyData || {}).length,
-            chargeMonths: Object.keys(window.GlobalWaterData.chargeData || {}).length,
-            gisPipeCount: window.GIMHAE_GIS_DATA?.pipes?.length || 0,
-            gisValveCount: window.GIMHAE_GIS_DATA?.valves?.length || 0,
-            gisBlockCount: window.GIMHAE_GIS_DATA?.blocks?.length || 0
-        };
-        // 최신 파일명(2026-12-14): 배포 기록에도 남겨 다른 기기에서 바로 보이게
-        try {
-            const src = latestSourceInfo();
-            if (src.supply) { metadata.supplyLastFile = src.supply.file; metadata.supplyLastDate = src.supply.last; }
-            if (src.charge) { metadata.chargeLastFile = src.charge.file; metadata.chargeLastMonth = src.charge.label; }
-        } catch (e) { /* 표시용이라 무시 */ }
-
-        // Firebase에 동시 배포
-        await cloudDb.ref('waterManager').update({
-            metadata: metadata,
-            payload: payloadBase64
-        });
-
-        localStorage.setItem('GlobalWaterData_Timestamp', timestamp);
-        updateCloudStatusUI('success', `배포 완료: ${dateStr}`);
-        updateCloudInspectorUI(metadata);
-
-        alert(`🚀 [배포 성공] 클라우드 최신화가 완료되었습니다!\n\n- 배포 일시: ${dateStr}\n- 공급량 일자: ${metadata.supplyDays}일분\n- 부과량 월수: ${metadata.chargeMonths}개월분\n- GIS 관망도: 상수관로(${metadata.gisPipeCount}구간), 밸브(${metadata.gisValveCount}개)\n\n모든 직원의 화면에 최신 자료가 즉시 반영됩니다.`);
-    } catch (err) {
-        console.error("[CloudSync] 배포 실패:", err);
-        updateCloudStatusUI('error', '배포 실패: ' + err.message);
-        alert("클라우드 배포 중 오류가 발생했습니다: " + err.message);
-    } finally {
-        if (deployBtn) deployBtn.disabled = false;
-    }
-}
 
 /**
  * 최신 기초자료 파일 이름 (2026-12-14 사용자 요청: 상태 갱신 때 공급량·부과량 최신 파일명 표시)
@@ -805,7 +751,7 @@ function updateCloudInspectorUI(meta, opt) {
     const src = latestSourceInfo();
     const m = meta || (window.GlobalWaterData && window.GlobalWaterData.metadata) || null;
 
-    if (deployTimeEl) deployTimeEl.textContent = m && m.updatedAt ? `${m.updatedAt} (클라우드 배포)` : '클라우드 배포 기록 없음';
+    if (deployTimeEl) deployTimeEl.textContent = m && m.updatedAt ? `${m.updatedAt} (${m.by ? m.by + ' ' : ''}배포)` : '클라우드 배포 기록 없음';
 
     if (supplyStatusEl) {
         const s = src.supply;
@@ -871,6 +817,13 @@ async function refreshCloudInspector() {
             cloudDb = firebase.database();
             isCloudReady = true;
         }
+        if (window.BaseData) {
+            const r = await window.BaseData.sync();
+            if (!r.ok) throw new Error(r.err || '받기 실패');
+            const pend = window.BaseData.pendingCount();
+            updateCloudInspectorUI(null, pend ? { pending: true } : { badge: [r.got && r.got.length ? `🟢 새 자료 받음 · ${hm()} 확인` : `🟢 최신 상태 · ${hm()} 확인`, '#DCFCE7', '#15803D'] });
+            return;
+        }
         const meta = (await cloudDb.ref('waterManager/metadata').once('value')).val();
         const localTs = parseInt(localStorage.getItem('GlobalWaterData_Timestamp') || '0', 10);
         let got = false;
@@ -890,228 +843,7 @@ async function refreshCloudInspector() {
 }
 window.refreshCloudInspector = refreshCloudInspector;
 
-/**
- * 엑셀 파일 파서 (공급량, 부과량, 누수수리, 목표유수율)
- */
-async function parseSupplyExcelFiles(files) {
-    if (!files || files.length === 0) return 0;
-    let loadedDays = 0;
-    let newDaysCount = 0;
-    let updatedDaysCount = 0;
-    let newest = null;   // 실제로 읽은 파일 중 자료일이 가장 늦은 것 (최신 파일명 표시용)
-
-    for (let f of files) {
-        try {
-            const data = await f.arrayBuffer();
-            const workbook = XLSX.read(data, { type: 'array' });
-            
-            // 파일명에서 날짜 추출 (YYYYMMDD)
-            const match = f.name.match(/(\d{4})(\d{2})(\d{2})/);
-            if (!match) continue;
-            
-            // 하루 전 날짜로 매핑 (현장 룰)
-            const fileDate = new Date(`${match[1]}-${match[2]}-${match[3]}`);
-            fileDate.setDate(fileDate.getDate() - 1);
-            const dateKey = fileDate.toISOString().split('T')[0];
-            if (!newest || dateKey >= newest.dataDate) newest = { file: f.name, dataDate: dateKey };
-
-            if (!window.GlobalWaterData.supplyData[dateKey]) {
-                window.GlobalWaterData.supplyData[dateKey] = {};
-                newDaysCount++;
-            } else {
-                updatedDaysCount++;
-            }
-
-            workbook.SheetNames.forEach(sheetName => {
-                const sheet = workbook.Sheets[sheetName];
-                const rows = XLSX.utils.sheet_to_json(sheet, { header: 1 });
-                if (!rows || rows.length < 32) return;
-
-                const headerRow = rows[3] || [];
-                const row32 = rows[31] || [];
-                const row33 = rows[32] || [];
-                const row34 = rows[33] || [];
-                const isSpecialSheet = sheetName.includes('배수지') || sheetName.includes('정수장');
-                const colStep = isSpecialSheet ? 3 : 4;
-                const pressOffset = isSpecialSheet ? 2 : 3;
-
-                for (let col = 1; col < headerRow.length; col += colStep) {
-                    const rawName = headerRow[col];
-                    if (!rawName) continue;
-                    const blockName = getNormalizedBlockName(rawName, sheetName);
-                    if (!blockName || ['null', 'undefined', 'W', 'w', 'B1', 'B2', 'B7'].includes(blockName)) continue;
-
-                    let minVal = Infinity;
-                    for (let i = 6; i <= 30; i++) {
-                        const instVal = rows[i] ? rows[i][col + 1] : undefined;
-                        if (typeof instVal === 'number' && instVal > 0 && instVal < 10000) {
-                            minVal = Math.min(minVal, instVal);
-                        }
-                    }
-                    const nightMinCalculated = minVal === Infinity ? (parseFloat(rows[30]?.[col + 1]) || 0) : minVal;
-
-                    const minPressVal = isSpecialSheet ? 0 : (parseFloat(row32[col + pressOffset]) || 0);
-                    const maxPressVal = isSpecialSheet ? 0 : (parseFloat(row33[col + pressOffset]) || 0);
-                    const totalSupply = parseFloat(row34[col]) || (parseFloat(rows[29]?.[col]) || 0);
-
-                    // 중복 방지: 동일 날짜/블록에 대해 최신 파일 값으로 깨끗하게 갱신
-                    window.GlobalWaterData.supplyData[dateKey][blockName] = {
-                        totalSupply,
-                        nightMin: Number(nightMinCalculated.toFixed(1)),
-                        minPress: Number(minPressVal.toFixed(2)),
-                        maxPress: Number(maxPressVal.toFixed(2))
-                    };
-                }
-            });
-            loadedDays++;
-        } catch (e) {
-            console.error("공급량 파싱 에러:", f.name, e);
-        }
-    }
-
-    // 공급량 파싱 후 전체 블록 목록 자동 갱신
-    const blockSet = new Set(window.GlobalWaterData.blocks || []);
-    Object.keys(window.GlobalWaterData.supplyData || {}).forEach(d => {
-        Object.keys(window.GlobalWaterData.supplyData[d] || {}).forEach(b => blockSet.add(b));
-    });
-    window.GlobalWaterData.blocks = Array.from(blockSet);
-    try { computeSupplyGapFill(); } catch (e) { console.warn('[CloudSync] 나눠 채우기 생략:', e); }
-
-    if (newest && loadedDays) {
-        const sf = window.GlobalWaterData.sourceFiles || (window.GlobalWaterData.sourceFiles = {});
-        sf.supply = { file: newest.file, dataDate: newest.dataDate, count: loadedDays, at: Date.now() };
-    }
-    updateCloudInspectorUI(null, { pending: loadedDays > 0 });
-    return loadedDays;
-}
-
-/**
- * 부과량 엑셀 파서 - 스마트 당월 증분 갱신 및 수용가 중복 필터링
- */
-async function parseChargeExcelFiles(files) {
-    if (!files || files.length === 0) return 0;
-    let loadedCount = 0;
-    let newestC = null;
-
-    for (let f of files) {
-        try {
-            const data = await f.arrayBuffer();
-            const workbook = XLSX.read(data, { type: 'array' });
-            
-            // 파일명에서 월 추출 (YYYYMM)
-            const match = f.name.match(/(\d{4})[._-]?(\d{2})/);
-            const monthKey = match ? `${match[1]}-${match[2]}` : new Date().toISOString().substring(0, 7);
-            if (!newestC || chargeMonthOrd(monthKey) >= chargeMonthOrd(newestC.month)) newestC = { file: f.name, month: monthKey };
-
-            // 해당 월(monthKey)에 대한 기존 임시 집계를 초기화하여 중복 누적 가산 방지!
-            // 기존 과거 월 데이터는 100% 온전히 보존됨!
-            window.GlobalWaterData.chargeData[monthKey] = {};
-
-            const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
-            const rows = XLSX.utils.sheet_to_json(firstSheet, { header: 1 });
-
-            // 중복 수용가 검침 레코드 필터링 Set
-            const seenConsumers = new Set();
-            let addedCount = 0;
-            let dupCount = 0;
-
-            // T열(인덱스 19): 소블록명, K열(인덱스 10): 검침사용량
-            for (let r = 1; r < rows.length; r++) {
-                const row = rows[r];
-                if (!row) continue;
-                const rawBlock = row[19] || row[0];
-                const meterId = String(row[1] || row[2] || r).trim();
-                const usage = parseFloat(row[10] || row[1]) || 0;
-                if (!rawBlock) continue;
-
-                // 고유 복합 키: 월 + 블록 + 수용가 식별자 -> 중복 레코드 완벽 차단!
-                const uniqueKey = `${monthKey}_${rawBlock}_${meterId}`;
-                if (seenConsumers.has(uniqueKey)) {
-                    dupCount++;
-                    continue;
-                }
-                seenConsumers.add(uniqueKey);
-
-                const blockName = getNormalizedBlockName(rawBlock);
-                if (!window.GlobalWaterData.chargeData[monthKey][blockName]) {
-                    window.GlobalWaterData.chargeData[monthKey][blockName] = 0;
-                }
-                window.GlobalWaterData.chargeData[monthKey][blockName] += usage;
-                addedCount++;
-            }
-            loadedCount++;
-        } catch (e) {
-            console.error("부과량 파싱 에러:", f.name, e);
-        }
-    }
-    if (newestC && loadedCount) {
-        const sf = window.GlobalWaterData.sourceFiles || (window.GlobalWaterData.sourceFiles = {});
-        sf.charge = { file: newestC.file, month: newestC.month, count: loadedCount, at: Date.now() };
-    }
-    updateCloudInspectorUI(null, { pending: loadedCount > 0 });
-    return loadedCount;
-}
-
-async function parseRepairExcelFile(file) {
-    try {
-        const data = await file.arrayBuffer();
-        const workbook = XLSX.read(data, { type: 'array' });
-        const sheet = workbook.Sheets[workbook.SheetNames[0]];
-        const rows = XLSX.utils.sheet_to_json(sheet, { header: 1 });
-
-        let count = 0;
-        // D열(인덱스 3): 블록명, N열(인덱스 13): 수리일자
-        for (let r = 1; r < rows.length; r++) {
-            const row = rows[r];
-            if (!row) continue;
-            const rawBlock = row[3] || row[0];
-            const dateVal = row[13] || row[1];
-            if (!rawBlock || !dateVal) continue;
-
-            const blockName = getNormalizedBlockName(rawBlock);
-            if (!window.GlobalWaterData.repairData[blockName]) {
-                window.GlobalWaterData.repairData[blockName] = [];
-            }
-            window.GlobalWaterData.repairData[blockName].push(String(dateVal).trim());
-            count++;
-        }
-        return count;
-    } catch (e) {
-        console.error("누수수리 파싱 에러:", e);
-        return 0;
-    }
-}
-
-async function parseTargetExcelFile(file) {
-    try {
-        const data = await file.arrayBuffer();
-        const workbook = XLSX.read(data, { type: 'array' });
-        const sheet = workbook.Sheets[workbook.SheetNames[0]];
-        const rows = XLSX.utils.sheet_to_json(sheet, { header: 1 });
-
-        let count = 0;
-        // A열: 블록명, B열: 기준유수율, C열: 목표유수율
-        for (let r = 1; r < rows.length; r++) {
-            const row = rows[r];
-            if (!row) continue;
-            const rawBlock = row[0];
-            const stdVal = parseFloat(row[1]) || 0;
-            const targetVal = parseFloat(row[2]) || 0;
-            if (!rawBlock) continue;
-
-            const blockName = getNormalizedBlockName(rawBlock);
-            window.GlobalWaterData.targetYieldData[blockName] = {
-                std: stdVal,
-                target: targetVal
-            };
-            count++;
-        }
-        return count;
-    } catch (e) {
-        console.error("목표유수율 파싱 에러:", e);
-        return 0;
-    }
-}
+// (2026-12-14) 공급량·부과량·누수수리·목표유수율 엑셀 읽기는 js/baseData.js 로 옮김(Water Manager 와 같은 규칙).
 
 /**
  * 초기화 및 이벤트 리스너 등록
@@ -1151,80 +883,15 @@ document.addEventListener('DOMContentLoaded', async () => {
         console.error("[CloudSync] 초기화 에러:", e);
     }
 
-    // 2. 시작 시 클라우드 버전 체크 및 자동 다운로드
-    await checkAndAutoSyncCloud();
+    // 2. 시작 시 클라우드 확인 (js/baseData.js: 기기에 둔 자료를 먼저 보이고, 바뀐 묶음만 받음)
+    if (window.BaseData) await window.BaseData.sync({ auto: true });
+    else await checkAndAutoSyncCloud();
 
     // 2-1. 현장 시설물 실시간 수정사항 리스너 가동 (팀원 간 0.1초 동기화)
     listenToRemoteFacilityModifications();
 
-    // 3. UI 버튼 이벤트 바인딩
-    const btnFetch = document.getElementById('btnFetchCloudData');
-    if (btnFetch) {
-        btnFetch.addEventListener('click', () => downloadDataFromCloud(false));
-    }
-
-    const btnDeploy = document.getElementById('btnDeployCloud');
-    if (btnDeploy) {
-        btnDeploy.addEventListener('click', () => uploadDataToCloud());
-    }
-
-    // 4. 모달 5대 파일 업로드 이벤트 바인딩
-    setupModalFileInputs();
+    // 3. 기초자료 창 버튼·파일 올리기는 js/baseData.js 가 붙임
 });
-
-function setupModalFileInputs() {
-    // 1. 공급량
-    const supplyInput = document.getElementById('fileSupplyInput');
-    const supplyStatus = document.getElementById('supplyFileStatus');
-    if (supplyInput) {
-        supplyInput.addEventListener('change', async (e) => {
-            const files = Array.from(e.target.files);
-            supplyStatus.textContent = `파싱 중... (${files.length}개 파일)`;
-            const days = await parseSupplyExcelFiles(files);
-            supplyStatus.textContent = `✅ 등록 완료: ${files.length}개 파일 (${days}일분 반영됨)`;
-        });
-    }
-
-    // 2. 부과량
-    const chargeInput = document.getElementById('fileChargeInput');
-    const chargeStatus = document.getElementById('chargeFileStatus');
-    if (chargeInput) {
-        chargeInput.addEventListener('change', async (e) => {
-            const files = Array.from(e.target.files);
-            chargeStatus.textContent = `파싱 중... (${files.length}개 파일)`;
-            const count = await parseChargeExcelFiles(files);
-            chargeStatus.textContent = `✅ 등록 완료: ${files.length}개 파일 (${count}개월분 집계됨)`;
-        });
-    }
-
-    // 3. 누수수리
-    const repairInput = document.getElementById('fileRepairInput');
-    const repairStatus = document.getElementById('repairFileStatus');
-    if (repairInput) {
-        repairInput.addEventListener('change', async (e) => {
-            const file = e.target.files[0];
-            if (!file) return;
-            repairStatus.textContent = `파싱 중: ${file.name}`;
-            const count = await parseRepairExcelFile(file);
-            repairStatus.textContent = `✅ 등록 완료: ${count}건 누수 수리 기록 반영`;
-        });
-    }
-
-    // 4. 목표유수율
-    const targetInput = document.getElementById('fileTargetInput');
-    const targetStatus = document.getElementById('targetFileStatus');
-    if (targetInput) {
-        targetInput.addEventListener('change', async (e) => {
-            const file = e.target.files[0];
-            if (!file) return;
-            targetStatus.textContent = `파싱 중: ${file.name}`;
-            const count = await parseTargetExcelFile(file);
-            targetStatus.textContent = `✅ 등록 완료: ${count}개 블록 목표치 등록`;
-        });
-    }
-
-    // 5. 관망도 GIS는 app.js의 handleGisUploadFiles에서 통합 관리됨
-}
 
 /**
  * 현장 시설물(관로, 밸브) 수정사항 클라우드 실시간 동기화
@@ -1282,6 +949,5 @@ function listenToRemoteFacilityModifications() {
 
 window.syncFacilityModificationToCloud = syncFacilityModificationToCloud;
 window.listenToRemoteFacilityModifications = listenToRemoteFacilityModifications;
-window.uploadDataToCloud = uploadDataToCloud;
 window.checkAndAutoSyncCloud = checkAndAutoSyncCloud;
 window.downloadDataFromCloud = downloadDataFromCloud;
