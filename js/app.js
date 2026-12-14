@@ -1323,20 +1323,14 @@ function jumpToSupplyBlock(blockName) {
     }, 100);
 }
 
+// 대시보드 특이사항 [검침조회]·수용가 이름·[부과량] → 2.부과량 현황에서 그 수용가(또는 블록)를 바로 보여 줌 (2026-12-14 고침)
+//  예전: 없는 검색칸 id('chargeSearchInput')에 번호를 넣고 검색어 변수는 그대로 → 목록이 안 걸러짐,
+//        게다가 renderDashboardCharge 가 공급량 화면에서 고른 블록으로 다시 바꿔 버림.
+//  지금: 목표를 pendingChargeJump 에 맡기고, renderDashboardCharge 가 자료를 다 불러온 뒤 처리(applyChargeJump).
+let pendingChargeJump = null;
 function jumpToChargeConsumer(cNo, blockName) {
+    pendingChargeJump = { cNo: cNo ? String(cNo).trim() : '', block: blockName ? String(blockName).trim() : '' };
     switchDashboardTab('dash-charge');
-    setTimeout(() => {
-        if (blockName) {
-            currentChargeBlock = blockName;
-            const sel = document.getElementById('chargeBlockSelect');
-            if (sel) sel.value = blockName;
-        }
-        if (cNo) {
-            const input = document.getElementById('chargeSearchInput');
-            if (input) input.value = cNo;
-        }
-        renderDashboardCharge();
-    }, 100);
 }
 
 function jumpToYieldBlock(blockName) {
@@ -2554,8 +2548,12 @@ async function renderDashboardCharge() {
         return;
     }
 
-    // 2. 초기 블록 동기화 (공급량에서 선택된 블록이 있으면 우선 연동, 없으면 전체(ALL))
-    if (currentSelectedSupplyBlock && (data.blocks[currentSelectedSupplyBlock] || currentSelectedSupplyBlock === 'ALL')) {
+    // 2. 초기 블록 동기화 (대시보드에서 넘어온 수용가·블록 → 공급량에서 선택된 블록 → 전체(ALL))
+    const jump = pendingChargeJump;
+    pendingChargeJump = null;
+    if (jump) {
+        currentChargeBlock = chargeJumpBlock(data, jump);
+    } else if (currentSelectedSupplyBlock && (data.blocks[currentSelectedSupplyBlock] || currentSelectedSupplyBlock === 'ALL')) {
         currentChargeBlock = currentSelectedSupplyBlock;
     } else if (currentChargeBlock !== 'ALL' && !data.blocks[currentChargeBlock]) {
         currentChargeBlock = 'ALL';
@@ -2586,9 +2584,52 @@ async function renderDashboardCharge() {
     setupChargeEventListeners();
 
     // 5. 화면 렌더링
+    if (jump) clearChargeFilters(jump.cNo);
     updateChargeSummaryKPI();
     renderChargeConsumerTable();
     renderChargeDetailPanel();
+    if (jump && jump.cNo) highlightChargeRow(jump.cNo);
+}
+
+// 넘어온 수용가가 실제로 들어 있는 블록(부과 자료 블록 이름)을 찾음. 못 찾으면 넘어온 블록 → 전체
+function chargeJumpBlock(data, jump) {
+    const blocks = data.blocks || {};
+    const has = (b) => Array.isArray(blocks[b]) && blocks[b].some(c => String(c.cNo) === jump.cNo);
+    if (jump.cNo) {
+        if (jump.block && has(jump.block)) return jump.block;
+        for (const b of Object.keys(blocks)) if (has(b)) return b;
+    }
+    if (jump.block && blocks[jump.block]) return jump.block;
+    return 'ALL';
+}
+
+// 대상이 가려지지 않게 필터를 풀고, 수용가번호가 있으면 검색칸에 넣음(없으면 검색도 비움)
+function clearChargeFilters(cNo) {
+    isLargeOnlyFilter = false;
+    currentZeroFilter = 'ALL';
+    currentAbnormalFilter = 'ALL';
+    currentCaliberFilter = 'ALL';
+    const btnLarge = document.getElementById('btnFilterLargeConsumers');
+    if (btnLarge) { btnLarge.classList.remove('active'); btnLarge.dataset.active = 'false'; }
+    ['chargeZeroUsageSelect', 'chargeAbnormalSelect', 'chargeCaliberFilterSelect'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.value = 'ALL';
+    });
+    chargeSearchKeyword = cNo ? String(cNo).trim().toLowerCase() : '';
+    const searchInput = document.getElementById('chargeConsumerSearchInput');
+    if (searchInput) searchInput.value = cNo || '';
+    const resetBtn = document.getElementById('btnResetChargeSearch');
+    if (resetBtn) resetBtn.style.display = cNo ? 'inline-block' : 'none';
+}
+
+function highlightChargeRow(cNo) {
+    setTimeout(() => {
+        const row = document.querySelector(`#chargeConsumerTable tr[data-cno="${CSS.escape(String(cNo))}"]`);
+        if (!row) return;
+        row.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        row.classList.add('row-selected-highlight');
+        setTimeout(() => row.classList.remove('row-selected-highlight'), 3500);
+    }, 120);
 }
 
 /**
@@ -2774,39 +2815,23 @@ function setupChargeEventListeners() {
 function focusConsumerInTable(cNo, blockName) {
     if (!cNo) return;
 
-    // 1. 현재 선택된 블록이 'ALL'도 아니고 수용가 블록과 다르면 '전체'로 확장
-    if (currentChargeBlock !== 'ALL' && blockName && currentChargeBlock !== blockName) {
-        currentChargeBlock = 'ALL';
-        const blockSelect = document.getElementById('chargeBlockSelect');
-        if (blockSelect) blockSelect.value = 'ALL';
-        updateChargeSummaryKPI();
+    // 1. 수용가가 든 블록으로 맞춤(지금 블록에 없으면). '전체'는 계통도 소블록만 모으므로 그 블록을 직접 고름
+    if (consumerChargeData && consumerChargeData.blocks) {
+        const curList = currentChargeBlock === 'ALL' ? getAllConsumerList() : (consumerChargeData.blocks[currentChargeBlock] || []);
+        const inCur = curList.some(c => String(c.cNo) === String(cNo));
+        if (!inCur) {
+            const nb = chargeJumpBlock(consumerChargeData, { cNo: String(cNo), block: blockName || '' });
+            if (nb !== currentChargeBlock) {
+                currentChargeBlock = nb;
+                const blockSelect = document.getElementById('chargeBlockSelect');
+                if (blockSelect) blockSelect.value = nb;
+                updateChargeSummaryKPI();
+            }
+        }
     }
 
-    // 2. 다른 필터 조건(대수용가 전용, 0톤 필터, 이상수용가 필터, 구경 필터)으로 인해 클릭한 대상이 가려지지 않도록 해제
-    filterLargeOnly = false;
-    currentZeroUsageFilter = 'ALL';
-    currentAbnormalFilter = 'ALL';
-    currentCaliberFilter = 'ALL';
-
-    const btnLarge = document.getElementById('btnFilterLargeConsumers');
-    if (btnLarge) btnLarge.classList.remove('active');
-    const zeroSelect = document.getElementById('chargeZeroUsageSelect');
-    if (zeroSelect) zeroSelect.value = 'ALL';
-    const abSelect = document.getElementById('chargeAbnormalSelect');
-    if (abSelect) abSelect.value = 'ALL';
-    const calSelect = document.getElementById('chargeCaliberFilterSelect');
-    if (calSelect) calSelect.value = 'ALL';
-
-    // 3. 검색창에 해당 수용가번호 자동 세팅
-    chargeSearchKeyword = String(cNo).trim().toLowerCase();
-    const searchInput = document.getElementById('chargeConsumerSearchInput');
-    const resetBtn = document.getElementById('btnResetChargeSearch');
-    if (searchInput) {
-        searchInput.value = cNo;
-    }
-    if (resetBtn) {
-        resetBtn.style.display = 'inline-block';
-    }
+    // 2·3. 다른 필터로 가려지지 않게 풀고 검색창에 수용가번호 (예전엔 변수 이름이 틀려 필터가 안 풀렸음)
+    clearChargeFilters(cNo);
 
     // 4. 좌측 테이블 재렌더링
     renderChargeConsumerTable();
