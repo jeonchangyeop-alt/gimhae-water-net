@@ -432,7 +432,7 @@
         if (!tbody || !R.dates.length) return;
         const t0 = performance.now();
         let nBlk = 0;
-        const run = () => tbody.querySelectorAll('td.sticky-col-1[data-block]').forEach(td => {
+        const run = () => tbody.querySelectorAll('td.sticky-col-1[data-block]:not([data-sub])').forEach(td => {
             const b = td.dataset.block;
             const tr1 = td.parentElement, tr2 = tr1.nextElementSibling;
             const a = auditDates(b, R.dates, { inCache: true });

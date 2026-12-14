@@ -574,6 +574,11 @@ const SUPPLY_BLOCKS_94 = [
 window.YIELD_BLOCKS_92 = YIELD_BLOCKS_92;
 window.SUPPLY_BLOCKS_94 = SUPPLY_BLOCKS_94;
 
+// 공급량 분석 표에서만 블록 아래에 보여 주는 관리 블록(계측) (2026-12-14 사용자 요청)
+//  상동1 유수율 공급량 = 상동1 유량계 + 상동1배수지 + 상동2배수지 (supplyDeps include). 유수율 리포트·목록에는 넣지 않음
+const SUPPLY_SUB_METERS = { '상동1': ['상동1배수지', '상동2배수지'] };
+window.SUPPLY_SUB_METERS = SUPPLY_SUB_METERS;
+
 function getBlockRegion(bName) {
     if (!bName) return '삼계권역';
     const clean = String(bName).trim();
@@ -1770,11 +1775,30 @@ function renderDashboardSupply() {
         try { const fs = window.MnfWatch.flaggedSet(); blocks = blocks.filter(b => fs.has(b)); } catch (e) { console.warn('[MnfWatch]', e); }
     }
 
-    // 카운트 뱃지 갱신
+    // 카운트 뱃지 갱신 (관리 블록 줄은 세지 않음)
     const countBadge = document.getElementById('supplyTableCountBadge');
     if (countBadge) {
         countBadge.textContent = `${activeDates.length}일분 / ${blocks.length}개 블록`;
     }
+
+    // 관리 블록(계측) 줄을 그 블록 바로 아래에 끼움. 검색어가 관리 블록 이름에 맞으면 그 블록과 함께 보여 줌
+    const subOf = {};
+    if (searchKw) {
+        Object.keys(SUPPLY_SUB_METERS).forEach(p => {
+            if (!blocks.includes(p) && SUPPLY_SUB_METERS[p].some(n => n.toLowerCase().includes(searchKw))
+                && (!currentSupplyRegionFilter || currentSupplyRegionFilter === 'all' || getBlockRegion(p) === currentSupplyRegionFilter)) {
+                const at = SUPPLY_BLOCKS_94.indexOf(p);
+                let k = blocks.findIndex(b => SUPPLY_BLOCKS_94.indexOf(b) > at);
+                blocks.splice(k < 0 ? blocks.length : k, 0, p);
+            }
+        });
+    }
+    blocks = blocks.flatMap(b => {
+        const subs = SUPPLY_SUB_METERS[b];
+        if (!subs) return [b];
+        subs.forEach(n => { subOf[n] = b; });
+        return [b, ...subs];
+    });
 
     // 현재 선택 블록 검증
     if (!blocks.includes(currentSelectedSupplyBlock) && blocks.length > 0) {
@@ -1809,9 +1833,15 @@ function renderDashboardSupply() {
                 const isSelected = (b === currentSelectedSupplyBlock);
 
                 fields.forEach((f, fIdx) => {
-                    html += '<tr>';
+                    html += subOf[b] ? '<tr class="sup-sub-row">' : '<tr>';
                     if (fIdx === 0) {
-                        html += `<td rowspan="4" class="sticky-col-1 ${isSelected ? 'active' : ''}" data-block="${b}" title="클릭하여 분석 차트 보기">${b}</td>`;
+                        if (subOf[b]) {
+                            html += `<td rowspan="4" class="sticky-col-1 sup-sub ${isSelected ? 'active' : ''}" data-block="${b}" data-sub="${subOf[b]}" title="${subOf[b]} 관리 블록 · ${subOf[b]} 유수율 공급량에 더함 · 클릭하여 분석 차트 보기"><span class="sup-sub-name">└ ${b}</span><small class="sup-sub-tag">${subOf[b]} 관리</small></td>`;
+                        } else if (SUPPLY_SUB_METERS[b]) {
+                            html += `<td rowspan="4" class="sticky-col-1 ${isSelected ? 'active' : ''}" data-block="${b}" title="클릭하여 분석 차트 보기 · 이 표는 ${b} 유량계 값, 유수율 공급량은 ${b} + ${SUPPLY_SUB_METERS[b].join(' + ')}">${b}<small class="sup-sub-tag">+ ${SUPPLY_SUB_METERS[b].length}개 관리</small></td>`;
+                        } else {
+                            html += `<td rowspan="4" class="sticky-col-1 ${isSelected ? 'active' : ''}" data-block="${b}" title="클릭하여 분석 차트 보기">${b}</td>`;
+                        }
                     }
 
                     html += `<td class="sticky-col-2 ${f.cls}" style="font-weight:${f.bold ? 700 : 500};">${f.name}</td>`;
