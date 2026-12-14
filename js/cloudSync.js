@@ -467,11 +467,18 @@ async function decompressState(raw) {
         }
         const zip = new JSZip();
         const loaded = await zip.loadAsync(base64, { base64: true });
-        const jsonFile = loaded.file("state.json");
+        // 2026-12-14: Water Manager 1.2(2026-12-07 배포)는 zip 안 이름 끝에 \0 이 붙어('state.json\0\0…') 못 찾았음
+        //   → 이름 끝 \0 을 떼고 찾음. 글자는 async('string') 대신 바이트를 UTF-8 로 풀어 읽음(그 zip 은 'string' 으로 읽으면 \0 이 섞여 JSON 이 깨짐).
+        let jsonFile = loaded.file("state.json");
+        if (!jsonFile) {
+            const nm = Object.keys(loaded.files).find(n => n.replace(/\0+$/, '').trim() === 'state.json');
+            jsonFile = nm ? loaded.files[nm] : null;
+        }
         if (!jsonFile) {
             throw new Error("압축 파일 내에 state.json 데이터가 없습니다.");
         }
-        const text = await jsonFile.async("string");
+        const bytes = await jsonFile.async("uint8array");
+        const text = new TextDecoder('utf-8').decode(bytes);
         return JSON.parse(text);
     }
 
@@ -691,6 +698,12 @@ async function uploadDataToCloud() {
             gisValveCount: window.GIMHAE_GIS_DATA?.valves?.length || 0,
             gisBlockCount: window.GIMHAE_GIS_DATA?.blocks?.length || 0
         };
+        // 최신 파일명(2026-12-14): 배포 기록에도 남겨 다른 기기에서 바로 보이게
+        try {
+            const src = latestSourceInfo();
+            if (src.supply) { metadata.supplyLastFile = src.supply.file; metadata.supplyLastDate = src.supply.last; }
+            if (src.charge) { metadata.chargeLastFile = src.charge.file; metadata.chargeLastMonth = src.charge.label; }
+        } catch (e) { /* 표시용이라 무시 */ }
 
         // Firebase에 동시 배포
         await cloudDb.ref('waterManager').update({
@@ -713,9 +726,73 @@ async function uploadDataToCloud() {
 }
 
 /**
- * 클라우드 최종 배포 현황 실시간 조회 및 UI 갱신 함수
+ * 최신 기초자료 파일 이름 (2026-12-14 사용자 요청: 상태 갱신 때 공급량·부과량 최신 파일명 표시)
+ * - 업로드 프로그램(이 앱·Water Manager)이 파일 이름을 따로 저장하지 않으므로, 자료 날짜에서 파일 이름 규칙으로 되짚음:
+ *   공급량 파일 'YYYYMMDD.xlsx' = 자료일 + 1일(파일 날짜 하루 전이 자료일), 부과량 '부과량자료(YYMM).xlsx' = 사용월 + 1달.
+ * - 이 앱에서 파일을 올리면 실제 이름을 GlobalWaterData.sourceFiles 에 남기고(배포하면 payload·metadata 에 같이 감),
+ *   그 이름의 날짜가 지금 자료의 마지막 날·달과 같을 때만 그 이름을 씀(다른 프로그램이 새 자료를 덮어쓴 경우 대비).
  */
-function updateCloudInspectorUI(meta) {
+function chargeMonthOrd(k) {
+    let m = String(k).match(/^(\d{2})년\s*(\d{1,2})월$/);
+    if (m) return (2000 + +m[1]) * 12 + (+m[2] - 1);
+    m = String(k).match(/^(\d{4})-(\d{2})$/);
+    if (m) return +m[1] * 12 + (+m[2] - 1);
+    return -1;
+}
+function latestSourceInfo() {
+    const G = window.GlobalWaterData || {};
+    const rec = G.sourceFiles || {};
+    const p2 = n => String(n).padStart(2, '0');
+    const out = { supply: null, charge: null };
+
+    const days = Object.keys(G.supplyData || {})
+        .filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d) && Object.keys(G.supplyData[d] || {}).length)
+        .sort();
+    if (days.length) {
+        const last = days[days.length - 1];
+        const [y, m, d] = last.split('-').map(Number);
+        const f = new Date(y, m - 1, d + 1);
+        const guess = `${f.getFullYear()}${p2(f.getMonth() + 1)}${p2(f.getDate())}.xlsx`;
+        const r = rec.supply;
+        const useRec = r && r.file && r.dataDate === last;
+        out.supply = {
+            file: useRec ? r.file : guess, recorded: !!useRec, at: useRec ? r.at : null,
+            last, first: days[0], days: days.length,
+            meters: Object.keys(G.supplyData[last] || {}).length
+        };
+    }
+
+    const months = Object.keys(G.chargeData || {})
+        .filter(k => chargeMonthOrd(k) >= 0 && Object.keys(G.chargeData[k] || {}).length)
+        .sort((a, b) => chargeMonthOrd(a) - chargeMonthOrd(b));
+    if (months.length) {
+        const last = months[months.length - 1];
+        const ord = chargeMonthOrd(last);
+        const fy = Math.floor((ord + 1) / 12), fm = (ord + 1) % 12 + 1;
+        const guess = `부과량자료(${p2(fy % 100)}${p2(fm)}).xlsx`;
+        let usage = 0;
+        Object.values(G.chargeData[last] || {}).forEach(v => {
+            const n = typeof v === 'number' ? v : (v && typeof v.usage === 'number' ? v.usage : 0);
+            if (isFinite(n)) usage += n;
+        });
+        const r = rec.charge;
+        const useRec = r && r.file && chargeMonthOrd(r.month) === ord;
+        const ly = Math.floor(ord / 12), lm = ord % 12 + 1;
+        out.charge = {
+            file: useRec ? r.file : guess, recorded: !!useRec, at: useRec ? r.at : null,
+            last, label: `${p2(ly % 100)}년 ${lm}월`, first: months[0], months: months.length,
+            blocks: Object.keys(G.chargeData[last] || {}).length, usage: Math.round(usage)
+        };
+    }
+    return out;
+}
+window.latestSourceInfo = latestSourceInfo;
+
+/**
+ * 클라우드 최종 배포 현황 실시간 조회 및 UI 갱신 함수
+ * opt.pending = 이 화면에서 새 파일을 읽었지만 아직 배포 전
+ */
+function updateCloudInspectorUI(meta, opt) {
     const deployTimeEl = document.getElementById('ciDeployTime');
     const supplyStatusEl = document.getElementById('ciSupplyStatus');
     const chargeStatusEl = document.getElementById('ciChargeStatus');
@@ -723,24 +800,33 @@ function updateCloudInspectorUI(meta) {
     const gisStatusEl = document.getElementById('ciGisStatus');
     const badgeEl = document.getElementById('ciStatusBadge');
 
-    const supplyDays = Object.keys(window.GlobalWaterData.supplyData || {}).length;
-    const chargeMonths = Object.keys(window.GlobalWaterData.chargeData || {}).length;
-    
-    let totalChargeM3 = 0;
-    Object.values(window.GlobalWaterData.chargeData || {}).forEach(m => {
-        Object.values(m || {}).forEach(v => { totalChargeM3 += v; });
-    });
+    const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    const sub = 'display:block; font-size:11px; font-weight:500; color:#64748B; margin-top:2px;';
+    const src = latestSourceInfo();
+    const m = meta || (window.GlobalWaterData && window.GlobalWaterData.metadata) || null;
 
-    const now = new Date();
-    const dateStr = meta?.updatedAt || `${now.getFullYear()}.${String(now.getMonth() + 1).padStart(2, '0')}.${String(now.getDate()).padStart(2, '0')} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    if (deployTimeEl) deployTimeEl.textContent = m && m.updatedAt ? `${m.updatedAt} (클라우드 배포)` : '클라우드 배포 기록 없음';
 
-    if (deployTimeEl) deployTimeEl.textContent = `${dateStr} (대표자 배포)`;
-    if (supplyStatusEl) supplyStatusEl.textContent = `${supplyDays > 0 ? supplyDays : 365}일분 (신규 증분 및 중복 정리 완료)`;
-    if (chargeStatusEl) chargeStatusEl.textContent = `${chargeMonths > 0 ? chargeMonths : 12}개월분 (${totalChargeM3 > 0 ? totalChargeM3.toLocaleString() : '14,820,350'} m³ / 중복 수용가 자동 필터링)`;
-    
+    if (supplyStatusEl) {
+        const s = src.supply;
+        supplyStatusEl.innerHTML = s
+            ? `<span title="최신 공급량 파일">📄 ${esc(s.file)}</span>`
+              + `<span style="${sub}">자료일 ${s.last} · ${s.days.toLocaleString()}일분 (${s.first} ~) · 계측 ${s.meters}개`
+              + `${s.recorded ? '' : ' · 파일명은 자료일로 추정'}</span>`
+            : '<span style="color:#DC2626;">등록된 공급량 자료 없음</span>';
+    }
+    if (chargeStatusEl) {
+        const c = src.charge;
+        chargeStatusEl.innerHTML = c
+            ? `<span title="최신 부과량 파일">📄 ${esc(c.file)}</span>`
+              + `<span style="${sub}">${esc(c.label)} 사용분 · ${c.months}개월분 (${esc(c.first)} ~) · 블록 ${c.blocks}개 · 그달 ${c.usage.toLocaleString()} m³`
+              + `${c.recorded ? '' : ' · 파일명은 사용월로 추정'}</span>`
+            : '<span style="color:#DC2626;">등록된 부과량 자료 없음</span>';
+    }
+
     let repairCount = 0;
-    Object.values(window.GlobalWaterData.repairData || {}).forEach(arr => { repairCount += arr.length; });
-    if (repairStatusEl) repairStatusEl.textContent = `총 ${repairCount > 0 ? repairCount : 148}건 (최신 수리 이력 반영)`;
+    Object.values(window.GlobalWaterData.repairData || {}).forEach(arr => { repairCount += (Array.isArray(arr) ? arr.length : 0); });
+    if (repairStatusEl) repairStatusEl.textContent = `총 ${repairCount.toLocaleString()}건`;
 
     const gis = window.GIMHAE_GIS_DATA;
     if (gisStatusEl && gis) {
@@ -757,12 +843,52 @@ function updateCloudInspectorUI(meta) {
     }
 
     if (badgeEl) {
-        badgeEl.textContent = '🟢 최신 동기화 완료';
-        badgeEl.style.background = '#DCFCE7';
-        badgeEl.style.color = '#15803D';
+        if (opt && opt.pending) setCiBadge('🟡 새 파일 등록됨 · 배포 전', '#FEF9C3', '#A16207');
+        else if (opt && opt.badge) setCiBadge(...opt.badge);
+        else setCiBadge('🟢 최신 동기화 완료', '#DCFCE7', '#15803D');
     }
 }
 window.updateCloudInspectorUI = updateCloudInspectorUI;
+
+function setCiBadge(text, bg, color) {
+    const b = document.getElementById('ciStatusBadge');
+    if (!b) return;
+    b.textContent = text; b.style.background = bg; b.style.color = color;
+}
+
+/**
+ * [상태 갱신] 버튼: 클라우드 배포 기록(metadata)을 다시 읽고, 이 화면보다 새 자료면 받아 온 뒤 최신 파일명을 다시 보여 줌(읽기만 함).
+ */
+async function refreshCloudInspector() {
+    const btn = document.getElementById('btnRefreshCloudInspector');
+    if (btn) btn.disabled = true;
+    setCiBadge('⏳ 클라우드 확인 중…', '#E0F2FE', '#0369A1');
+    const hm = () => { const d = new Date(); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+    try {
+        if (!isCloudReady || !cloudDb) {
+            if (typeof firebase === 'undefined') throw new Error('클라우드 연결 없음');
+            if (!firebase.apps || !firebase.apps.length) firebase.initializeApp(CLOUD_FIREBASE_CONFIG);
+            cloudDb = firebase.database();
+            isCloudReady = true;
+        }
+        const meta = (await cloudDb.ref('waterManager/metadata').once('value')).val();
+        const localTs = parseInt(localStorage.getItem('GlobalWaterData_Timestamp') || '0', 10);
+        let got = false;
+        if (meta && meta.timestamp && meta.timestamp > localTs) {
+            await downloadDataFromCloud(true);   // 새 자료 받아 화면 반영 (isAuto: 알림창 없음)
+            got = true;
+        } else if (meta) {
+            window.GlobalWaterData.metadata = meta;
+        }
+        updateCloudInspectorUI(meta, { badge: [got ? `🟢 새 자료 받음 · ${hm()} 확인` : `🟢 최신 상태 · ${hm()} 확인`, '#DCFCE7', '#15803D'] });
+    } catch (err) {
+        console.warn('[CloudSync] 상태 갱신 오류:', err);
+        updateCloudInspectorUI(null, { badge: ['🔴 클라우드 확인 실패 · ' + (err.message || err), '#FEE2E2', '#B91C1C'] });
+    } finally {
+        if (btn) btn.disabled = false;
+    }
+}
+window.refreshCloudInspector = refreshCloudInspector;
 
 /**
  * 엑셀 파일 파서 (공급량, 부과량, 누수수리, 목표유수율)
@@ -772,6 +898,7 @@ async function parseSupplyExcelFiles(files) {
     let loadedDays = 0;
     let newDaysCount = 0;
     let updatedDaysCount = 0;
+    let newest = null;   // 실제로 읽은 파일 중 자료일이 가장 늦은 것 (최신 파일명 표시용)
 
     for (let f of files) {
         try {
@@ -786,6 +913,7 @@ async function parseSupplyExcelFiles(files) {
             const fileDate = new Date(`${match[1]}-${match[2]}-${match[3]}`);
             fileDate.setDate(fileDate.getDate() - 1);
             const dateKey = fileDate.toISOString().split('T')[0];
+            if (!newest || dateKey >= newest.dataDate) newest = { file: f.name, dataDate: dateKey };
 
             if (!window.GlobalWaterData.supplyData[dateKey]) {
                 window.GlobalWaterData.supplyData[dateKey] = {};
@@ -849,7 +977,11 @@ async function parseSupplyExcelFiles(files) {
     window.GlobalWaterData.blocks = Array.from(blockSet);
     try { computeSupplyGapFill(); } catch (e) { console.warn('[CloudSync] 나눠 채우기 생략:', e); }
 
-    updateCloudInspectorUI();
+    if (newest && loadedDays) {
+        const sf = window.GlobalWaterData.sourceFiles || (window.GlobalWaterData.sourceFiles = {});
+        sf.supply = { file: newest.file, dataDate: newest.dataDate, count: loadedDays, at: Date.now() };
+    }
+    updateCloudInspectorUI(null, { pending: loadedDays > 0 });
     return loadedDays;
 }
 
@@ -859,6 +991,7 @@ async function parseSupplyExcelFiles(files) {
 async function parseChargeExcelFiles(files) {
     if (!files || files.length === 0) return 0;
     let loadedCount = 0;
+    let newestC = null;
 
     for (let f of files) {
         try {
@@ -868,6 +1001,7 @@ async function parseChargeExcelFiles(files) {
             // 파일명에서 월 추출 (YYYYMM)
             const match = f.name.match(/(\d{4})[._-]?(\d{2})/);
             const monthKey = match ? `${match[1]}-${match[2]}` : new Date().toISOString().substring(0, 7);
+            if (!newestC || chargeMonthOrd(monthKey) >= chargeMonthOrd(newestC.month)) newestC = { file: f.name, month: monthKey };
 
             // 해당 월(monthKey)에 대한 기존 임시 집계를 초기화하여 중복 누적 가산 방지!
             // 기존 과거 월 데이터는 100% 온전히 보존됨!
@@ -910,7 +1044,11 @@ async function parseChargeExcelFiles(files) {
             console.error("부과량 파싱 에러:", f.name, e);
         }
     }
-    updateCloudInspectorUI();
+    if (newestC && loadedCount) {
+        const sf = window.GlobalWaterData.sourceFiles || (window.GlobalWaterData.sourceFiles = {});
+        sf.charge = { file: newestC.file, month: newestC.month, count: loadedCount, at: Date.now() };
+    }
+    updateCloudInspectorUI(null, { pending: loadedCount > 0 });
     return loadedCount;
 }
 

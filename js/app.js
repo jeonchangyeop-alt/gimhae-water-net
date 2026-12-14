@@ -5951,9 +5951,9 @@ function initUIEvents() {
     const btnRefreshCI = document.getElementById('btnRefreshCloudInspector');
     if (btnRefreshCI) {
         btnRefreshCI.addEventListener('click', () => {
-            if (typeof window.updateCloudInspectorUI === 'function') {
-                window.updateCloudInspectorUI();
-            }
+            // 클라우드 배포 기록을 다시 읽고(새 자료면 받아 옴) 최신 공급량·부과량 파일명 표시 (cloudSync.js refreshCloudInspector)
+            if (typeof window.refreshCloudInspector === 'function') window.refreshCloudInspector();
+            else if (typeof window.updateCloudInspectorUI === 'function') window.updateCloudInspectorUI();
         });
     }
 
