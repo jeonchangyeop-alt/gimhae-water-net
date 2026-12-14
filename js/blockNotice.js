@@ -292,15 +292,62 @@
             };
         });
     }
-    // 창 폭에 맞춰 장을 줄여 보여 줌 (인쇄는 원래 크기)
+    // 화면 배율 (인쇄는 원래 크기). 2026-12-14 사용자 요청: Ctrl+휠로 창 안 배율을 줄이고 키워 안내문 전체를 봄
+    //  viewMode 'w' = 창 폭에 맞춤(처음) · 'p' = 한 장 전체가 보이게 · 숫자 = 직접 고른 배율(0.2~2)
+    const LS_ZOOM = 'bs_notice_zoom_v1';
+    let viewMode = (() => { try { const v = localStorage.getItem(LS_ZOOM); return v === 'p' ? 'p' : (v && !isNaN(+v) ? +v : 'w'); } catch (e) { return 'w'; } })();
+    const Z_MIN = 0.2, Z_MAX = 2;
+    function curScale() {
+        const body = win && win.querySelector('.bn-win-body');
+        if (!body) return 1;
+        if (viewMode === 'w') return Math.min(1, (body.clientWidth - 24) / PAGE_W);
+        if (viewMode === 'p') return Math.max(Z_MIN, Math.min((body.clientWidth - 24) / PAGE_W, (body.clientHeight - 24) / PAGE_H));
+        return viewMode;
+    }
     function fitScale() {
         if (!win) return;
         const body = win.querySelector('.bn-win-body'), pg = win.querySelector('.bn-page');
         if (!body || !pg) return;
-        const sc = Math.min(1, (body.clientWidth - 24) / PAGE_W);
+        const sc = curScale();
         pg.style.transform = `scale(${sc.toFixed(4)})`;
         pg.style.marginBottom = `${-(PAGE_H * (1 - sc))}px`;
         pg.style.marginRight = `${-(PAGE_W * (1 - sc))}px`;
+        const zv = $('bnZoomV');
+        if (zv) zv.textContent = `${Math.round(sc * 100)}%`;
+        win.querySelectorAll('[data-zm]').forEach(b => b.classList.toggle('on', b.dataset.zm === String(viewMode)));
+    }
+    // 배율 바꾸기: (cx, cy) = 창 본문 안 기준점(마우스 위치) → 그 점이 그대로 있게 스크롤을 맞춤
+    function setZoom(mode, cx, cy) {
+        const body = win && win.querySelector('.bn-win-body');
+        if (!body) return;
+        const s0 = curScale();
+        viewMode = typeof mode === 'number' ? Math.max(Z_MIN, Math.min(Z_MAX, Math.round(mode * 100) / 100)) : mode;
+        try { localStorage.setItem(LS_ZOOM, String(viewMode)); } catch (e) {}
+        const px = cx === undefined ? body.clientWidth / 2 : cx, py = cy === undefined ? 0 : cy;
+        const ux = (body.scrollLeft + px - 12) / s0, uy = (body.scrollTop + py - 12) / s0;
+        fitScale();
+        const s1 = curScale();
+        body.scrollLeft = Math.max(0, ux * s1 + 12 - px);
+        body.scrollTop = viewMode === 'p' ? 0 : Math.max(0, uy * s1 + 12 - py);
+    }
+    function bindZoom() {
+        const body = win.querySelector('.bn-win-body');
+        // Ctrl(⌘)+휠 = 안내문 배율 (위치도 지도 위에서는 지도 미세 확대 그대로)
+        body.addEventListener('wheel', (e) => {
+            if (!(e.ctrlKey || e.metaKey)) return;
+            if (e.target.closest && e.target.closest('.bn-map')) return;
+            e.preventDefault();
+            const r = body.getBoundingClientRect();
+            const k = Math.exp(-Math.max(-120, Math.min(120, e.deltaY)) * 0.0015);   // 휠 한 칸 ≈ 16%
+            setZoom(curScale() * k, e.clientX - r.left, e.clientY - r.top);
+        }, { passive: false });
+        win.querySelectorAll('[data-zm]').forEach(b => {
+            b.onclick = () => {
+                const z = b.dataset.zm;
+                if (z === '-' || z === '+') setZoom(curScale() * (z === '+' ? 1.15 : 1 / 1.15));
+                else setZoom(z === '1' ? 1 : z);
+            };
+        });
     }
 
     function build() {
@@ -321,16 +368,18 @@
                     <button type="button" id="bnMap" title="위치도를 블록에 맞춰 다시 그림 (현황도의 표시 설정 그대로)"><i class="fa-solid fa-map"></i> 위치도 다시</button>
                     <button type="button" id="bnReset" title="본문·주의 사항·문의처를 한글 양식 문구로 되돌림"><i class="fa-solid fa-rotate-left"></i> 기본 문구</button>
                     <button type="button" id="bnPrint" class="primary" title="A4 세로 한 장 인쇄 (PDF로 저장 가능)"><i class="fa-solid fa-print"></i> 인쇄·PDF</button>
-                    <button type="button" id="bnClose" class="x" title="닫기">✕</button>
                 </span>
+                <button type="button" id="bnClose" class="bn-x" title="닫기">✕</button>
             </div>
-            <div class="bn-win-tip">안내문 글은 눌러서 바로 고칩니다 · 위치도는 끌기·휠로 맞춤 · <span id="bnMs"></span></div>
+            <div class="bn-win-tip"><span>안내문 글은 눌러서 바로 고칩니다 · 위치도는 끌기·휠로 맞춤 · Ctrl+휠 = 안내문 확대·축소 · <span id="bnMs"></span></span>
+                <span class="bn-zoom" title="안내문 보기 배율 (인쇄는 원래 크기)"><button type="button" data-zm="-" title="축소">−</button><em id="bnZoomV"></em><button type="button" data-zm="+" title="확대">＋</button><button type="button" data-zm="w" title="창 폭에 맞춤">폭 맞춤</button><button type="button" data-zm="p" title="한 장 전체가 보이게">전체 보기</button><button type="button" data-zm="1" title="원래 크기">100%</button></span></div>
             <div class="bn-win-body" id="bnBody"></div>
             <span class="bn-rs" data-rs="n"></span><span class="bn-rs" data-rs="s"></span><span class="bn-rs" data-rs="e"></span><span class="bn-rs" data-rs="w"></span>
             <span class="bn-rs c" data-rs="nw"></span><span class="bn-rs c" data-rs="ne"></span><span class="bn-rs c" data-rs="sw"></span><span class="bn-rs c" data-rs="se"></span>`;
         host.appendChild(w);
         win = w;
         initWin();
+        bindZoom();
         const g = readGeo();
         if (g) applyGeo(g);
         const tEl = ['bnD1', 'bnT1', 'bnD2', 'bnT2'];
