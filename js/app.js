@@ -283,6 +283,8 @@ function switchMainView(viewType, subTab = 'dash-overview') {
             badge.style.color = '#0284C7';
         }
     } else if (viewType === 'SCHEDULE') {
+        // 2026-12-15: 일정표 관리 프로그램(schedule/)을 처음 열 때만 iframe 으로 불러옴
+        ensureScheduleFrame();
         if (badge) {
             badge.textContent = '9. 일정표 모드';
             badge.style.background = 'rgba(139, 92, 246, 0.18)';
@@ -6462,6 +6464,27 @@ function ensurePressureFrame() {
     return fr;
 }
 window.ensurePressureFrame = ensurePressureFrame;
+
+// 9.일정표 프로그램(schedule/) iframe: 처음 열 때 한 번만 만들고, 다시 열면 최신 일정만 확인
+function ensureScheduleFrame() {
+    const wrap = document.getElementById('schWrap');
+    let fr = document.getElementById('schFrame');
+    if (fr) {
+        try { if (fr.contentWindow.__scheduleRefresh) fr.contentWindow.__scheduleRefresh(); } catch (e) { /* 아직 불러오는 중 */ }
+    } else if (wrap) {
+        fr = document.createElement('iframe');
+        fr.id = 'schFrame';
+        fr.className = 'pa-frame';
+        fr.title = '일정계획 관리 시스템';
+        fr.src = 'schedule/index.html?v=20261215A';
+        fr.addEventListener('load', () => {
+            const ld = document.getElementById('schLoading');
+            if (ld) ld.remove();
+        }, { once: true });
+        wrap.appendChild(fr);
+    }
+    return fr;
+}
 
 function closeSidePanel(e) {
     if (e && typeof e.stopPropagation === 'function') {
