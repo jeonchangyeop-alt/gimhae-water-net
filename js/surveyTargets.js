@@ -110,6 +110,7 @@
 
     // ───────────────────────── 시설 찾기 ─────────────────────────
     let index = null;
+    document.addEventListener('billing-layer-changed', () => { index = null; });   // 1.부과량검토에서 수용가 레이어를 바꾸면 다시 색인
     function itemById(id) {
         if (String(id).startsWith('ADD-')) return window.FacilityEditor ? window.FacilityEditor.getAdded(id) : null;
         const g = (mm() && mm().gisData) || window.GIMHAE_GIS_DATA;
@@ -290,6 +291,7 @@
             m.spatialIndexBilling.query(minLat, maxLat, minLng, maxLng, []).forEach(b => {
                 const t = b.cls === '폐전' ? 'closed' : (((b.use && b.use >= 300) || (b.dia && b.dia >= 32)) ? 'bulk' : 'normal');
                 if (sb[t] === false) return;
+                if (m.billingHidden && m.billingHidden.has(b._bk)) return;
                 if (inside(b)) out.push(b);
             });
         }

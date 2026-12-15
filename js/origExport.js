@@ -75,13 +75,23 @@
             inp.click();
         });
     }
-    async function loadDbfs(names, say) {
+    // 원본 '부과량자료.dbf' 와 같은 칸 정의 (원본 파일이 없을 때 빈 틀로 씀)
+    const BIL_FIELDS = [['추가주소', 'C', 80, 0], ['업종', 'C', 20, 0], ['구경', 'N', 11, 0], ['수용가명', 'C', 53, 0], ['계량기번호', 'C', 13, 0], ['표고', 'N', 11, 1], ['구주소', 'C', 51, 0], ['다량수용가', 'C', 10, 0], ['폐전유무', 'C', 10, 0], ['폐전(월)', 'C', 10, 0], ['수용가번호', 'C', 20, 0], ['소블록', 'C', 10, 0], ['26.01', 'N', 16, 1], ['일평균', 'N', 11, 1]];
+    function blankBil() {
+        const hl = 32 + 32 * BIL_FIELDS.length + 1, u = new Uint8Array(hl + 1), dv = new DataView(u.buffer);
+        u[0] = 3; dv.setUint16(8, hl, true); dv.setUint16(10, 1 + BIL_FIELDS.reduce((s, f) => s + f[2], 0), true);
+        BIL_FIELDS.forEach((f, i) => { const o = 32 + 32 * i; u.set(window.ShpExport.bytesOf(f[0]).subarray(0, 11), o); u[o + 11] = f[1].charCodeAt(0); u[o + 16] = f[2]; u[o + 17] = f[3]; });
+        u[hl - 1] = 0x0D; u[hl] = 0x1A;
+        return u.buffer;
+    }
+    async function loadDbfs(names, say, blankOk) {
         const out = {};
         for (const n of names) {
             say(`원본 DB 읽는 중… ${n}`);
             out[n] = await idbGet(n) || await fetchLocal(n);
         }
         const need = names.filter(n => !out[n]);
+        if (blankOk && need.includes('부과량자료') && !confirm("원본 '부과량자료.dbf'가 이 기기에 없습니다.\n\n[확인] 원본 김해(gis).zip 또는 .dbf 를 골라 표고·다량수용가 값까지 그대로 넣기 (한 번만)\n[취소] 원본 없이 같은 칸 구성으로 만들기 (표고·다량수용가는 빈칸)")) { out['부과량자료'] = blankBil(); return out; }
         if (need.length) {
             const files = await pickFiles(need);
             if (files.length) Object.assign(out, await fromFiles(files, need));
@@ -226,7 +236,7 @@
         if (!ks.length) throw new Error('원본 DB 형식으로 내보낼 수 있는 레이어가 없습니다.');
         const order = ['pipesLm', ...ks.filter(k => k !== 'pipesLm')];   // 관종 코드는 LM 에서 먼저 배움
         const names = [...new Set(order.filter(k => ks.includes(k) || (k === 'pipesLm' && ks.some(x => LAYERS[x].kind === 'pipe'))).map(k => LAYERS[k].dbf))];
-        const bufs = await loadDbfs(names, say);
+        const bufs = await loadDbfs(names, say, opt.blankOk);
         const miss = names.filter(n => !bufs[n]);
         if (miss.length === names.length) throw new Error('원본 DB 를 찾지 못했습니다.');
         const cur = (fe._state().current) || {};
@@ -244,8 +254,20 @@
             await new Promise(r => setTimeout(r, 20));
             const D = parseDbf(buf);
             if (L.kind === 'pipe') learnMat(D);
-            const list = k === 'blocks' ? (g.blocks || []) : (g[L.data] || []);
+            const list = k === 'billingConsumers' && opt.items ? opt.items : k === 'blocks' ? (g.blocks || []) : (g[L.data] || []);
             const recs = [], feats = [];
+            // 부과량검토에서 최신 부과량으로 바꾼 수용가 레이어: 사용량 칸 이름(26.01 → 26.07)·값, 바뀐 칸, 새 수용가
+            const BX = k !== 'billingConsumers' ? null : opt.info ? opt.info : window.ChargeReview && window.ChargeReview.exportInfo ? window.ChargeReview.exportInfo() : null;
+            // 소블록 칸은 10바이트: '명동산단(중블록)'처럼 넘치면 괄호를 뺀 이름으로
+            const bval = (it, f) => (f === 'blk' && it.blk && window.ShpExport.bytesOf(it.blk).length > 10 ? String(it.blk).replace(/\(.*\)$/, '') : it[f]);
+            const BF = { name: '수용가명', mno: '계량기번호', blk: '소블록', addr: '추가주소', oaddr: '구주소', cat: '업종', dia: '구경' };
+            const useF = BX ? D.fields.find(f => /^\d\d\.\d\d$/.test(f.name)) : null;
+            if (useF) {
+                const at = 32 + 32 * D.fields.indexOf(useF);
+                D.u8 = D.u8.slice();
+                D.u8.fill(0, at, at + 11); D.u8.set(new TextEncoder().encode(BX.label), at);
+                notes.push(`[${L.dbf}] 부과량검토 반영: 사용량 칸 '${useF.name}' → '${BX.label}', 새 수용가는 원본 뒤에 붙이고, 사용량·일평균 바뀐 값은 수정내역.csv 에 적지 않음`);
+            }
             let moved = 0, edited = 0, deleted = 0, added = 0;
             list.forEach(it => {
                 if (it._deleted || it.deleted) { deleted++; return; }
@@ -254,10 +276,17 @@
                 let idx = -1;
                 if (String(it.id || '').startsWith(L.pre)) idx = parseInt(String(it.id).slice(L.pre.length), 10) - 1;
                 const isNewBlock = k === 'blocks' && idx < 0;
-                if ((idx < 0 || idx >= D.n) && !isNewBlock) return;
+                const isNewBil = !!(BX && (BX.isNew(it) || !D.n));
+                if ((idx < 0 || idx >= D.n) && !isNewBlock && !isNewBil) return;
                 const rec = new Uint8Array(D.rl);
                 if (isNewBlock) { rec.fill(0x20); putVal(rec, D.by.BLOCK_NM || D.fields[0], it.name); added++; }
+                else if (isNewBil) { rec.fill(0x20); Object.keys(BF).forEach(f => putVal(rec, D.by[BF[f]], bval(it, f))); putVal(rec, D.by['수용가번호'], it.cno); putVal(rec, D.by['폐전유무'], it.cls === '폐전' ? '' : '정상'); added++; }
                 else rec.set(recOf(D, idx));
+                if (BX) {
+                    if (useF) putVal(rec, useF, it.use);
+                    if (D.by['일평균']) putVal(rec, D.by['일평균'], it.day);
+                    if (!isNewBil) { const n0 = log.length; BX.changed(it).forEach(f => { const x = D.by[BF[f]]; if (!x) return; const b = getStr(D, rec, x); putVal(rec, x, bval(it, f)); const a = getStr(D, rec, x); if (a !== b) log.push([L.dbf, it.id, it.cno, x.name, b, a]); }); if (log.length > n0) edited++; }
+                }
                 rec[0] = 0x20;
                 if (k === 'blocks' && !isNewBlock && D.by.BLOCK_NM && it.name && getStr(D, rec, D.by.BLOCK_NM) !== it.name) { log.push([L.dbf, it.id, '', 'BLOCK_NM', getStr(D, rec, D.by.BLOCK_NM), it.name]); putVal(rec, D.by.BLOCK_NM, it.name); }
                 const c = cur[it.id];
@@ -295,14 +324,14 @@
                 feats.push({ g: gm });
                 added++;
             });
-            const nm = L.dbf;
+            const nm = (k === 'billingConsumers' && opt.layerName) || L.dbf;
             const { shp, shx } = SE.buildShp({ type: L.type, features: feats });
             zip.file(nm + '.shp', shp);
             zip.file(nm + '.shx', shx);
             zip.file(nm + '.dbf', buildDbfRaw(D, recs));
             zip.file(nm + '.prj', SE.PRJ_5187);
             zip.file(nm + '.cpg', 'EUC-KR');
-            stat.push(`[${nm}] ${recs.length.toLocaleString()}개 (원본 ${D.n.toLocaleString()}, 필드 ${D.fields.length}개) · 속성 수정 ${edited} · 위치 이동 ${moved} · 삭제로 뺌 ${deleted} · 현장 추가 ${added}`);
+            stat.push(`[${nm}] ${recs.length.toLocaleString()}개 (원본 ${D.n.toLocaleString()}, 필드 ${D.fields.length}개) · 속성 수정 ${edited} · 위치 이동 ${moved} · 삭제로 뺌 ${BX ? Math.max(0, D.n - (recs.length - added)) : deleted} · ${BX ? '추가' : '현장 추가'} ${added}`);
         }
         notes.push(...stat, '', '필드(원본 그대로):');
         zip.file('수정내역.csv', '﻿' + log.map(r => r.map(x => `"${String(x === undefined ? '' : x).replace(/"/g, '""')}"`).join(',')).join('\r\n'));
@@ -313,7 +342,7 @@
         const d = new Date();
         const a = document.createElement('a');
         a.href = URL.createObjectURL(blob);
-        a.download = `김해관망_원본DB형식_${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}.zip`;
+        a.download = opt.zipName || `김해관망_원본DB형식_${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}.zip`;
         document.body.appendChild(a);
         a.click();
         setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);

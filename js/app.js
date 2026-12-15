@@ -1,8 +1,8 @@
 /**
  * 김해관망관리 - 메인 애플리케이션 컨트롤러
- * 1. 상단 3대 대메뉴: [1. 계통도] / [2. 유수율분석 ▾] / [3. 공종관리 ▾]
+ * 1. 상단 3대 대메뉴: [0. 계통도] / [2. 유수율분석 ▾] / [3. 공종관리 ▾]
  * 2. 관리자 전용: [기초자료 배포 (관리자)] 센터 모달
- * 3. 3대 뷰 전환: [1. 계통도 캔버스] <-> [2. 유수율 대시보드] <-> [3. 공종관리 GIS 지도]
+ * 3. 3대 뷰 전환: [0. 계통도 캔버스] <-> [2. 유수율 대시보드] <-> [3. 공종관리 GIS 지도]
  */
 
 let mapManager = null;
@@ -129,6 +129,10 @@ function switchMainView(viewType, subTab = 'dash-overview') {
     if (window.NetAnalysis && typeof window.NetAnalysis.setView === 'function') {
         window.NetAnalysis.setView(viewType);
     }
+    // 1. 부과량검토 = 같은 지도 화면 + 오른쪽 검토 창 (js/chargeReview.js)
+    if (window.ChargeReview && typeof window.ChargeReview.setView === 'function') {
+        window.ChargeReview.setView(viewType);
+    }
 
     const containers = {
         'TOPOLOGY': document.getElementById('topologyViewContainer'),
@@ -141,6 +145,7 @@ function switchMainView(viewType, subTab = 'dash-overview') {
         'UNUSED_PIPE': document.getElementById('mapViewContainer'),
         'NET_FIX': document.getElementById('mapViewContainer'),
         'NET_ANALYSIS': document.getElementById('mapViewContainer'),
+        'CHARGE_REVIEW': document.getElementById('mapViewContainer'),
         'AGING_PIPE': document.getElementById('agingPipeViewContainer'),
         'PRESSURE': document.getElementById('pressureViewContainer'),
         'BLOCK_MAP': document.getElementById('blockMapViewContainer'),
@@ -161,6 +166,7 @@ function switchMainView(viewType, subTab = 'dash-overview') {
         'NET_FIX': document.getElementById('btnMenuNetMgmt'),
         'AGING_PIPE': document.getElementById('btnMenuNetMgmt'),
         'NET_ANALYSIS': document.getElementById('btnMenuNetAnalysis'),
+        'CHARGE_REVIEW': document.getElementById('btnMenuChargeReview'),
         'PRESSURE': document.getElementById('btnMenuPressure'),
         'BLOCK_MAP': document.getElementById('btnMenuBlockMap'),
         'SCHEDULE': document.getElementById('btnMenuSchedule'),
@@ -191,7 +197,7 @@ function switchMainView(viewType, subTab = 'dash-overview') {
     // 각 모드별 특화 로직 및 상단 배지 업데이트
     if (viewType === 'TOPOLOGY') {
         if (badge) {
-            badge.textContent = '1. 계통도 모드';
+            badge.textContent = '0. 계통도 모드';
             badge.style.background = 'rgba(37, 99, 235, 0.15)';
             badge.style.color = '#2563EB';
         }
@@ -210,10 +216,14 @@ function switchMainView(viewType, subTab = 'dash-overview') {
         }
 
         switchDashboardTab(subTab);
-    } else if (viewType === 'MAP' || viewType === 'SURVEY' || viewType === 'NET_ANALYSIS' || MANAGE_VIEWS.includes(viewType)) {
+    } else if (viewType === 'MAP' || viewType === 'SURVEY' || viewType === 'NET_ANALYSIS' || viewType === 'CHARGE_REVIEW' || MANAGE_VIEWS.includes(viewType)) {
         if (badge) {
             const workText = document.getElementById('workModeText')?.textContent?.replace('작업 모드: ', '');
-            if (viewType === 'NET_ANALYSIS') {
+            if (viewType === 'CHARGE_REVIEW') {
+                badge.textContent = '1. 부과량검토';
+                badge.style.background = 'rgba(16, 185, 129, 0.18)';
+                badge.style.color = '#047857';
+            } else if (viewType === 'NET_ANALYSIS') {
                 badge.textContent = '6. 관망해석';
                 badge.style.background = 'rgba(14, 165, 233, 0.16)';
                 badge.style.color = '#0369A1';
@@ -232,7 +242,7 @@ function switchMainView(viewType, subTab = 'dash-overview') {
             }
         }
         // 관망도 ↔ 현장조사 사이 이동은 같은 지도이므로 보던 위치를 그대로 유지
-        const sameMap = prevMainView === 'MAP' || prevMainView === 'SURVEY' || prevMainView === 'NET_ANALYSIS' || MANAGE_VIEWS.includes(prevMainView);
+        const sameMap = prevMainView === 'MAP' || prevMainView === 'SURVEY' || prevMainView === 'NET_ANALYSIS' || prevMainView === 'CHARGE_REVIEW' || MANAGE_VIEWS.includes(prevMainView);
 
         // 지도가 전체 화면을 차지하도록 초기 상태 보장 (사용자 요구사항 반영)
         if (typeof closeSidePanel === 'function') {
@@ -3124,6 +3134,7 @@ function consumerAddrOf(cNo) {
     return { road: road || parcel, parcel: parcel && parcel !== road ? parcel : '' };
 }
 window.consumerAddrOf = consumerAddrOf;
+document.addEventListener('billing-layer-changed', () => { _consumerAddrIdx = null; });   // 1.부과량검토에서 수용가 레이어를 바꾸면 다시 색인
 
 function renderChargeConsumerTable() {
     if (!consumerChargeData) return;
@@ -5340,7 +5351,7 @@ function renderFacilityDetail(f) {
                     <span class="attr-value font-bold">D${f.dia || 13} mm</span>
                 </div>
                 <div class="attr-item">
-                    <span class="attr-label">26.01 당월 부과량</span>
+                    <span class="attr-label">${window.ChargeReview ? window.ChargeReview.monthLabel() : ''} 부과량</span>
                     <span class="attr-value font-bold" style="color:#0284C7; font-size:13px;">${f.use !== undefined ? f.use.toLocaleString() : 0} m³</span>
                 </div>
                 <div class="attr-item">
@@ -5850,6 +5861,12 @@ function initUIEvents() {
         switchMainView('TOPOLOGY');
     });
 
+    // [대메뉴 1: 부과량검토] 관망도와 같은 지도에서 최신 부과량 엑셀 비교·반영
+    const btnMenuChargeReview = document.getElementById('btnMenuChargeReview');
+    if (btnMenuChargeReview) {
+        btnMenuChargeReview.addEventListener('click', () => switchMainView('CHARGE_REVIEW'));
+    }
+
     // [대메뉴 2: 유수율분석] 직접 클릭 시 2.유수율 분석 대시보드로 즉시 전환
     const btnMenuRevenue = document.getElementById('btnMenuRevenue');
     if (btnMenuRevenue) {
@@ -5957,12 +5974,12 @@ function initUIEvents() {
         });
     });
 
-    // 로고 클릭 시 1. 계통도로 이동
+    // 로고 클릭 시 0. 계통도로 이동
     document.getElementById('btnBrandLogo').addEventListener('click', () => {
         switchMainView('TOPOLOGY');
     });
 
-    // 대시보드에서 '1. 계통도로 돌아가기' 버튼
+    // 대시보드에서 '0. 계통도로 돌아가기' 버튼
     const btnReturn = document.getElementById('btnReturnToTopology') || document.getElementById('btnReturnToMap');
     if (btnReturn) {
         btnReturn.addEventListener('click', () => {
@@ -6538,6 +6555,7 @@ document.addEventListener('keydown', (e) => {
     if (modals.length) { modals[modals.length - 1].remove(); return; }
     if (m && m.map && m.map._popup && m.map.hasLayer(m.map._popup)) { m.map.closePopup(); return; }
     if (window.NetAnalysis && window.NetAnalysis.isOn() && window.NetAnalysis.esc()) return;
+    if (window.ChargeReview && window.ChargeReview.esc()) return;
     const sp = document.getElementById('sidePanel');
     if (sp && !sp.classList.contains('collapsed')) { closeSidePanel(); return; }
     if (m) {

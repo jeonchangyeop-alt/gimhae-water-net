@@ -2159,6 +2159,9 @@ function initGisCanvasLayerClass() {
                     const pathBulk = new Path2D();
                     const pathClosed = new Path2D();
                     let hasNormal = false, hasBulk = false, hasClosed = false;
+                    // 부과량 하위 목록(블록별 켜고 끄기)·검토필요·경계 외·주소 못 찾음 색 (js/chargeReview.js tagItems)
+                    const blkHide = mm.billingHidden || null;
+                    const spPath = [null, null, null, null];
 
                     const rNormal = (sizes.normal || 3.5) * zoomScale;
                     const rBulk = (sizes.bulk || 5.0) * zoomScale;
@@ -2170,13 +2173,18 @@ function initGisCanvasLayerClass() {
                         const isBulk = (b.use && b.use >= 300) || (b.dia && b.dia >= 32);
                         const bType = isClosed ? 'closed' : (isBulk ? 'bulk' : 'normal');
                         if (subVis[bType] === false) continue;
+                        if (blkHide !== null && blkHide.has(b._bk)) continue;
                         if (stHide && stHide.has(b.id)) continue;
 
                         const px = (b._nx !== undefined) ? (b._nx * scale - originX) : (toLocal([b.lat, b.lng]).x);
                         const py = (b._ny !== undefined) ? (b._ny * scale - originY) : (toLocal([b.lat, b.lng]).y);
                         if (px < minPxX || px > maxPxX || py < minPxY || py > maxPxY) continue;
 
-                        if (isClosed) {
+                        if (b._g > 0) {
+                            const pr = isBulk ? rBulk : rNormal, sp = spPath[b._g] || (spPath[b._g] = new Path2D());
+                            sp.moveTo(px + pr, py);
+                            sp.arc(px, py, pr, 0, Math.PI * 2);
+                        } else if (isClosed) {
                             pathClosed.moveTo(px + rClosed, py);
                             pathClosed.arc(px, py, rClosed, 0, Math.PI * 2);
                             hasClosed = true;
@@ -2208,6 +2216,12 @@ function initGisCanvasLayerClass() {
                         ctx.fillStyle = '#94A3B8';
                         ctx.fill(pathClosed);
                         ctx.stroke(pathClosed);
+                    }
+                    for (let k = 1; k < 4; k++) {
+                        if (!spPath[k]) continue;
+                        ctx.fillStyle = k === 1 ? '#F97316' : k === 2 ? '#DC2626' : '#DB2777';
+                        ctx.fill(spPath[k]);
+                        ctx.stroke(spPath[k]);
                     }
                 }
             }
@@ -3122,6 +3136,8 @@ class WaterMapManager {
                 return;
             }
 
+            // 1.부과량검토 화면: 검토 지점 누르기·위치 찍기 (js/chargeReview.js)
+            if (window.ChargeReview && window.ChargeReview.onMapClick(e)) return;
             // 5.관망관리 화면: 관리 기록(누수·불용관·보완)을 누르면 그 기록 상세
             if (window.NetManage && window.NetManage.onMapClick(e)) return;
             // 6.관망해석 화면: 모델 절점·관로 정보 / 차단 선택
@@ -3741,8 +3757,10 @@ class WaterMapManager {
             return true;
         };
         const out = [];
+        const bh = layerKey === 'billing' ? this.billingHidden : null;
         const test = (it) => {
             if (!it || it._deleted) return;
+            if (bh && bh.has(it._bk)) return;
             if (it.lat !== undefined && !(it.coordinates || it.c)) {
                 if (it.lat < minLat || it.lat > maxLat || it.lng < minLng || it.lng > maxLng) return;
                 if (inPx(mp.latLngToContainerPoint([it.lat, it.lng]))) out.push(it);
@@ -3950,6 +3968,7 @@ class WaterMapManager {
             const isBulk = (b.use && b.use >= 300) || (b.dia && b.dia >= 32);
             const bType = isClosed ? 'closed' : (isBulk ? 'bulk' : 'normal');
             if (subVis[bType] === false) continue;
+            if (this.billingHidden && this.billingHidden.has(b._bk)) continue;
 
             const pt = this.map.latLngToContainerPoint([b.lat, b.lng]);
             const d = Math.hypot(pt.x - clickPt.x, pt.y - clickPt.y);
@@ -6727,6 +6746,7 @@ class WaterMapManager {
 
             for (let i = 0; i < bLen && (storeCount < 10 || exactAddrCount < 10); i++) {
                 const b = gis.billingConsumers[i];
+                if (b._g === 3) continue;   // 김해시청에 임시로 모아 둔 수용가는 실제 위치가 아니라서 주소 검색에서 뺌
                 const name = (b.name || '').trim();
                 const addr = (b.addr || '').trim();
                 const oaddr = (b.oaddr || '').trim();
@@ -7281,7 +7301,7 @@ class WaterMapManager {
         let best = null, bestD = maxDistM;
         for (let i = 0; i < cands.length; i++) {
             const b = cands[i];
-            if (!b.addr && !b.oaddr) continue;
+            if ((!b.addr && !b.oaddr) || b._g === 3) continue;   // 3 = 주소를 못 찾아 김해시청에 모아 둔 수용가
             const d = this.calculateDistance(lat, lng, b.lat, b.lng);
             if (d <= bestD) { bestD = d; best = b; }
         }

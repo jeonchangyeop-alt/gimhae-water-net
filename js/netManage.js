@@ -3340,11 +3340,13 @@
     }
     function normAddr(s) { return String(s || '').replace(/경상남도|경남|김해시/g, '').replace(/\s+/g, '').replace(/[()]/g, ''); }
     let addrIndex = null;
+    document.addEventListener('billing-layer-changed', () => { addrIndex = null; });   // 1.부과량검토에서 수용가 레이어를 바꾸면 다시 색인
     function addrLookup(s) {
         const m = mm();
         if (!addrIndex) {
             addrIndex = new Map();
             ((m && m.gisData && m.gisData.billingConsumers) || []).forEach(c => {
+                if (c._g === 3) return;   // 김해시청에 임시로 모아 둔 수용가
                 [c.addr, c.oaddr].forEach(a => { const k = normAddr(a); if (k && !addrIndex.has(k)) addrIndex.set(k, c); });
             });
         }

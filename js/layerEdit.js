@@ -161,6 +161,7 @@
         ids.forEach(id => {
             const a = appliedGeom[id], b = geomRaw[id];
             if (JSON.stringify(a || null) === JSON.stringify(b || null)) return;
+            if (b && window.ChargeReview && window.ChargeReview.keepPos(id, b)) return; // 부과량검토에서 나중에 고친 위치가 우선
             applyGeom(id, b || null); // b 가 없으면(되돌림) 원래 위치로
         });
         syncMarkers(m);
@@ -1362,6 +1363,8 @@
     window.LayerEdit = {
         applyBlockEdits,
         isBusy: () => !!ed,
+        // 부과량 레이어를 새로 넣은 뒤 저장된 위치 이동·삭제를 다시 입힘 (js/chargeReview.js)
+        reapplyGeom: (pre, skip) => Object.keys(geomRaw).forEach(id => { if (id.startsWith(pre) && geomRaw[id] && !(skip && skip(id, geomRaw[id]))) applyGeom(id, geomRaw[id]); }),
         getSnap: () => snapOn,
         setSnap: (v) => { snapOn = !!v; try { localStorage.setItem(LS_SNAP, String(snapOn)); } catch (e) {} if (ed) syncBar(); },
         start: (mode) => begin(mode === 'block' ? 'draw' : 'pick'),

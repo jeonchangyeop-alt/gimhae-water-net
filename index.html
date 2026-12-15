@@ -24,6 +24,7 @@
     <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.0.1"></script>
     <!-- 커스텀 스타일 -->
     <link rel="stylesheet" href="css/style.css?v=20261215E">
+    <link rel="stylesheet" href="css/chargeReview.css?v=20261215J">
 </head>
 <body>
 
@@ -40,18 +41,24 @@
     <!-- 1. 최상단 네비게이션 헤더 (GNB) -->
     <header class="top-navbar">
         <div class="header-left-group">
-            <div class="brand-section" id="btnBrandLogo" style="cursor:pointer;" title="1. 계통도 메인 화면으로 이동">
+            <div class="brand-section" id="btnBrandLogo" style="cursor:pointer;" title="0. 계통도 메인 화면으로 이동">
                 <div class="brand-logo-icon">
                     <i class="fa-solid fa-water"></i>
                 </div>
                 <span class="brand-title">김해시 관망관리</span>
-                <span class="brand-badge" id="currentViewBadge">1. 계통도 모드</span>
+                <span class="brand-badge" id="currentViewBadge">0. 계통도 모드</span>
             </div>
 
             <!-- 대메뉴 1: 계통도 (사각 박스 드래그&드롭 계통 캔버스) -->
             <button class="nav-single-btn active" id="btnMenuTopology" title="김해시 전체 상수도 수리 공급 계통도">
                 <i class="fa-solid fa-diagram-project"></i>
-                <span>1. 계통도</span>
+                <span>0. 계통도</span>
+            </button>
+
+            <!-- 대메뉴 1: 부과량검토 (관망도와 같은 지도 + 오른쪽 검토 창, js/chargeReview.js) -->
+            <button class="nav-single-btn" id="btnMenuChargeReview" title="최신 부과량 엑셀을 관망도 수용가 레이어에 반영">
+                <i class="fa-solid fa-file-invoice"></i>
+                <span>1. 부과량검토</span>
             </button>
 
             <!-- 대메뉴 2: 유수율분석 (하위 탭은 대시보드 화면 안에서 전환) -->
@@ -135,7 +142,7 @@
     </header>
 
     <!-- ============================================================= -->
-    <!-- 뷰 1: [1. 계통도] 대화형 사각 박스 캔버스 뷰 (PDF 계통도 100% 반영) -->
+    <!-- 뷰 1: [0. 계통도] 대화형 사각 박스 캔버스 뷰 (PDF 계통도 100% 반영) -->
     <!-- ============================================================= -->
     <div id="topologyViewContainer" class="main-viewport-container active-view">
         <!-- topologyCanvas.js에서 동적 초기화 -->
@@ -175,7 +182,7 @@
 
                 <div class="dash-actions">
                     <button id="btnReturnToTopology" class="btn-header" style="background:#2563EB; border-color:#3B82F6;">
-                        <i class="fa-solid fa-diagram-project"></i> 1. 계통도로 돌아가기
+                        <i class="fa-solid fa-diagram-project"></i> 0. 계통도로 돌아가기
                     </button>
                 </div>
             </div>
@@ -1178,8 +1185,8 @@
                 <span class="mode-text" id="workModeText">작업 모드: 경계밸브조사</span>
                 <span class="mode-desc" id="workModeDesc">지도의 제수변 마커를 클릭하여 조사를 진행하세요.</span>
             </div>
-            <button id="btnResetWorkMode" class="btn-reset-mode" title="1. 계통도 전체 보기로 복귀">
-                <i class="fa-solid fa-xmark"></i> 1. 계통도로 복귀
+            <button id="btnResetWorkMode" class="btn-reset-mode" title="0. 계통도 전체 보기로 복귀">
+                <i class="fa-solid fa-xmark"></i> 0. 계통도로 복귀
             </button>
         </div>
 
@@ -1314,7 +1321,7 @@
                         <label class="sv-sel-target" title="지도에서 고를 레이어. 관망 레이어 창에서 레이어 이름을 눌러도 바뀝니다.">선택 대상
                             <select id="svSelLayer">
                                 <option value="valves">밸브류</option>
-                                <option value="billing">부과 수용가</option>
+                                <option value="billing">부과량(26년 1월)</option>
                                 <option value="pressure">수압측정 (누르면 측정 지점 생성)</option>
                                 <option value="">켜 둔 레이어 모두</option>
                             </select>
@@ -1883,7 +1890,7 @@
                             <label class="glc-layer-item">
                                 <input type="checkbox" id="chkLayer_billing" class="glc-checkbox" data-layer="billing">
                                 <span class="glc-indicator" style="background:#10B981; border-radius:50%;"><i class="fa-solid fa-house-user" style="font-size:7px; color:#fff;"></i></span>
-                                <span class="glc-name">부과 수용가</span>
+                                <span class="glc-name" id="billingLayerName">부과량(26년 1월)</span>
                                 <span class="glc-count-badge" id="cntLayer_billing">55,699</span>
                             </label>
                             <button type="button" class="glc-expand-btn" data-target="glcSub_billing" title="수용가 소분류 및 심볼 크기 설정 펼치기">
@@ -2369,7 +2376,7 @@
                 </div>
                 <div class="dash-header-actions">
                     <button class="btn-dash-action" onclick="switchMainView('TOPOLOGY')">
-                        <i class="fa-solid fa-diagram-project"></i> 1. 계통도로 돌아가기
+                        <i class="fa-solid fa-diagram-project"></i> 0. 계통도로 돌아가기
                     </button>
                     <button class="btn-dash-action" onclick="switchMainView('MAP')">
                         <i class="fa-solid fa-map-location-dot"></i> 3. 공종관리(GIS) 연계
@@ -2474,7 +2481,7 @@
                 </div>
                 <div class="dash-header-actions">
                     <button class="btn-dash-action" onclick="switchMainView('TOPOLOGY')">
-                        <i class="fa-solid fa-diagram-project"></i> 1. 계통도로 돌아가기
+                        <i class="fa-solid fa-diagram-project"></i> 0. 계통도로 돌아가기
                     </button>
                     <button class="btn-dash-action" onclick="switchMainView('MAP')">
                         <i class="fa-solid fa-map-location-dot"></i> 3. 공종관리(GIS) 연계
@@ -2650,7 +2657,7 @@
                 </div>
                 <div class="dash-header-actions">
                     <button class="btn-dash-action" onclick="switchMainView('TOPOLOGY')">
-                        <i class="fa-solid fa-diagram-project"></i> 1. 계통도로 돌아가기
+                        <i class="fa-solid fa-diagram-project"></i> 0. 계통도로 돌아가기
                     </button>
                     <button class="btn-dash-action" id="btnAdminLaunchBaseData">
                         <i class="fa-solid fa-cloud-arrow-up"></i> 기초자료 배포 센터 열기
@@ -2809,7 +2816,7 @@
                             <i class="fa-solid fa-bookmark" style="color:#D97706;"></i> <span>중요 보관함</span> (<span id="headerSavedNotesCount">0</span>)
                         </button>
                         <button class="btn-dash-action" onclick="switchMainView('TOPOLOGY')">
-                            <i class="fa-solid fa-diagram-project"></i> 1. 계통도 복귀
+                            <i class="fa-solid fa-diagram-project"></i> 0. 계통도 복귀
                         </button>
                     </div>
                 </div>
@@ -2950,13 +2957,13 @@
 
             <!-- 2. 부과량 데이터 업로드 -->
             <div class="upload-drop-card" id="cardChargeUpload">
-                <div class="drop-card-title"><i class="fa-solid fa-receipt" style="color:#10b981;"></i> 2. 부과량 데이터 업로드 (.xlsx)</div>
+                <div class="drop-card-title"><i class="fa-solid fa-receipt" style="color:#10b981;"></i> 2. 부과량 데이터 업로드 (.xlsx, .xls, .csv)</div>
                 <div class="drop-zone" id="dropZoneCharge" onclick="document.getElementById('fileChargeInput').click()">
                     <i class="fa-solid fa-file-excel drop-icon"></i>
                     <span>수용가별 검침 부과량 파일을 선택하거나 드래그하세요</span>
-                    <small>파일 이름 부과량자료(YYMM).xlsx(사용월 = 한 달 전, 2612 → 26년 11월분) · sheet1 의 T열 블록·K열 사용량 · 같은 달을 다시 올리면 그 달을 바꿈</small>
+                    <small>파일을 고르면 '1. 부과량검토'로 넘어가 칸 이름(블록명·사용량 등)을 고른 뒤 관망도 레이어와 유수율 부과량을 한 번에 올립니다 · 한 번에 한 달씩</small>
                 </div>
-                <input type="file" id="fileChargeInput" multiple accept=".xlsx, .xlsm" style="display:none;">
+                <input type="file" id="fileChargeInput" accept=".xlsx, .xlsm, .xls, .csv" style="display:none;">
                 <div id="chargeFileStatus" class="drop-status-text">등록 대기 중: 0개 파일</div>
             </div>
 
@@ -3261,12 +3268,12 @@
 <script src="js/topologyCanvas.js?v=20261215A"></script>
 <script src="js/sampleData.js?v=20261112f"></script>
 <script src="js/cloudSync.js?v=20261214D"></script>
-<script src="js/baseData.js?v=20261214C"></script>
+<script src="js/baseData.js?v=20261215A"></script>
 <script src="js/imageCompressor.js?v=20261213A"></script>
 <script src="js/offlineStore.js?v=20261112f"></script>
 <!-- 김해시 실제 관망 GIS 공간데이터셋 (WGS84 변환) -->
 <script src="data/gimhae_gis_dataset.js?v=20261201C"></script>
-<script src="js/map.js?v=20261212J"></script>
+<script src="js/map.js?v=20261215C"></script>
 <!-- 수용가 부과량 데이터 (file:// 환경 CORS 차단 방지 및 고속 로드) -->
 <script defer src="data/consumer_charge_data.js"></script>
 <!-- 1. 유량 및 유수율 관리(수정작업) 100% 검증 기준 데이터셋 -->
@@ -3276,21 +3283,21 @@
 <script src="js/targetManager.js?v=20261121C"></script>
 <!-- 9. 기준 및 근거 AI 어시스턴트 (노트북LM Grounded Engine) -->
 <script src="js/standardsLm.js?v=20261113Q"></script>
-<script src="js/facilityEditor.js?v=20261212C"></script>
+<script src="js/facilityEditor.js?v=20261215A"></script>
 <script src="js/floatDrag.js?v=20261130B"></script>
 <script src="js/editSession.js?v=20261212A"></script>
 <script src="js/fieldAdd.js?v=20261212C"></script>
-<script src="js/layerEdit.js?v=20261212C"></script>
+<script src="js/layerEdit.js?v=20261215A"></script>
 <script src="js/qgEdit.js?v=20261212C"></script>
 <script src="js/qgSelect.js?v=20261212B"></script>
 <script src="js/changeLog.js?v=20261212A"></script>
-<script src="js/blockInfo.js?v=20261202P"></script>
+<script src="js/blockInfo.js?v=20261215A"></script>
 <script src="js/shpExport.js?v=20261212B"></script>
-<script src="js/netManage.js?v=20261213A"></script>
-<script src="js/surveyTargets.js?v=20261213A"></script>
+<script src="js/netManage.js?v=20261215B"></script>
+<script src="js/surveyTargets.js?v=20261215B"></script>
 <script src="js/pressureSurvey.js?v=20261213A"></script>
 <script src="js/layerApply.js?v=20261212B"></script>
-<script src="js/origExport.js?v=20261212B"></script>
+<script src="js/origExport.js?v=20261215D"></script>
 <script src="js/modernManage.js?v=20261202G"></script>
 <script src="js/supplyAudit.js?v=20261214C"></script>
 <script src="js/supplyReview.js?v=20261211C"></script>
@@ -3299,7 +3306,8 @@
 <script src="js/blockNotice.js?v=20261214A"></script>
 <script src="js/netAnalysis.js?v=20261204B"></script>
 <script src="js/navGo.js?v=20261211A"></script>
-<script src="js/app.js?v=20261215C"></script>
+<script src="js/chargeReview.js?v=20261215K"></script>
+<script src="js/app.js?v=20261215D"></script>
 
 <script>
     // 카카오톡 인앱 브라우저 감지 시 안내 및 크롬 전환

@@ -39,7 +39,7 @@
         if (!m) return out;
         const cands = m.spatialIndexBilling ? m.spatialIndexBilling.query(bb[0], bb[1], bb[2], bb[3], []) : [];
         for (const c of cands) {
-            if (c._deleted || !le.pointInRing(c.lat, c.lng, cs)) continue;
+            if (c._deleted || c._g === 3 || !le.pointInRing(c.lat, c.lng, cs)) continue;
             out.consumers.push(c);
             const day = Number(c.day) || 0;
             out.dayTotal += day;

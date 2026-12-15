@@ -448,9 +448,17 @@
     // ------------------------------------------------------------------
     // 올리기(엑셀 읽기) → pending
     // ------------------------------------------------------------------
-    async function addFiles(item, fileList) {
+    async function addFiles(item, fileList, opt0) {
+        opt0 = opt0 || {};
         const files = Array.from(fileList || []).filter(f => !/^~\$/.test(f.name));
         if (!files.length) return;
+        // 부과량은 1.부과량검토에서 칸 이름을 골라 관망도 레이어와 함께 올림 (2026-12-15 사용자 요청)
+        if (item === 'charge' && window.ChargeReview && window.ChargeReview.openUpload && !opt0.legacy) {
+            const inp = $(ITEMS.charge.input); if (inp) inp.value = '';
+            if (files.length > 1) alert('부과량은 한 번에 한 달씩 올립니다. 첫 파일만 엽니다: ' + files[0].name);
+            window.ChargeReview.openUpload(files[0]);
+            return { ok: 0, skipped: [], moved: true };
+        }
         if (typeof XLSX === 'undefined') { alert('엑셀 읽기 도구(SheetJS)가 아직 준비되지 않았습니다. 잠시 뒤 다시 해 주세요.'); return; }
         snapshotSeed();
         const st = $(ITEMS[item].status);
@@ -583,7 +591,8 @@
         renderUi();
         setStatus('syncing', '배포 준비: 클라우드 최신 확인…');
         try {
-            await sync();                       // 다른 사람이 그새 배포한 묶음을 먼저 받아 합침(올린 자료는 그 위에)
+            const sr = await sync();            // 다른 사람이 그새 배포한 묶음을 먼저 받아 합침(올린 자료는 그 위에)
+            if (!sr || !sr.ok) throw new Error('클라우드 최신 자료를 확인하지 못해 멈췄습니다(예전 자료로 덮어쓰지 않게). ' + ((sr && sr.err) || ''));
             const o = compose();
             const now = Date.now(), at = fmtAt(now), by = whoAmI();
             const updates = {};
@@ -743,8 +752,23 @@
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bind);
     else bind();
 
+    // 1.부과량검토에서 같은 엑셀로 유수율 부과량 한 달을 올림 (다른 달·다른 항목은 그대로)
+    async function putCharge(month, blocks, fileName) {
+        if (!/^\d{2}년 \d{1,2}월$/.test(month) || !Object.keys(blocks || {}).length) return { ok: false, err: '부과량 월 또는 블록 자료가 비어 있습니다.' };
+        if (hasPending('charge')) return { ok: false, err: "관리자 '기초자료 관리'에 배포하지 않은 부과량이 있습니다. 먼저 배포하거나 취소해 주세요." };
+        snapshotSeed();
+        const ord = k => { const m = String(k).match(/^(\d{2})년\s*(\d{1,2})월$/); return m ? (+m[1]) * 12 + (+m[2]) : -1; };
+        pending.charge = { [month]: blocks };
+        pending.files.charge = [fileName || month];
+        const newest = !Object.keys(G().chargeData || {}).some(k => ord(k) > ord(month));
+        if (newest) pending.notes.charge = { file: fileName || '', month, at: Date.now() };
+        const r = await deploy(['charge'], { noConfirm: true });
+        if (!r || !r.ok) discard('charge');
+        return r || { ok: false, err: '배포하지 못했습니다.' };
+    }
+
     window.BaseData = {
-        sync, deploy, addFiles, discard, compose,
+        putCharge, sync, deploy, addFiles, discard, compose,
         wmBlockName, readSupplyFile, readChargeFile, readRepairFile, readTargetFile, parseRepairDate,
         pendingSummary, pendingCount,
         _state: () => ({ legacy, legacyMeta, parts, partsMeta, pending, seed }),

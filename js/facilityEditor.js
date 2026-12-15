@@ -452,6 +452,7 @@
 
     function subBlockOf(f, layer) {
         if (layer.added && f.auto && f.auto.blk) return f.auto.blk;
+        if (f._g === 3) return f.blk || '-';   // 주소를 못 찾아 김해시청에 모아 둔 수용가는 그 자리 블록이 아님
         const mm = window.mapManager;
         const p = midPoint(f);
         if (mm && p && typeof mm.findContainingBlock === 'function') {
