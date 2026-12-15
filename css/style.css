@@ -14046,3 +14046,87 @@ body.theme-navy .pz-tv { color: #F8FAFC; }
 .bd-foot-btns { display: flex; gap: 8px; flex: 0 0 auto; flex-wrap: wrap; }
 .bd-foot-btns button { white-space: nowrap; }
 .bd-foot-btns button:disabled { opacity: .55; cursor: default; }
+
+/* ========================================================================== */
+/* 휴대폰 가로 화면 (2026-12-15): 너비가 768px 를 넘어 PC 배치가 적용되면서        */
+/* 메뉴가 옆으로 안 밀리고 내용 칸이 133px 만 남아 손가락으로 못 움직이던 것을 고침.   */
+/* 높이가 낮은 가로 화면에만 적용 (세로 화면·태블릿·PC 는 그대로)                   */
+/* ========================================================================== */
+@media (orientation: landscape) and (max-height: 540px) and (min-width: 560px) {
+    /* 주소창이 있어도 아래가 잘리지 않게 실제 보이는 높이로 */
+    #app-layout { height: 100vh; height: 100dvh; }
+
+    /* 위쪽 메뉴: 한 줄로 낮추고 옆으로 밀어서 10번까지 */
+    .top-navbar {
+        height: 42px !important; padding: 0 8px !important; gap: 8px !important;
+        justify-content: flex-start !important;
+        overflow-x: auto !important; overflow-y: hidden !important;
+        -webkit-overflow-scrolling: touch; scrollbar-width: none;
+    }
+    .top-navbar::-webkit-scrollbar { display: none; }
+    .top-navbar .header-left-group, .top-navbar .header-controls, .top-navbar .brand-section { flex-shrink: 0 !important; }
+    .top-navbar .brand-section { margin-right: 2px; gap: 6px; }
+    .top-navbar .brand-logo-icon { width: 26px; height: 26px; font-size: 13px; }
+    .top-navbar .brand-title { font-size: 13px !important; }
+    .top-navbar .brand-badge { display: none !important; }
+    .top-navbar .nav-single-btn, .top-navbar .nav-dropbtn { padding: 5px 9px !important; font-size: 12px !important; flex-shrink: 0 !important; white-space: nowrap; }
+
+    /* 화면 제목 줄: 낮게, 탭은 한 줄로 옆으로 밀기 */
+    .dashboard-header-bar { padding: 5px 10px; gap: 8px; flex-wrap: nowrap; }
+    .dashboard-header-bar h2 { font-size: 14px; white-space: nowrap; }
+    .dashboard-header-bar .dash-subtitle, .dashboard-header-bar .dash-sub-desc { display: none; }
+    .dashboard-header-bar > .dash-actions, .dashboard-header-bar > .dash-header-actions { display: flex; gap: 6px; flex-shrink: 0; overflow-x: auto; }
+    #dashboardViewContainer .dash-title-group, #dashboardViewContainer .dash-actions { display: none; }
+    .dash-tab-nav { flex: 1 1 auto; min-width: 0; flex-wrap: nowrap; overflow-x: auto; padding: 3px; scrollbar-width: none; }
+    .dash-tab-nav::-webkit-scrollbar { display: none; }
+    .dash-tab-btn { flex: 0 0 auto; white-space: nowrap; padding: 5px 11px; font-size: 12px; }
+
+    /* 내용: 화면 전체가 위아래로 움직이고, 안쪽 표는 화면보다 낮게 해서 표 밖을 잡을 자리를 남김 */
+    .dashboard-scroll-body, .module-content-pane { padding: 8px 12px; gap: 10px; -webkit-overflow-scrolling: touch; }
+    .dash-card { padding: 12px 14px; }
+    .supply-split-container { flex-direction: column; height: auto; min-height: 0; padding: 0; gap: 10px; overflow: visible; }
+    .supply-left-zone { flex: 0 0 auto; width: 100%; max-width: none; min-width: 0; }
+    .supply-right-zone { flex: 0 0 auto; width: 100%; height: auto; overflow: visible; }
+    .supply-table-viewport { flex: 0 0 auto; height: calc(100vh - 150px); height: calc(100dvh - 150px); }
+    .yield-table-viewport, .target-table-viewport { flex: 0 0 auto; min-height: 0; max-height: calc(100vh - 150px); max-height: calc(100dvh - 150px); }
+
+    /* 관망관리 레이어 창: 목록이 따로 104px 안에서만 움직이던 것 → 창 전체가 함께 위아래로 */
+    #gisLayerControlPanel #nmSection { flex: 0 0 auto; max-height: none; overflow: visible; }
+    #gisLayerControlPanel .glc-header { padding: 5px 8px; }
+
+    /* 조서·대장 창: 지도 높이를 다 쓰고(접기 단추로 지도 보기), 머리 단추는 한 줄로 옆으로 밀기 */
+    .nm-report-dock:not(.min) { top: 4px !important; bottom: 4px !important; height: auto !important; }
+    .nm-report-dock .nm-report-head { flex-wrap: nowrap; padding: 5px 8px; }
+    .nm-report-dock .nm-report-head > b { font-size: 12.5px; white-space: nowrap; flex: 0 0 auto; }
+    .nm-report-dock .nm-report-tools { flex: 1 1 auto; min-width: 0; flex-wrap: nowrap; overflow-x: auto; touch-action: pan-x; scrollbar-width: none; }
+    .nm-report-dock .nm-report-tools::-webkit-scrollbar { display: none; }
+    .nm-report-dock .nm-report-tools > * { flex-shrink: 0; }
+    .nm-report-dock #nmRepMin, .nm-report-dock #nmRepClose { position: sticky; z-index: 2; width: 34px; padding: 6px 0; text-align: center; justify-content: center; background: #E2E8F0; color: #0F172A; border-radius: 6px; }
+    .nm-report-dock #nmRepClose { right: 0; }
+    .nm-report-dock #nmRepMin { right: 39px; }
+    .nm-report-dock .nm-report-body { padding: 6px 10px 10px; -webkit-overflow-scrolling: touch; }
+
+    .nci-helper-text { display: none; }
+
+    /* 1.계통도 도구 막대: 옆으로 밀기 */
+    .topo-toolbar { height: 42px; padding: 4px 8px; justify-content: flex-start; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+    .topo-toolbar::-webkit-scrollbar { display: none; }
+    .topo-toolbar > *, .topo-tool-group > * { flex-shrink: 0; }
+
+    /* 8.블록현황도: 도구 막대까지 함께 위아래로 */
+    .bs-wrap { overflow-y: auto; }
+    .bs-toolbar { padding: 5px 8px; gap: 6px; flex-shrink: 0; }
+    .bs-stage { flex: 0 0 auto; overflow: auto hidden; padding: 8px 12px; }
+
+    /* 10.기준 및 근거 */
+    .notebook-sources-panel { width: 250px; overflow-y: auto; }
+    .notebook-sources-panel > * { flex-shrink: 0; }
+    #sourcesListContainer { overflow: visible; flex: 0 0 auto; }
+    .sources-panel-header { padding: 8px 12px; }
+    .sources-panel-header .sph-desc { display: none; }
+    .notebook-chat-panel { min-width: 0; }
+    .notebook-header-bar { display: none; }
+    .notebook-studio-toolbar, .notebook-prompt-chips { padding: 4px 12px; flex-shrink: 0; scrollbar-width: none; }
+    .notebook-chat-messages { padding: 10px 12px; min-height: 0; }
+    .notebook-chat-input-bar { padding: 5px 12px; }
+}

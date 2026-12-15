@@ -477,6 +477,13 @@ class TopologyCanvasManager {
             }
         }, { passive: false });
 
+        // 손가락을 댄 채 화면을 돌리면 touchend 대신 touchcancel 이 와서, 그 뒤 다른 화면 스크롤까지 막던 것 (2026-12-15)
+        window.addEventListener('touchcancel', () => {
+            this.isPanning = false;
+            lastTouchDist = null;
+            lastTouchCenter = null;
+        });
+
         window.addEventListener('touchend', (e) => {
             if (e.touches.length === 0) {
                 this.isPanning = false;
