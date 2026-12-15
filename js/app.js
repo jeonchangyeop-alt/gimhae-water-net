@@ -6476,7 +6476,7 @@ function ensureScheduleFrame() {
         fr.id = 'schFrame';
         fr.className = 'pa-frame';
         fr.title = '일정계획 관리 시스템';
-        fr.src = 'schedule/index.html?v=20261215B';
+        fr.src = 'schedule/index.html?v=20261215C';
         fr.addEventListener('load', () => {
             const ld = document.getElementById('schLoading');
             if (ld) ld.remove();

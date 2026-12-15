@@ -41,7 +41,8 @@
   .process-title-input, .process-subtitle-input { width: 100%; min-width: 0; text-align: left; }
   .period-setting-group, .period-inputs, .process-actions-toolbar, .palette-group, .palette-colors { flex-wrap: wrap; }
   .process-table-scroll-wrap { max-height: 70vh; }
-  .modal { max-width: calc(100vw - 16px); }
+  dialog.modal:not(#adminLoginModal):not(#adminPassModal) { width: calc(100vw - 16px); max-width: 720px; }
+  dialog.modal .modal-card { width: 100%; max-width: none; }
 }
 /* 가로로 돌렸을 때: 달력 아래 일정·메모는 나란히 */
 @media screen and (orientation: landscape) and (max-height: 540px) and (min-width: 640px) {

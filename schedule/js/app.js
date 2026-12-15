@@ -29,6 +29,8 @@
   const IS_LOCAL = /^(localhost|127\.0\.0\.1|\[::1\]|)$/.test(window.location.hostname);
   const DEFAULT_FIREBASE_URL = `https://water-manager-85b72-default-rtdb.firebaseio.com/waterManager/${IS_LOCAL ? 'schedule_dev' : 'schedule'}.json`;
   const STORAGE_KEY_SYNCED = 'schedule_manager_synced_v1';     // 마지막으로 클라우드와 같았던 내용
+  const STORAGE_KEY_AUTH = 'schedule_manager_auth_v1';         // 클라우드에 저장된 비밀번호 확인값(사본)
+  const STORAGE_KEY_AUTH_AT = 'schedule_manager_auth_at_v1';   // 이 기기가 로그인했을 때의 비밀번호 변경 시각
   const STORAGE_KEY_CLOUD_AT = 'schedule_manager_cloud_at_v1'; // 그때 클라우드의 반영 시각
   const DEFAULT_ADMIN_PASSWORD = '1234';
 
@@ -187,7 +189,6 @@
     cloudConfigModal: document.getElementById('cloudConfigModal'),
     cloudConfigForm: document.getElementById('cloudConfigForm'),
     cloudDatabaseUrl: document.getElementById('cloudDatabaseUrl'),
-    newAdminPassword: document.getElementById('newAdminPassword'),
     btnCloseCloudModal: document.getElementById('btnCloseCloudModal'),
     btnCancelCloudConfig: document.getElementById('btnCancelCloudConfig'),
     // 기존 모달들
@@ -308,14 +309,50 @@
     }
   }
 
-  function setStoredAdminPassword(newPass) {
+  // [김해 관망관리 반영 2026-12-15] 관리자 비밀번호를 클라우드에 두어 모든 기기에 함께 적용.
+  // 비밀번호 자체가 아니라 되돌릴 수 없는 확인값(PBKDF2-SHA256)만 저장합니다.
+  const AUTH_ITER = 310000;
+  const toHex = buf => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
+  async function hashPassword(pw, saltHex, iter) {
+    const salt = new Uint8Array(saltHex.match(/../g).map(h => parseInt(h, 16)));
+    const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(pw), 'PBKDF2', false, ['deriveBits']);
+    return toHex(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: iter }, key, 256));
+  }
+  function getAuthUrl() {
+    return getNormalizedFirebaseUrl(getCloudUrl()).replace(/\.json$/, '_auth.json');
+  }
+  // 클라우드의 확인값. null = 아직 바꾼 적 없음(처음 비밀번호). 연결이 안 되면 마지막으로 본 사본을 씀
+  async function loadAuth() {
     try {
-      localStorage.setItem(STORAGE_KEY_ADMIN_PASS, newPass);
-      return true;
-    } catch (e) {
-      console.error(e);
-      return false;
+      const resp = await fetch(getAuthUrl(), { cache: 'no-store' });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const auth = await resp.json();
+      localStorage.setItem(STORAGE_KEY_AUTH, JSON.stringify(auth));
+      return auth;
+    } catch (err) {
+      const saved = localStorage.getItem(STORAGE_KEY_AUTH);
+      if (saved !== null) return JSON.parse(saved);
+      throw new Error('비밀번호를 확인하지 못했습니다. 인터넷 연결을 확인해 주세요.');
     }
+  }
+  async function isPasswordRight(pw, auth) {
+    if (!auth) return pw === getStoredAdminPassword();
+    return (await hashPassword(pw, auth.salt, auth.iter)) === auth.hash;
+  }
+  // 다른 기기에서 비밀번호를 바꾸면 이 기기의 관리자 모드도 풀림 (연결이 안 될 때는 그대로)
+  async function checkAdminSession() {
+    if (!isAdmin) return;
+    try {
+      const resp = await fetch(getAuthUrl(), { cache: 'no-store' });
+      const auth = resp.ok ? await resp.json() : null;
+      if (isAdmin && auth && auth.at !== localStorage.getItem(STORAGE_KEY_AUTH_AT)) {
+        setAdminMode(false, false);
+        showToast('관리자 비밀번호가 바뀌었습니다. 새 비밀번호로 다시 로그인해 주세요.', 'warning', 6000);
+      }
+    } catch (e) { /* 오프라인 */ }
+  }
+  function rememberLogin(auth) {
+    try { localStorage.setItem(STORAGE_KEY_AUTH_AT, (auth && auth.at) || ''); } catch (e) { console.error(e); }
   }
 
   function setAdminMode(active, showNotification = true) {
@@ -366,19 +403,18 @@
   }
 
   function initAdminAuth() {
-    const urlParams = new URLSearchParams(window.location.search);
-    const hasAdminParam = urlParams.get('admin') === '1' || urlParams.get('mode') === 'admin';
-
+    // [김해 관망관리 반영 2026-12-15] 주소에 ?admin=1 을 붙이면 비밀번호 없이 관리자가 되던 것은 뺌
     let savedAdmin = false;
     try {
       savedAdmin = localStorage.getItem(STORAGE_KEY_IS_ADMIN) === 'true';
     } catch (e) {}
 
-    setAdminMode(hasAdminParam || savedAdmin, false);
+    setAdminMode(savedAdmin, false);
   }
 
   function openAdminLoginModal() {
     if (dom.adminPasswordInput) dom.adminPasswordInput.value = '';
+    setFormError('adminLoginError', '');
     if (dom.adminLoginModal) dom.adminLoginModal.showModal();
   }
 
@@ -578,7 +614,6 @@
 
   function openCloudModal() {
     if (dom.cloudDatabaseUrl) dom.cloudDatabaseUrl.value = getCloudUrl();
-    if (dom.newAdminPassword) dom.newAdminPassword.value = '';
     if (dom.cloudConfigModal) dom.cloudConfigModal.showModal();
   }
 
@@ -733,6 +768,7 @@
       nextDate++;
     }
 
+    document.body.style.setProperty('--cal-rows', cells.length / 7);
     // 4. 셀들을 정확히 7개씩 행(tr)으로 분할
     for (let i = 0; i < cells.length; i += 7) {
       const tr = document.createElement('tr');
@@ -778,10 +814,11 @@
     // 일정 칩
     const dayTodos = state.todos[dateStr] || [];
     if (dayTodos.length > 0) {
+      const maxChips = fullOn ? dayTodos.length : 3; // 전체보기에서는 모두
       const eventList = document.createElement('div');
       eventList.className = 'cell-events-list';
 
-      dayTodos.slice(0, 3).forEach(item => {
+      dayTodos.slice(0, maxChips).forEach(item => {
         const chip = document.createElement('div');
         chip.className = `event-chip cat-${item.category || 'work'}`;
         if (item.completed) chip.classList.add('completed');
@@ -794,10 +831,10 @@
         eventList.appendChild(chip);
       });
 
-      if (dayTodos.length > 3) {
+      if (dayTodos.length > maxChips) {
         const moreTag = document.createElement('div');
         moreTag.className = 'event-more-tag';
-        moreTag.textContent = `+${dayTodos.length - 3}건 더보기`;
+        moreTag.textContent = `+${dayTodos.length - maxChips}건 더보기`;
         eventList.appendChild(moreTag);
       }
       td.appendChild(eventList);
@@ -961,6 +998,7 @@
     document.querySelectorAll('td.selected').forEach(el => el.classList.remove('selected'));
     document.querySelectorAll(`td[data-date="${dateStr}"]`).forEach(el => el.classList.add('selected'));
     renderSelectedDatePanel();
+    if (fullOn) document.body.classList.add('full-day'); // 전체보기에서는 그날 일정을 작은 창으로
   }
 
   function renderSelectedDatePanel() {
@@ -1860,20 +1898,113 @@
   if (dom.btnCloseAdminModal) dom.btnCloseAdminModal.addEventListener('click', closeAdminLoginModal);
   if (dom.btnCancelAdminLogin) dom.btnCancelAdminLogin.addEventListener('click', closeAdminLoginModal);
   if (dom.adminLoginForm) {
-    dom.adminLoginForm.addEventListener('submit', (e) => {
+    dom.adminLoginForm.addEventListener('submit', async (e) => {
       e.preventDefault();
-      const entered = (dom.adminPasswordInput.value || '').trim();
-      const correct = getStoredAdminPassword();
-
-      if (entered === correct) {
-        closeAdminLoginModal();
-        setAdminMode(true, true);
-      } else {
-        showToast('❌ 관리자 비밀번호가 일치하지 않습니다.', 'error');
-        dom.adminPasswordInput.select();
+      const btn = document.getElementById('btnSubmitAdminLogin');
+      if (btn.disabled) return;
+      btn.disabled = true;
+      setFormError('adminLoginError', '');
+      try {
+        const auth = await loadAuth();
+        if (await isPasswordRight((dom.adminPasswordInput.value || '').trim(), auth)) {
+          rememberLogin(auth);
+          closeAdminLoginModal();
+          setAdminMode(true, true);
+        } else {
+          setFormError('adminLoginError', '관리자 비밀번호가 일치하지 않습니다.');
+          dom.adminPasswordInput.select();
+        }
+      } catch (err) {
+        setFormError('adminLoginError', err.message);
+      } finally {
+        btn.disabled = false;
       }
     });
   }
+
+  // [김해 관망관리 반영 2026-12-15] 관리자 비밀번호 변경 (기존 비밀번호 확인 → 새 비밀번호)
+  function setFormError(id, text) {
+    const el = document.getElementById(id);
+    el.textContent = text;
+    el.style.display = text ? 'block' : 'none';
+  }
+  const passModal = document.getElementById('adminPassModal');
+  const passForm = document.getElementById('adminPassForm');
+  function openPassModal() {
+    closeAdminLoginModal();
+    passForm.reset();
+    setFormError('adminPassError', '');
+    passModal.showModal();
+  }
+  document.getElementById('btnOpenPassModal').addEventListener('click', openPassModal);
+  document.getElementById('btnOpenPassMenu').addEventListener('click', openPassModal);
+  document.getElementById('btnClosePassModal').addEventListener('click', () => passModal.close());
+  document.getElementById('btnCancelPass').addEventListener('click', () => passModal.close());
+  passForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = document.getElementById('btnSavePass');
+    if (btn.disabled) return;
+    const oldInput = document.getElementById('passOld');
+    const oldPw = oldInput.value.trim();
+    const newPw = document.getElementById('passNew').value.trim();
+    const again = document.getElementById('passNew2').value.trim();
+    if (newPw.length < 4) return setFormError('adminPassError', '새 비밀번호는 4자 이상으로 정해 주세요.');
+    if (newPw !== again) return setFormError('adminPassError', '새 비밀번호 두 칸이 서로 다릅니다.');
+    if (newPw === oldPw) return setFormError('adminPassError', '새 비밀번호가 기존 비밀번호와 같습니다.');
+    btn.disabled = true;
+    setFormError('adminPassError', '');
+    try {
+      if (!(await isPasswordRight(oldPw, await loadAuth()))) {
+        setFormError('adminPassError', '기존 비밀번호가 일치하지 않습니다.');
+        oldInput.select();
+        return;
+      }
+      const salt = toHex(crypto.getRandomValues(new Uint8Array(16)));
+      const auth = { salt, iter: AUTH_ITER, hash: await hashPassword(newPw, salt, AUTH_ITER), at: new Date().toISOString() };
+      const resp = await fetch(getAuthUrl(), {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(auth)
+      });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      localStorage.setItem(STORAGE_KEY_AUTH, JSON.stringify(auth));
+      localStorage.removeItem(STORAGE_KEY_ADMIN_PASS);
+      rememberLogin(auth);
+      passForm.reset();
+      passModal.close();
+      setAdminMode(true, false);
+      showToast('🔑 관리자 비밀번호를 바꿨습니다. 다른 기기에서도 새 비밀번호로 로그인합니다.', 'success', 5000);
+    } catch (err) {
+      setFormError('adminPassError', `바꾸지 못했습니다. 기존 비밀번호를 그대로 씁니다. (${err.message})`);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  // [김해 관망관리 반영 2026-12-15] 전체보기: 달력·공정표만 화면에 가득. 전체 화면을 못 쓰는 기기(아이폰)는 창 안에 가득 채움
+  let fullOn = false;
+  function setFull(on) {
+    if (on === fullOn) return;
+    fullOn = on;
+    document.body.classList.toggle('cal-full', on);
+    document.body.classList.remove('full-day');
+    let frame = null;
+    try { frame = window.frameElement; } catch (e) { /* 다른 사이트 안 */ }
+    if (frame) frame.style.cssText = on ? 'position:fixed;inset:0;width:100vw;height:100%;z-index:2147483000;' : '';
+    if (on && document.documentElement.requestFullscreen) {
+      document.documentElement.requestFullscreen().catch(() => { /* 창 안에 가득 채운 상태로 둠 */ });
+    } else if (!on && document.fullscreenElement) {
+      document.exitFullscreen().catch(() => {});
+    }
+    renderCalendarOnly();
+  }
+  document.getElementById('btnFull').addEventListener('click', () => setFull(true));
+  document.getElementById('btnFullExit').addEventListener('click', () => setFull(false));
+  document.getElementById('btnFullDayClose').addEventListener('click', () => document.body.classList.remove('full-day'));
+  document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) setFull(false); });
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || !fullOn || document.querySelector('dialog[open]')) return;
+    if (document.body.classList.contains('full-day')) document.body.classList.remove('full-day');
+    else setFull(false);
+  });
 
   // 클라우드 설정 모달 이벤트
   if (dom.btnOpenCloudModal) {
@@ -1888,13 +2019,8 @@
     dom.cloudConfigForm.addEventListener('submit', async (e) => {
       e.preventDefault();
       const newUrl = dom.cloudDatabaseUrl.value.trim();
-      const newPass = dom.newAdminPassword.value.trim();
 
       setCloudUrl(newUrl);
-      if (newPass) {
-        setStoredAdminPassword(newPass);
-        showToast('🔑 관리자 비밀번호가 안전하게 변경되었습니다.', 'info');
-      }
 
       closeCloudModal();
       showToast('☁️ 클라우드 설정이 저장되었습니다. 동기화를 시도합니다...', 'info');
@@ -2010,12 +2136,14 @@
 
   // [김해 관망관리 반영 2026-12-15] 9.일정표를 다시 열 때 최신 일정을 조용히 확인 (관망관리 js/app.js 가 부름)
   window.__scheduleRefresh = () => {
+    checkAdminSession();
     if (!document.querySelector('dialog[open]') && !isDirty()) fetchFromCloud(true);
   };
 
   // 페이지 로드 시 클라우드에서 최신 데이터 자동 가져오기
   setTimeout(() => {
     fetchFromCloud(true);
+    checkAdminSession();
   }, 100);
 
 })();

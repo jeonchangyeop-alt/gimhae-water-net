@@ -5,9 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>스마트 일정관리 시스템</title>
   <link rel="stylesheet" href="css/style.css?v=20261215A">
-  <link rel="stylesheet" href="css/mobile.css?v=20261215B">
+  <link rel="stylesheet" href="css/full.css?v=20261215C">
+  <link rel="stylesheet" href="css/mobile.css?v=20261215C">
 </head>
 <body>
+  <button type="button" class="btn-full" id="btnFullExit" title="전체보기 끝내기 (Esc)" aria-label="전체보기 끝내기"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9h6V3M21 9h-6V3M3 15h6v6M21 15h-6v6"/></svg></button>
   <div class="app-container">
     <!-- 상단 메인 헤더 -->
     <header class="app-header">
@@ -17,6 +19,7 @@
       </div>
 
       <!-- 상단 모드 전환 탭 -->
+      <div class="head-right">
       <nav class="view-tabs" role="tablist">
         <button type="button" class="tab-btn active" id="tabMonthly" data-view="monthly">
           <span class="tab-icon">📅</span>
@@ -31,6 +34,9 @@
           <span class="tab-text">공정관리(공정예정표)</span>
         </button>
       </nav>
+      <!-- [김해 관망관리 반영 2026-12-15] 전체보기 -->
+      <button type="button" class="btn-full" id="btnFull" title="전체보기: 달력만 화면 가득" aria-label="달력 전체보기"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3H3v6M15 3h6v6M9 21H3v-6M15 21h6v-6"/></svg></button>
+      </div>
 
       <!-- 우측 빠른 유틸리티 버튼 & 글자 크기 조절 -->
       <div class="header-actions">
@@ -57,6 +63,7 @@
           <button type="button" class="btn btn-outline" id="btnDataMenu">⚙️ 데이터 관리</button>
           <div class="dropdown-content" id="dataDropdown">
             <button type="button" id="btnOpenCloudModal">☁️ 클라우드(Firebase) 연동 설정</button>
+            <button type="button" id="btnOpenPassMenu">🔑 관리자 비밀번호 변경</button>
             <button type="button" id="btnExportData">📥 데이터 백업(JSON 다운로드)</button>
             <label for="importFileInput" class="file-import-label">📤 데이터 복원(JSON 불러오기)</label>
             <input type="file" id="importFileInput" accept=".json" style="display: none;">
@@ -252,6 +259,7 @@
             <span class="date-badge" id="selectedDateBadge">선택된 날짜</span>
             <h3 class="panel-title" id="selectedDateTitle">2026년 11월 3일 (화요일)</h3>
           </div>
+          <button type="button" class="btn-close" id="btnFullDayClose" aria-label="닫기">&times;</button>
           <div class="day-stats" id="selectedDayStats">
             <span class="badge badge-count">총 0건</span>
           </div>
@@ -444,13 +452,44 @@
         </p>
         <div class="modal-field">
           <label for="adminPasswordInput">관리자 비밀번호</label>
-          <input type="password" id="adminPasswordInput" class="form-input" placeholder="비밀번호 입력" autofocus required>
-          <span class="field-hint">💡 로그인 후 [데이터 관리] → [클라우드 연동 설정]에서 이 기기의 비밀번호를 바꿀 수 있습니다.</span>
+          <input type="password" id="adminPasswordInput" autocomplete="current-password" class="form-input" placeholder="비밀번호 입력" autofocus required>
+          <p class="field-error" id="adminLoginError" role="alert" style="display: none;"></p>
         </div>
       </div>
       <div class="modal-footer">
+        <button type="button" class="btn btn-outline btn-pass-change" id="btnOpenPassModal">🔑 비밀번호 변경</button>
         <button type="button" class="btn btn-outline" id="btnCancelAdminLogin">취소</button>
         <button type="submit" class="btn btn-primary" id="btnSubmitAdminLogin">로그인</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- [김해 관망관리 반영 2026-12-15] 관리자 비밀번호 변경 -->
+  <dialog class="modal" id="adminPassModal">
+    <form class="modal-card modal-card-sm" id="adminPassForm" method="dialog">
+      <div class="modal-header">
+        <h4 class="modal-title">🔑 관리자 비밀번호 변경</h4>
+        <button type="button" class="btn-close" id="btnClosePassModal">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="modal-field">
+          <label for="passOld">기존 비밀번호</label>
+          <input type="password" id="passOld" class="form-input" autocomplete="current-password" autofocus required>
+        </div>
+        <div class="modal-field">
+          <label for="passNew">새 비밀번호 (4자 이상)</label>
+          <input type="password" id="passNew" class="form-input" autocomplete="new-password" required>
+        </div>
+        <div class="modal-field">
+          <label for="passNew2">새 비밀번호 다시 입력</label>
+          <input type="password" id="passNew2" class="form-input" autocomplete="new-password" required>
+        </div>
+        <p class="field-error" id="adminPassError" role="alert" style="display: none;"></p>
+        <p class="modal-desc">바꾸면 모든 기기에 적용되고, 다른 기기의 관리자는 새 비밀번호로 다시 로그인해야 합니다.</p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline" id="btnCancelPass">취소</button>
+        <button type="submit" class="btn btn-primary" id="btnSavePass">변경</button>
       </div>
     </form>
   </dialog>
@@ -471,11 +510,6 @@
           <label for="cloudDatabaseUrl">Firebase Realtime Database URL</label>
           <input type="url" id="cloudDatabaseUrl" class="form-input" placeholder="https://내프로젝트-default-rtdb.firebaseio.com">
           <span class="field-hint">예시: <code>https://my-team-schedule-default-rtdb.firebaseio.com</code></span>
-        </div>
-
-        <div class="modal-field">
-          <label for="newAdminPassword">관리자 비밀번호 변경 (선택)</label>
-          <input type="password" id="newAdminPassword" class="form-input" placeholder="변경할 관리자 비밀번호 입력 (미입력시 기존 유지)">
         </div>
 
         <div class="cloud-guide-box">
@@ -499,6 +533,6 @@
   <!-- 토스트 알림 메시지 컨테이너 -->
   <div class="toast-container" id="toastContainer" aria-live="polite"></div>
 
-  <script src="js/app.js?v=20261215A"></script>
+  <script src="js/app.js?v=20261215C"></script>
 </body>
 </html>
