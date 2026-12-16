@@ -23,7 +23,7 @@
     <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0"></script>
     <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.0.1"></script>
     <!-- 커스텀 스타일 -->
-    <link rel="stylesheet" href="css/style.css?v=20261216H">
+    <link rel="stylesheet" href="css/style.css?v=20261216J">
     <link rel="stylesheet" href="css/chargeReview.css?v=20261216B">
 </head>
 <body>
@@ -1246,7 +1246,7 @@
             </div>
 
             <!-- 조사항목 범례·진행률 (누르면 표시 켜고 끔) -->
-            <div id="surveyLegend" class="survey-legend" style="display:none;" title="미조사·조사완료·조사불가를 누르면 지도에서 켜고 끔"></div>
+            <div id="surveyLegend" class="survey-legend" style="display:none;" title="미조사·조사완료·조사불가를 누르면 그것만 보기"></div>
 
             <!-- 오른쪽 아래 지도 버튼 묶음: 회전(나침반·잠금, 휴대폰만) + 내 위치. 끌면 함께 움직임 -->
             <div id="mapRightFabs" class="map-right-fabs">
@@ -2063,6 +2063,11 @@
                     <!-- 2. 로드뷰(거리뷰) 모드 토글 버튼 -->
                     <button type="button" id="btnMapRoadview" class="btn-map-ctrl-fab" title="로드뷰 (거리뷰) 모드 (클릭 후 원하는 도로를 클릭하세요)">
                         <i class="fa-solid fa-street-view" id="mapRoadviewIcon"></i>
+                    </button>
+
+                    <!-- 표고 보기: PC 는 커서 위치, 휴대폰은 누른 자리 (js/elevPick.js) -->
+                    <button type="button" id="btnMapElev" class="btn-map-ctrl-fab btn-elev" aria-pressed="false" title="표고 보기 켜기/끄기 (PC: 마우스 위치, 휴대폰: 누른 자리)">
+                        <i class="fa-solid fa-mountain"></i><span>EL</span>
                     </button>
 
                     <!-- 조사항목: 지정(선택은 레이어 창 [지도에서 선택]) / 조사항목 원 표시 켜고 끄기 (js/surveyTargets.js) -->
@@ -3247,7 +3252,7 @@
 <script src="js/offlineStore.js?v=20261112f"></script>
 <!-- 김해시 실제 관망 GIS 공간데이터셋 (WGS84 변환) -->
 <script src="data/gimhae_gis_dataset.js?v=20261201C"></script>
-<script src="js/map.js?v=20261216F"></script>
+<script src="js/map.js?v=20261216G"></script>
 <!-- 수용가 부과량 데이터 (file:// 환경 CORS 차단 방지 및 고속 로드) -->
 <script defer src="data/consumer_charge_data.js"></script>
 <!-- 1. 유량 및 유수율 관리(수정작업) 100% 검증 기준 데이터셋 -->
@@ -3268,7 +3273,7 @@
 <script src="js/blockInfo.js?v=20261215A"></script>
 <script src="js/shpExport.js?v=20261212B"></script>
 <script src="js/netManage.js?v=20261215C"></script>
-<script src="js/surveyTargets.js?v=20261216H"></script>
+<script src="js/surveyTargets.js?v=20261216I"></script>
 <script src="js/pressureSurvey.js?v=20261216B"></script>
 <script src="js/surveyPhotos.js?v=20261216A"></script>
 <script src="js/layerApply.js?v=20261212B"></script>
@@ -3281,8 +3286,9 @@
 <script src="js/blockNotice.js?v=20261214A"></script>
 <script src="js/netAnalysis.js?v=20261204B"></script>
 <script src="js/navGo.js?v=20261211A"></script>
+<script src="js/elevPick.js?v=20261216A"></script>
 <script src="js/chargeReview.js?v=20261216C"></script>
-<script src="js/app.js?v=20261216A"></script>
+<script src="js/app.js?v=20261216B"></script>
 
 <script>
     // 카카오톡 인앱 브라우저 감지 시 안내 및 크롬 전환

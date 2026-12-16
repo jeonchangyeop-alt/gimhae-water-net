@@ -3304,6 +3304,7 @@ class WaterMapManager {
         // 1. 지도 좌클릭: 컨텍스트 메뉴 닫기 및 시설물 원클릭 선택 / 로드뷰 모드 연동
         this.map.on('click', (e) => {
             this.hideContextMenu();
+            if (window.ElevPick && window.ElevPick.onMapClick(e)) return;   // 표고 보기(휴대폰): 누른 자리 표고 (js/elevPick.js)
             // 4.현장조사 수압측정: 지점 찍기 / 지점 누르기 (js/pressureSurvey.js)
             if (window.PressureSurvey && window.PressureSurvey.onMapClick(e)) return;
             if (window.__gisToolBusy && window.__gisToolBusy()) return;
@@ -4384,7 +4385,7 @@ class WaterMapManager {
                     m._item = res; GIS_MARKER_OF.set(res, m);
                     m.bindTooltip(`<b>${res.name}</b>`, { sticky: true });
                     m.on('click', (e) => {
-                    if (window.__gisToolBusy && window.__gisToolBusy()) { this._forwardMarkerClick(m, e); return; } // 편집·그리기 도구가 받음
+                    if ((window.__gisToolBusy && window.__gisToolBusy()) || (window.ElevPick && window.ElevPick.tapOn())) { this._forwardMarkerClick(m, e); return; } // 편집·그리기 도구가 받음
                         this.onFacilitySelect({ ...res, category: m._resCde === 'SA113' ? '정수장' : '배수지', facilityType: 'RESERVOIR' });
                     });
                     (this._reservoirMarkers = this._reservoirMarkers || []).push(m);
@@ -4413,7 +4414,7 @@ class WaterMapManager {
                     m._item = bst; GIS_MARKER_OF.set(bst, m);
                     m.bindTooltip(`<b>${bst.name}</b>`, { sticky: true });
                     m.on('click', (e) => {
-                    if (window.__gisToolBusy && window.__gisToolBusy()) { this._forwardMarkerClick(m, e); return; } // 편집·그리기 도구가 받음
+                    if ((window.__gisToolBusy && window.__gisToolBusy()) || (window.ElevPick && window.ElevPick.tapOn())) { this._forwardMarkerClick(m, e); return; } // 편집·그리기 도구가 받음
                         this.onFacilitySelect({ ...bst, category: '가압장', facilityType: 'BOOSTER' });
                     });
                     this.layers.boosters.addLayer(m);
@@ -4443,7 +4444,7 @@ class WaterMapManager {
                     m._item = flw; GIS_MARKER_OF.set(flw, m);
                     m.bindTooltip(`<b>${flw.name}</b>`, { sticky: true });
                     m.on('click', (e) => {
-                    if (window.__gisToolBusy && window.__gisToolBusy()) { this._forwardMarkerClick(m, e); return; } // 편집·그리기 도구가 받음
+                    if ((window.__gisToolBusy && window.__gisToolBusy()) || (window.ElevPick && window.ElevPick.tapOn())) { this._forwardMarkerClick(m, e); return; } // 편집·그리기 도구가 받음
                         this.onFacilitySelect({ ...flw, category: '유량계', facilityType: 'FLOW_METER' });
                     });
                     this.layers.meters.addLayer(m);
@@ -5801,11 +5802,13 @@ class WaterMapManager {
         // anchorRight: 오른쪽 위 도구 묶음처럼 오른쪽 끝에 붙는 것은 '지도 칸 오른쪽 끝에서 거리·위에서 거리'로 저장해
         //   창 크기가 바뀌어도 오른쪽에 붙어 있게 함 (2026-12-12 사용자 요청: 기본 실행 때 오른쪽 위에 붙게).
         //   예전 left/top 저장값은 버리고 기본 자리(CSS right·top)로 돌아감. 두 번 누르면 기본 자리.
+        //   오른쪽 정보창이 열려 비켜난 폭(CSS margin-right, --sp-w)은 저장값에 넣지 않음 (2026-12-16)
+        const shiftOf = (el) => parseFloat(getComputedStyle(el).marginRight) || 0;
         const placeRight = (el, pos) => {
             const host = el.offsetParent || el.parentElement;
             const hw = host ? host.clientWidth : window.innerWidth, hh = host ? host.clientHeight : window.innerHeight;
             const w = el.offsetWidth || 40, h = el.offsetHeight || 40;
-            el.style.right = Math.round(Math.min(Math.max(4, pos.r), Math.max(4, hw - w - 4))) + 'px';
+            el.style.right = Math.round(Math.min(Math.max(4, pos.r), Math.max(4, hw - w - 4 - shiftOf(el)))) + 'px';
             el.style.top = Math.round(Math.min(Math.max(4, pos.t), Math.max(4, hh - h - 4))) + 'px';
             el.style.left = 'auto';
             el.style.bottom = 'auto';
@@ -5937,7 +5940,7 @@ class WaterMapManager {
                             const rect = el.getBoundingClientRect();
                             const host = el.offsetParent || el.parentElement;
                             const hr = host ? host.getBoundingClientRect() : { right: window.innerWidth, top: 0 };
-                            const pos = { r: Math.round(hr.right - rect.right), t: Math.round(rect.top - hr.top) };
+                            const pos = { r: Math.max(4, Math.round(hr.right - rect.right - shiftOf(el))), t: Math.round(rect.top - hr.top) };
                             placeRight(el, pos);
                             localStorage.setItem(keyR, JSON.stringify(pos));
                         } catch (err) {}

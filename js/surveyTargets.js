@@ -74,24 +74,29 @@
         return it.off === 2 ? 'CL' : it.off === 1 ? 'OP' : '';
     }
     const opOf = (key, r) => (r && r.op) || gisOp(key);
-    // 항목별 켜고 끄기 (2026-12-16 사용자 요청): 작업 목록 카드의 '미조사 6 · 조사완료 8 · 경계밸브 4 · OP 8 …' 글자 옆 체크 칸
-    //  작업마다 따로. 끈 항목에 하나라도 해당하면 지도·목록·고르기에서 뺌(기록은 그대로)
-    //  '작업이름\n항목', 항목 = st:todo|done|fail · bv:1 경계밸브 · bv:0 일반밸브 · op:OP|CL|NA|'' (뒤 둘은 고립 및 단계만)
-    const LS_FILTER = 'survey_filter_v1';
-    let offF = new Set();
-    try { offF = new Set(JSON.parse(localStorage.getItem(LS_FILTER) || '[]')); } catch (e) {}
-    const filterOn = () => offF.size > 0;
-    const isOff = (task, k) => offF.has(task + '\n' + k);
-    const passF = (key, r) => { const t = taskOf(r); return !isOff(t, 'st:' + r.st) && (r.kind !== 'iso' || (!isOff(t, 'bv:' + (r.bv ? 1 : 0)) && !isOff(t, 'op:' + opOf(key, r)))); };
-    function saveFilter() { try { localStorage.setItem(LS_FILTER, JSON.stringify([...offF])); } catch (e) {} }
+    // 항목별 보기 (2026-12-16 사용자 요청, 켠 것끼리 교집합): 작업 카드에 두 묶음 = 조사 상태 / 경계밸브·일반밸브·OP·CL
+    //  켠 것만 보임. 아무것도 안 켠 종류(st 상태 · bv 경계/일반 · op 개폐)는 따지지 않음, 같은 종류 안에서는 켠 것 중 하나면 됨
+    //  예: 경계밸브 → 경계밸브만 / 미조사 + 경계밸브 → 미조사인 경계밸브 / 경계밸브 + OP → OP 인 경계밸브
+    //  작업마다 따로, 저장 '작업이름\n항목' (항목 = st:todo|done|fail · bv:1|0 · op:OP|CL|NA|''), bv·op 는 고립 및 단계만
+    const LS_FILTER = 'survey_filter_v2';
+    let onF = new Set();
+    try { onF = new Set(JSON.parse(localStorage.getItem(LS_FILTER) || '[]')); localStorage.removeItem('survey_filter_v1'); } catch (e) {}
+    const filterOn = () => onF.size > 0;
+    const isOn = (task, k) => onF.has(task + '\n' + k);
+    const F_KEYS = { st: ['todo', 'done', 'fail'], bv: ['1', '0'], op: ['OP', 'CL', 'NA', ''] };
+    const groupOn = (task, g) => F_KEYS[g].some(v => isOn(task, g + ':' + v));      // 이 종류에서 켠 것이 있나
+    const taskFiltered = (task) => filterOn() && Object.keys(F_KEYS).some(g => groupOn(task, g));
+    const passG = (task, g, v) => isOn(task, g + ':' + v) || !groupOn(task, g);
+    const passF = (key, r) => { if (!onF.size) return true; const t = taskOf(r); return passG(t, 'st', r.st) && (r.kind !== 'iso' || (passG(t, 'bv', r.bv ? 1 : 0) && passG(t, 'op', opOf(key, r)))); };
+    function saveFilter() { try { if (onF.size) localStorage.setItem(LS_FILTER, JSON.stringify([...onF])); else localStorage.removeItem(LS_FILTER); } catch (e) {} }
     function setFilter(list, on) {
-        list.forEach(([t, k]) => { if (on) offF.delete(t + '\n' + k); else offF.add(t + '\n' + k); });
+        list.forEach(([t, k]) => { if (on) onF.add(t + '\n' + k); else onF.delete(t + '\n' + k); });
         saveFilter();
         rebuild();
         refreshPanel();
         setHint();
     }
-    const dropFilter = (tasks) => { [...offF].forEach(s => { if (tasks.has(s.slice(0, s.lastIndexOf('\n')))) offF.delete(s); }); saveFilter(); };
+    const dropFilter = (tasks) => { [...onF].forEach(s => { if (tasks.has(s.slice(0, s.lastIndexOf('\n')))) onF.delete(s); }); saveFilter(); };
     let isoFocus = null;              // 마지막에 누른 고립 및 단계 열쇠 (상세창에서 먼저 보여 줌)
     let shown = true;
     try { shown = localStorage.getItem(LS_SHOW) !== 'false'; } catch (e) {}
@@ -1304,23 +1309,32 @@
         el.style.display = mode && total ? 'flex' : 'none';
         el.classList.toggle('off', !shown);
         el.innerHTML = `<b>조사항목</b>` +
-            Object.keys(ST).map(k => `<span class="lgs ${legendOff(k) ? 'fx' : ''}" data-lgst="${k}"><i style="background:${ST[k].color}"></i><em class="lg-name">${ST[k].name}</em> ${c[k]}</span>`).join('') +
+            Object.keys(ST).map(k => `<span class="lgs ${legendOn(k) ? 'on' : legendDim(k) ? 'fx' : ''}" data-lgst="${k}"><i style="background:${ST[k].color}"></i><em class="lg-name">${ST[k].name}</em> ${c[k]}</span>`).join('') +
             `<span class="sv-progress">${total ? Math.round((c.done + c.fail) * 100 / total) : 0}%</span>` +
             (!shown ? '<span class="sv-off">(숨김)</span>' : hid ? `<span class="sv-hid">숨김 ${hid.toLocaleString()}</span>` : '');
     }
 
-    // 범례의 상태를 누르면 켜 둔 모든 작업에서 그 상태를 켜고 끔
+    // 범례의 상태를 누르면 켜 둔 모든 작업에서 그 상태만 보기 (다시 누르면 풂)
     const legendTasks = () => [...new Set([...taskOn.values()].map(taskOf))];
-    const legendOff = (k) => { const ts = legendTasks(); return ts.length > 0 && ts.every(t => isOff(t, 'st:' + k)); };
+    const legendOn = (k) => { const ts = legendTasks(); return ts.length > 0 && ts.every(t => isOn(t, 'st:' + k)); };
+    const legendDim = (k) => { const ts = legendTasks(); return ts.length > 0 && ts.every(t => groupOn(t, 'st') && !isOn(t, 'st:' + k)); };
     // 작업 카드의 체크 칸 하나
-    const ckHtml = (task, k, dot, name, n) => `<label class="sv-ck ${isOff(task, k) ? 'off' : ''}" title="지도에 표시 켜고 끄기"><input type="checkbox" data-svf="${esc(k)}" data-svt="${esc(task)}" ${isOff(task, k) ? '' : 'checked'}><i style="background:${dot}"></i>${name} <b>${n.toLocaleString()}</b></label>`;
+    const ckHtml = (task, k, dot, name, n) => { const on = isOn(task, k); return `<label class="sv-ck ${on ? 'on' : groupOn(task, k.slice(0, 2)) ? 'off' : ''}" title="켜면 이것만 보기 (다른 줄에서 켠 것과 함께 맞는 것만)"><input type="checkbox" data-svf="${esc(k)}" data-svt="${esc(task)}" ${on ? 'checked' : ''}><i style="background:${dot}"></i>${name} <b>${n.toLocaleString()}</b></label>`; };
+    const F_NAME = { 'st:todo': '미조사', 'st:done': '조사완료', 'st:fail': '조사불가', 'bv:1': '경계밸브', 'bv:0': '일반밸브', 'op:OP': 'OP', 'op:CL': 'CL', 'op:NA': '확인불가', 'op:': '개폐 값 없음' };
+    // '미조사 · 경계밸브 · OP 만 보기 4개 [전체 보기]'
+    const filterNote = (g) => {
+        if (!taskFiltered(g.name)) return '';
+        const n = g.ids.filter(k => passF(k, targets.get(k) || {})).length;
+        const t = Object.keys(F_KEYS).map(gr => F_KEYS[gr].map(v => gr + ':' + v).filter(k => isOn(g.name, k)).map(k => F_NAME[k]).join('/')).filter(Boolean).join(' · ');
+        return `<div class="sv-f-note"><span>${t} <b>${n.toLocaleString()}개</b></span><button type="button" class="sv-link" data-svfall="${esc(g.name)}">전체 보기</button></div>`;
+    };
     document.addEventListener('change', (e) => { const c = e.target; if (c.matches && c.matches('[data-svf]')) setFilter([[c.dataset.svt, c.dataset.svf]], c.checked); });
     document.addEventListener('click', (e) => {
         const b = e.target.closest && e.target.closest('[data-svfall], [data-lgst]');
         if (!b) return;
         if (b.dataset.svfall !== undefined) { dropFilter(new Set([b.dataset.svfall])); rebuild(); refreshPanel(); setHint(); return; }
         const k = b.dataset.lgst;
-        setFilter(legendTasks().map(t => [t, 'st:' + k]), legendOff(k));
+        setFilter(legendTasks().map(t => [t, 'st:' + k]), !legendOn(k));
     });
 
     // ───────────────────────── 상세창 (facilityEditor 에서 호출) ─────────────────────────
@@ -1341,7 +1355,7 @@
     }
     const statusRow = (key, rec) => `<div class="sv-status-row">${Object.keys(ST).map(k => `<button type="button" class="sv-status-btn ${rec.st === k ? 'on' : ''}" data-key="${esc(key)}" data-st="${k}" style="--c:${ST[k].color}">${ST[k].name}</button>`).join('')}</div>
             <div class="sv-panel-meta">${esc(ST[rec.st].name)} · ${esc(formatTime(rec.at))} · ${esc(rec.by || '-')}${rec.memo ? ' · ' + esc(rec.memo) : ''}</div>`;
-    const hidNote = (n, task) => (n > 0 ? `<div class="sv-hid-note">꺼 둔 항목 ${n.toLocaleString()}개 숨김 <button type="button" class="sv-link" data-svfall="${esc(task)}">모두 켜기</button></div>` : '');
+    const hidNote = (n, task) => (n > 0 ? `<div class="sv-hid-note">조건에 안 맞는 ${n.toLocaleString()}개 숨김 <button type="button" class="sv-link" data-svfall="${esc(task)}">전체 보기</button></div>` : '');
     const opTag = (k, r) => { const v = opOf(k, r); return v ? `<u class="sv-op ${r.op ? 'ok' : ''}" style="--o:${OP_COLOR[v]}" title="${OP_NAME[v]} (${r.op ? '현장 확인' : '관망도 값'})">${OP_TAG[v]}</u>` : ''; };
     // 고립 및 단계: 밸브명을 맨 위에 크게 + 같은 작업 밸브로 바로 이동
     function isoHtml(f) {
@@ -1517,7 +1531,7 @@
     function isoCount(g) {
         const c = { 'bv:1': 0, 'bv:0': 0, 'op:OP': 0, 'op:CL': 0, 'op:NA': 0, 'op:': 0 };
         g.ids.forEach(id => { const r = targets.get(id); c['bv:' + (r.bv ? 1 : 0)]++; c['op:' + opOf(id, r)]++; });
-        const ck = (k, dot, name) => ckHtml(g.name, k, dot, name, c[k]), more = (k) => c[k] || isOff(g.name, k);
+        const ck = (k, dot, name) => ckHtml(g.name, k, dot, name, c[k]), more = (k) => c[k] || isOn(g.name, k);
         return ck('bv:1', BV_COLOR, '경계밸브') + ck('bv:0', '#7C3AED', '일반밸브') + ck('op:OP', OP_COLOR.OP, 'OP') + ck('op:CL', OP_COLOR.CL, 'CL')
             + (more('op:NA') ? ck('op:NA', OP_COLOR.NA, '확인불가') : '') + (more('op:') ? ck('op:', '#CBD5E1', '개폐 값 없음') : '');
     }
@@ -1554,10 +1568,11 @@
                     <button type="button" class="sv-task-btn danger" data-act="del" data-i="${i}" title="${g.pz ? '작업 해제 (측정 지점·자료는 작업 미지정으로 남음)' : '이 작업의 조사항목 모두 해제'}"><i class="fa-solid fa-trash-can"></i></button>
                 </div>
                 <div class="sv-task-name" data-act="open" data-i="${i}" title="${esc(g.name)} · 누르면 ${openTasks.has(g.key) ? '목록 닫기' : (g.pz ? '측정지점 목록(자료 올리기)' : '조사 대상 목록')}"><i class="fa-solid fa-chevron-${openTasks.has(g.key) ? 'down' : 'right'} sv-task-caret"></i><span>${esc(g.name)}</span>${ds ? `<small class="sv-task-date">${ds}</small>` : ''}</div>
-                <div class="sv-task-sub">
+                <div class="sv-task-sub ${PST ? '' : 'ck'}">
                     ${PST ? Object.keys(PST).map(k => `<span><i style="background:${PST[k].c}"></i>${PST[k].n} <b>${g[k]}</b></span>`).join('') : Object.keys(ST).map(k => ckHtml(g.name, 'st:' + k, ST[k].color, ST[k].name, g[k])).join('')}
-                    ${g.kind === 'iso' ? isoCount(g) : ''}
                 </div>
+                ${g.kind === 'iso' ? `<div class="sv-task-sub ck two">${isoCount(g)}</div>` : ''}
+                ${PST ? '' : filterNote(g)}
                 <div class="sv-task-bar"><span style="width:${pct}%"></span><em>${pct}%</em></div>
                 ${openTasks.has(g.key) ? (g.pz ? `<div class="sv-task-pz">${PS().itemsHtml(g.ids, { task: true })}</div>` : taskItemsHtml(g)) : ''}
             </div>`;

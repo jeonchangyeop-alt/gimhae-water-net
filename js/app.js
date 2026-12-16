@@ -6570,6 +6570,7 @@ document.addEventListener('keydown', (e) => {
     const modals = [...document.querySelectorAll('.svm-backdrop, .bs-pd-back')].filter(el => getComputedStyle(el).display !== 'none');
     if (modals.length) { modals[modals.length - 1].remove(); return; }
     if (m && m.map && m.map._popup && m.map.hasLayer(m.map._popup)) { m.map.closePopup(); return; }
+    if (window.ElevPick && window.ElevPick.esc()) return;
     if (window.NetAnalysis && window.NetAnalysis.isOn() && window.NetAnalysis.esc()) return;
     if (window.ChargeReview && window.ChargeReview.esc()) return;
     const sp = document.getElementById('sidePanel');
