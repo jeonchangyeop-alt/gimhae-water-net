@@ -3,6 +3,7 @@
  *  - 최신 부과량 엑셀을 올리면 관망도 수용가 레이어와 수용가번호로 비교:
  *      같은 번호 = 위치 그대로 + 최신 사용량 / 없어진 번호 = 삭제 / 새 번호 = 주소로 위치를 찾아 추가
  *      비교 기준은 늘 '지금 올라가 있는 달'(1월이 올라가 있으면 1월 ↔ 12월, 다음 달에는 12월 ↔ 1월)
+ *  - SHP(직접 작업한 부과량 점 레이어)를 올리면 주소를 찾지 않고 SHP 의 위치·블록명 그대로 통째로 바꿈 (shpReader, o.geo)
  *  - 블록명은 블록경계(GIS)와 겹치는 것만 넣고, 경계 밖은 레이어에 그대로 두되 블록명은 빈칸(목록·지도에서 골라 직접 입력, 다음 달에도 이어짐)
  *  - 같은 엑셀로 유수율분석 부과량(블록별 합계, baseData.js 'charge' 묶음)도 함께 올림. 블록명·사용량 칸은 올릴 때 고름
  *  - [관망도에 반영] 하면 기존 부과량 레이어를 통째로 바꾸고 레이어 이름을 '부과량(26년 7월)' 처럼 바꿈
@@ -14,6 +15,7 @@
  *   {v, ym, file, days, use:[원본 순서 사용량|null], chg:{원본순서:{바뀐 칸}}, add:[새 수용가], ex:[제외], gone:[삭제 번호], n:{개수}}
  *   클라우드 waterManager/billingLayer(localhost 는 billingLayer_dev) / data('ZIP:'…) · meta · prev(바로 앞 상태, 되돌리기용)
  *   기기 IndexedDB gimhae_billing_layer_v1 : doc(반영된 것) · draft(반영 전) · fixes(직접 고친 위치) · pub(공공데이터)
+ *  - 월별 기록(2026-12-15): hist/{YYYY-MM} = 그 달에 마지막으로 올린 문서, histMeta/{YYYY-MM} = {ym, at, by, n, file, size, ts}
  *  - 전화번호 칸은 읽지 않음. 수용가명은 반영 창에서 고른 경우에만 클라우드에 올림. 카카오에는 주소 글자만 보냄.
  *  - 원본 수용가의 ID(BIL-번호)는 그대로(수정 이력·조사항목 유지), 새 수용가는 'BIL-' + 수용가번호 12자리.
  *  - 시험할 때는 window.__billingLayerDb 에 가짜 저장소를 넣음.
@@ -485,7 +487,7 @@
             const wide = Math.max((rows[h] || []).length, (rows[h + 1] || []).length);
             for (let i = 0; i < wide; i++) {
                 const t = cl((rows[h] || [])[i]);
-                if (/전화|휴대|핸드폰|연락처|주민/.test(t)) continue;      // 전화번호 칸은 아예 넘기지 않음
+                if (/전화|휴대|핸드폰|연락처|주민|^ⓖ/.test(t)) continue;      // 전화번호 칸은 아예 넘기지 않음
                 const s = [];
                 for (let k = h + 1; k < Math.min(rows.length, h + 60) && s.length < 2; k++) { const v = cl(rows[k][i]); if (v && !s.includes(v)) s.push(v.slice(0, 22)); }
                 if (!t && !s.length) continue;
@@ -517,7 +519,7 @@
                     if (!no) continue;
                     if (no.length < 12) no = no.padStart(12, '0');
                     const u = g(r, 'use'), d = g(r, 'dia');
-                    out.push([no, cl(g(r, 'name')), cl(g(r, 'mno')), cl(g(r, 'addr')), cl(g(r, 'oaddr')), cl(g(r, 'cat')), parseInt(String(d).replace(/[^\d]/g, ''), 10) || 0, typeof u === 'number' ? u : (parseFloat(String(u).replace(/[^\d.\-]/g, '')) || 0), cl(g(r, 'blk'))]);
+                    out.push([no, cl(g(r, 'name')), cl(g(r, 'mno')), cl(g(r, 'addr')), cl(g(r, 'oaddr')), cl(g(r, 'cat')), parseInt(String(d).replace(/[^\d]/g, ''), 10) || 0, typeof u === 'number' ? u : (parseFloat(String(u).replace(/[^\d.\-]/g, '')) || 0), cl(g(r, 'blk')), ...(map.la >= 0 ? [r[map.la], r[map.ln]] : [])]);
                 }
                 return out;
             },
@@ -552,6 +554,34 @@
     }
     function directReader() { const R = makeReader(window.XLSX); return { call: async (fn, ...a) => { await tick(); return R[fn](...a); }, end: () => {} }; }
 
+    // ── SHP (2026-12-15 사용자 요청: 직접 최신 작업한 부과량 SHP 로 레이어를 통째로 바꿈) ──
+    const isGeo = (f) => /\.(shp|dbf|shx|prj|cpg|qmd|sbn|sbx|zip)$/i.test((f && f.name) || '');
+    /** SHP → 엑셀과 같은 읽기 도구. 위도·경도는 맨 뒤 숨은 두 칸('ⓖ')으로 붙임 */
+    async function shpReader(files) {
+        const ts = window.NetManage && window.NetManage.shpTables ? await window.NetManage.shpTables(files) : [];
+        if (!ts.length) throw new Error('.shp 파일이 없습니다. .shp·.dbf·.prj 를 함께 고르거나 zip 으로 묶어 올려 주세요.');
+        const t = ts.find(x => x.headers.some(h => /수용가\s*번호|고객\s*번호/.test(h))) || ts.sort((a, b) => b.rows.length - a.rows.length)[0];
+        if (t.info.noDbf) throw new Error('.dbf 파일이 없습니다. .shp·.dbf·.prj 를 함께 골라 주세요.');
+        if (!t.info.cnt.pt) throw new Error('점 SHP 가 아닙니다. 수용가 점 레이어를 올려 주세요.');
+        const g = t.headers.length - 1;
+        let inn = 0, has = 0;
+        const rows = t.rows.map(r => {
+            const m = /^POINT \(([-\d.]+) ([-\d.]+)\)/.exec(r[g] || ''), o = r.slice(0, g);
+            let la = '', ln = '';
+            if (m) {
+                if (t.info.raw) { const q = window.NetManage.tmToWgs(+m[1], +m[2], 129); la = q[0]; ln = q[1]; } else { la = +m[2]; ln = +m[1]; }   // .prj 가 없으면 원본과 같은 5187 로 봄
+                has++;
+                if (la > 34.9 && la < 35.7 && ln > 128.4 && ln < 129.3) inn++; else la = ln = '';
+            }
+            o.push(la, ln); return o;
+        });
+        if (inn < has * 0.5) throw new Error(`좌표가 김해 근처가 아닙니다. 좌표계(.prj)를 확인해 주세요. (읽은 좌표계: ${t.info.crs})`);
+        const all = [[...t.headers.slice(0, g), 'ⓖ위도', 'ⓖ경도'], ...rows];
+        const R = makeReader({ read: () => ({ SheetNames: [t.name], Sheets: { [t.name]: all } }), utils: { sheet_to_json: (x) => x } });
+        const got = { ...R.open(new ArrayBuffer(0)), geo: { la: g, ln: g + 1, n: inn, out: has - inn, none: t.rows.length - has, crs: t.info.crs } };
+        return { got, reader: { call: async (fn, ...a) => { await tick(); return R[fn](...a); }, end: () => {} } };
+    }
+
     const colLet = (i) => (i >= 26 ? String.fromCharCode(64 + Math.floor(i / 26)) : '') + String.fromCharCode(65 + i % 26);
     const FIELDS = [
         { k: 'no', n: '수용가번호', req: true }, { k: 'addr', n: '도로명주소' }, { k: 'oaddr', n: '지번주소' }, { k: 'use', n: '사용량(부과량)', req: true },
@@ -571,6 +601,7 @@
         try { localStorage.setItem(LS_COLS, JSON.stringify(sv)); } catch (e) {}
     }
     const RE_YM = /(20\d\d)\s*[.\-년/]\s*(\d{1,2})/;
+    const RE_YS = /^(\d\d)\.(0[1-9]|1[0-2])$/;
     function guessCols(cols) {
         const f = (re, not) => { const c = cols.find(x => re.test(x.h) && !(not && not.test(x.h))); return c ? c.i : -1; };
         const g = {
@@ -582,11 +613,13 @@
             const ms = cols.filter(x => RE_YM.test(x.h) && !/지침|금액|요금/.test(x.h));
             if (ms.length) g.use = (ms.length >= 3 ? ms[1] : ms[0]).i;
         }
+        if (g.use < 0) { const c = cols.filter(x => RE_YS.test(x.h)); if (c.length) g.use = c[c.length - 1].i; }      // SHP 의 '26.12' 칸
         return g;
     }
     function ymFrom(cols, useI, fname) {
         const c = cols.find(x => x.i === useI) || {}, m = RE_YM.exec(c.h || '') || cols.map(x => RE_YM.exec(x.h)).find(Boolean);
         if (m) return `${m[1]}-${String(+m[2]).padStart(2, '0')}`;
+        const y = RE_YS.exec(c.h || ''); if (y) return `20${y[1]}-${y[2]}`;
         const k = /\((\d{2})(\d{2})\)/.exec(fname || '');
         return k && +k[2] >= 1 && +k[2] <= 12 ? `20${k[1]}-${k[2]}` : '';
     }
@@ -719,7 +752,7 @@
     async function run(o) {
         cancelRun = false;
         const t0 = performance.now();
-        setBusy('엑셀 읽는 중…');
+        setBusy('파일 읽는 중…');
         const recs = await reader.call('extract', o.sheet, o.map), cs = await reader.call('sums', o.sheet, o.map);
         if (!recs.length) throw new Error('수용가번호가 있는 줄을 찾지 못했습니다. 칸 맞춤을 확인해 주세요.');
         setBusy('기존 레이어와 비교하는 중…');
@@ -746,6 +779,14 @@
                 if (rs || !e[3]) r.addr = prev.addr; else r.addr = withPre(e[3]);
                 if (js || !e[4]) r.oaddr = prev.oaddr;
             } else r.addr = withPre(e[3]);
+            if (o.geo) {         // SHP: 위치·블록명을 파일 그대로. 앞 자료에서 직접 고친 것은 이어받지 않음(통째로 대체)
+                const q0 = bi >= 0 ? origOf(bi) : null;
+                if (e[9]) {
+                    r.lat = r7(e[9]); r.lng = r7(e[10]);
+                    if (q0 && Math.abs(q0.lat - r.lat) < 3e-6 && Math.abs(q0.lng - r.lng) < 3e-6) { r.lat = q0.lat; r.lng = q0.lng; r.q = '기존'; } else { r.q = 'SHP 위치'; r.moved = bi >= 0; }
+                } else { pend.push(r); if (prev) { r.moved = bi >= 0; r._p = prev; } }
+                seen.set(no, r); rows.push(r); continue;
+            }
             const fx = fixes[no];
             const wasHall = !!(prev && (prev.f & F_HALL));        // 시청에 모아 둔 것은 다시 찾아봄
             if (prev && (prev.f & F_FB)) { r.fb = true; r.blk = prev.blk; }           // 직접 넣은 블록명은 다음 달에도 이어짐
@@ -775,7 +816,12 @@
         pend.forEach(r => { const p = r._p; delete r._p; if (p && p.lat && !r.lat) { r.lat = p.lat; r.lng = p.lng; if (p.f & F_HALL) { r.hall = true; r.q = '시청 임시'; r.moved = r.bi >= 0; return; } r.q = p.q && p.q !== '불분명' ? p.q : '기존'; r.keep = true; r.fixed = !!(p.f & F_FIX); r.moved = r.bi >= 0 && (r.fixed || r.q !== '기존'); } });
         placeHall(rows);
         W = { ym: o.ym, from: layerYm(), file: o.file, days: o.days, bsrc: o.bsrc, cb: o.cb, cs, chUp: false, baseTs: meta ? meta.ts : 0, rows, gone: [] };
-        rows.forEach(assign);
+        rows.forEach(r => {
+            // SHP 에 블록명을 적어 둔 경계 밖 수용가 = 직접 넣은 블록명 (다음 달에도 이어짐)
+            if (o.geo && o.bsrc === 'xls' && !r.hall) { const x = xlsBlk(r.xblk); if (x && !blockAt(r.lat, r.lng)) { r.fb = true; r.blk = x; } }
+            assign(r);
+        });
+        if (o.geo) { fixes = {}; kput('fixes', null); }
         W = { ...W, rows, gone, dirty: true, dup, noKakao: o.kakao && pend.length && !kakaoOk, ms: Math.round(performance.now() - t0) };
         setBusy(null);
         saveDraft();
@@ -799,22 +845,30 @@
         if (window.L) { L.DomEvent.disableClickPropagation(p); L.DomEvent.disableScrollPropagation(p); }
         $('crFold').onclick = () => { document.body.classList.toggle('cr-fold'); setTimeout(() => mm() && mm().map && mm().map.invalidateSize(), 30); };
         $('crStop').onclick = () => { cancelRun = true; };
-        ['dragover', 'drop'].forEach(ev => p.addEventListener(ev, (e) => { e.preventDefault(); if (ev === 'drop' && e.dataTransfer.files.length) openSetup(e.dataTransfer.files[0]); }));
+        ['dragover', 'drop'].forEach(ev => p.addEventListener(ev, (e) => { e.preventDefault(); if (ev === 'drop' && e.dataTransfer.files.length) openSetup([...e.dataTransfer.files]); }));
     }
-    const PANEL_HELP = '최신 부과량 엑셀을 올리면 지금 올라가 있는 달과 수용가번호로 비교해 같은 번호는 위치를 그대로 두고, 없어진 번호는 지우고, 새 번호는 주소로 위치를 찾아 넣습니다. 블록명은 블록경계와 겹치는 것만 유수율분석의 블록명으로 넣고, 엑셀 블록명과 다르면 검토필요, 경계 밖이면 빈칸(경계 외)으로 둡니다. 주소를 못 찾은 새 수용가는 김해시청에 모아 둡니다. 목록에서 체크하거나 지도에서 네모로 골라 블록명을 직접 넣으세요(다음 달에도 이어집니다). [올리기]를 눌러야 관망도 레이어와 유수율 부과량이 바뀝니다.';
+    const PANEL_HELP = '최신 부과량 엑셀을 올리면 지금 올라가 있는 달과 수용가번호로 비교해 같은 번호는 위치를 그대로 두고, 없어진 번호는 지우고, 새 번호는 주소로 위치를 찾아 넣습니다. 블록명은 블록경계와 겹치는 것만 유수율분석의 블록명으로 넣고, 엑셀 블록명과 다르면 검토필요, 경계 밖이면 빈칸(경계 외)으로 둡니다. 주소를 못 찾은 새 수용가는 김해시청에 모아 둡니다. 목록에서 체크하거나 지도에서 네모로 골라 블록명을 직접 넣으세요(다음 달에도 이어집니다). QGIS 에서 직접 작업한 SHP(.shp·.dbf·.prj 함께 또는 zip)를 올리면 주소를 찾지 않고 SHP 의 위치와 블록명 그대로 레이어를 통째로 바꿉니다. [올리기]를 눌러야 관망도 레이어와 유수율 부과량이 바뀝니다.';
     function render() {
         if (!on || !$('crBody')) return;
         const m = mm(), n = (m && m.gisData && m.gisData.billingConsumers || []).length;
         const bl = $('chkLayer_billing');
+        if (view) {
+            $('crBody').innerHTML = `<div class="cr-view"><small>월별 기록 보는 중</small><b>${esc(layerName())}</b><span>${num(n)}개 · 이 화면에서만 보입니다</span></div>
+                <button type="button" class="cr-btn primary" id="cvBack"><i class="fa-solid fa-arrow-left"></i> 지금 자료로 돌아가기</button>
+                <button type="button" class="cr-btn" id="cvShp"><i class="fa-solid fa-file-export"></i> 이 달 SHP 내보내기</button>
+                <button type="button" class="cr-btn" id="cvHist"><i class="fa-solid fa-clock-rotate-left"></i> 다른 달 보기</button>`;
+            $('cvBack').onclick = () => leaveView(); $('cvShp').onclick = exportShp; $('cvHist').onclick = openHist;
+            draw(); return;
+        }
         let h = `<div class="cr-cur"><div><small>지금 관망도 레이어</small><b>${esc(layerName())}</b><span>${num(n)}개${meta && !meta.base && meta.at ? ` · ${esc(fmtAt(meta.at))} ${esc(meta.by || '')}` : ' · 원본'}</span></div>
             <label title="지도에 부과량 레이어를 켭니다 (가까이 확대하면 보임)"><input type="checkbox" id="crLayer" ${bl && bl.checked ? 'checked' : ''}> 지도에 표시</label></div>
-            <button type="button" class="cr-btn big" id="crUp"><i class="fa-solid fa-file-arrow-up"></i> 최신 부과량 엑셀 올리기</button>
+            <button type="button" class="cr-btn big" id="crUp"><i class="fa-solid fa-file-arrow-up"></i> 최신 부과량 올리기 (엑셀 · SHP)</button>
             <details class="cr-help"><summary><i class="fa-solid fa-circle-info"></i> 사용법</summary><p>${PANEL_HELP}</p></details>`;
         if (W) {
             const c = counts();
             h += `<div class="cr-sum ${W.dirty ? 'dirty' : ''}"><div class="cr-sum-t"><b>${esc(layerNameOf(W.ym))}</b><small>${esc(W.file || '')}</small><em>${W.dirty ? '반영 전' : '반영됨'}</em></div>
                 <div class="cr-total">${W.dirty && W.from ? `비교: <b>${esc(ymLabel(W.from))}</b> → <b>${esc(ymLabel(W.ym))}</b>` : `${esc(ymLabel(W.from || BASE_YM))} 자료에서 최신화`}</div>
-                <div class="cr-nums"><div><span>엑셀 수용가</span><b>${num(c.total)}</b></div><div><span>그대로</span><b>${num(c.keep)}</b></div><div class="b"><span>추가</span><b>${num(c.new)}</b></div><div class="g"><span>삭제</span><b>${num(c.gone)}</b></div><div class="o"><span>검토필요</span><b>${num(c.rv)}</b></div></div>
+                <div class="cr-nums"><div><span>${srcN()} 수용가</span><b>${num(c.total)}</b></div><div><span>그대로</span><b>${num(c.keep)}</b></div><div class="b"><span>추가</span><b>${num(c.new)}</b></div><div class="g"><span>삭제</span><b>${num(c.gone)}</b></div><div class="o"><span>검토필요</span><b>${num(c.rv)}</b></div></div>
                 <div class="cr-total">레이어 <b>${num(c.in)}개</b>${c.out ? ` · 경계 외 <b>${num(c.out)}</b>` : ''}${c.none ? ` · 시청에 모아 둠 <b>${num(c.none)}</b>` : ''}${W.dup ? ` · 번호 중복 ${num(W.dup)}건은 사용량을 합침` : ''}</div>
                 ${W.re ? `<div class="cr-warn">블록경계가 바뀌어 ${num(W.re)}개의 블록명이 달라졌습니다. 올려야 관망도에 적용됩니다.</div>` : ''}
                 ${W.noKakao ? '<div class="cr-warn">카카오 주소검색에 연결하지 못해 새 주소를 찾지 못했습니다. 인터넷 연결을 확인하고 다시 실행해 주세요.</div>' : ''}
@@ -824,7 +878,9 @@
                 <input type="search" class="cr-q" id="crQ" placeholder="주소·번호·블록·이름 찾기" value="${esc(q)}">${tab === 'gone' || tab === 'none' ? '' : `<div class="cr-bulk" id="crBulk"></div>`}<div id="crList" class="cr-list"></div>`;
         } else h += '<button type="button" class="cr-btn" id="crShp"><i class="fa-solid fa-file-export"></i> 지금 레이어 SHP 내보내기</button>';
         if (doc || (meta && meta.hasPrev)) h += '<button type="button" class="cr-link" id="crUndo"><i class="fa-solid fa-rotate-left"></i> 바로 앞 부과량으로 되돌리기</button>';
+        h += '<button type="button" class="cr-link" id="crHistB"><i class="fa-solid fa-clock-rotate-left"></i> 월별 기록 (지난 달 보기 · SHP 받기)</button>';
         $('crBody').innerHTML = h;
+        $('crHistB').onclick = openHist;
         $('crUp').onclick = () => openSetup();
         $('crLayer').onchange = () => { if (bl && bl.checked !== $('crLayer').checked) bl.click(); };
         if ($('crUndo')) $('crUndo').onclick = undo;
@@ -847,6 +903,7 @@
         const b = (k, n, t, col) => `<button type="button" data-t="${esc(t)}" class="${tab === t ? 'on' : ''} ${c.grp.get(k) ? '' : 'zero'}">${col ? `<i style="background:${col}"></i>` : ''}${esc(n)}<b>${num(c.grp.get(k) || 0)}</b></button>`;
         return `<details class="cr-tree" id="crTree" ${treeOpen ? 'open' : ''}><summary>블록별 목록${/^b:/.test(tab) ? ` · <b>${esc(tab.slice(2))}</b>` : ''}</summary><div class="ct-in">${blkGroups(c.grp).map(g => `<h5>${esc(g.n)}</h5><div class="ct-g">${g.b.map(x => b(x, x, 'b:' + x)).join('')}</div>`).join('')}</div><div class="ct-g ct-s">${SPEC.map(x => b(x.k, x.n, x.tab, x.c)).join('')}</div></details>`;
     }
+    const srcN = () => (W && isGeo({ name: W.file }) ? 'SHP' : '엑셀');
     const strip = (a) => S(a).replace(/^경상남도\s*/, '').replace(/^김해시\s*/, '');
     function filtered() {
         const l = tabRows(tab), k = S(q).replace(/\s/g, '').toLowerCase();
@@ -857,7 +914,7 @@
         if (!el) return;
         const l = filtered(), t = tabOf(tab);
         el.innerHTML = `<div class="cr-hint">${esc(t ? t.help : '')}</div>` + (l.length ? l.slice(0, showN).map(r => `<div class="cr-line">${bulkOn() ? `<input type="checkbox" data-pick="${esc(r.no)}" ${picked.has(r.no) ? 'checked' : ''}>` : ''}<button type="button" class="cr-row ${F && F.r === r ? 'on' : ''}" data-no="${esc(r.no)}"><b>${esc(strip(r.addr) || strip(r.oaddr) || '(주소 없음)')}</b><span>${esc(r.oaddr && r.addr ? strip(r.oaddr) : '')}</span>
-            <small>${esc(r.no)} · ${r.st === 'gone' ? esc(r.blk || '-') : `블록 <i class="${r.blk ? '' : 'no'}">${esc(r.blk || '없음')}</i>${r.xblk && !sameBlk(r.xblk, r.blk) ? ` (엑셀 ${esc(r.xblk)})` : ''}`} · ${num(r.use)}m³${r.q && r.q !== '기존' && r.st !== 'gone' ? ` · ${esc(r.q)}` : ''}</small></button></div>`).join('') : '<div class="cr-empty">해당하는 수용가가 없습니다.</div>')
+            <small>${esc(r.no)} · ${r.st === 'gone' ? esc(r.blk || '-') : `블록 <i class="${r.blk ? '' : 'no'}">${esc(r.blk || '없음')}</i>${r.xblk && !sameBlk(r.xblk, r.blk) ? ` (${srcN()} ${esc(r.xblk)})` : ''}`} · ${num(r.use)}m³${r.q && r.q !== '기존' && r.st !== 'gone' ? ` · ${esc(r.q)}` : ''}</small></button></div>`).join('') : '<div class="cr-empty">해당하는 수용가가 없습니다.</div>')
             + (l.length > showN ? `<button type="button" class="cr-link" id="crMore">더 보기 (${num(l.length - showN)}개 남음)</button>` : '');
         el.querySelectorAll('.cr-row').forEach(b => { b.onclick = () => { const r = l.find(x => x.no === b.dataset.no); if (r) openFix(r); }; });
         el.querySelectorAll('[data-pick]').forEach(c => { c.onchange = () => { if (c.checked) picked.add(c.dataset.pick); else picked.delete(c.dataset.pick); renderBulk(); draw(); }; });
@@ -876,7 +933,7 @@
         const l = filtered(), n = picked.size;
         el.innerHTML = `<div class="cr-bk1"><label><input type="checkbox" id="cbAll" ${n && n === l.length ? 'checked' : ''}> 목록 전체 (${num(l.length)})</label><button type="button" class="cr-btn ${rectOn ? 'on' : ''}" id="cbRect"><i class="fa-solid fa-vector-square"></i> 지도에서 네모로 고르기</button></div>
             ${n ? `<div class="cr-bk2"><b>${num(n)}개</b><input class="svm-input" id="cbBlk" list="crBlkList" placeholder="블록명 입력·선택">${blkList()}<button type="button" class="cr-btn primary" id="cbSet">넣기</button></div>
-            <div class="cr-bk3">${tab === 'rv' ? '<button type="button" class="cr-link" id="cbMap">지도 블록명이 맞음</button>' : ''}<button type="button" class="cr-link" id="cbXls">엑셀 블록명으로 넣기</button>${tab === 'rv' ? '' : '<button type="button" class="cr-link" id="cbAuto">자동(블록경계)으로 되돌리기</button>'}</div>` : ''}`;
+            <div class="cr-bk3">${tab === 'rv' ? '<button type="button" class="cr-link" id="cbMap">지도 블록명이 맞음</button>' : ''}<button type="button" class="cr-link" id="cbXls">${srcN()} 블록명으로 넣기</button>${tab === 'rv' ? '' : '<button type="button" class="cr-link" id="cbAuto">자동(블록경계)으로 되돌리기</button>'}</div>` : ''}`;
         $('cbAll').onchange = () => { picked.clear(); if ($('cbAll').checked) l.forEach(r => picked.add(r.no)); renderBulk(); renderList(); draw(); };
         $('cbRect').onclick = () => setRect(!rectOn);
         if (!n) return;
@@ -884,7 +941,7 @@
         $('cbSet').onclick = () => { const b = fitBlk($('cbBlk').value); if (!b) { $('cbBlk').focus(); return; } if (!blkNames().includes(b) && !confirm(`'${b}'은(는) 유수율분석·블록경계에 없는 이름입니다. 그대로 넣을까요?`)) return; go(r => { r.fb = true; r.blk = b; assign(r); return true; }); };
         $('cbBlk').onkeydown = (e) => { if (e.key === 'Enter') $('cbSet').click(); };
         $('cbXls').onclick = () => go(r => { const b = xlsBlk(r.xblk); if (!b) return false; r.fb = true; r.blk = fitBlk(b); assign(r); return true; });
-        if ($('cbMap')) $('cbMap').onclick = () => go(r => { r.fb = true; r.blk = r.gb || r.blk; assign(r); return true; });
+        if ($('cbMap')) $('cbMap').onclick = () => go(r => { r.fb = true; r.blk = r.gb || blockAt(r.lat, r.lng) || r.blk; assign(r); return true; });
         if ($('cbAuto')) $('cbAuto').onclick = () => go(r => { r.fb = false; assign(r); return true; });
     }
     // 직접 고친 것은 올리기 전까지 이 기기에 따로 보관 (같은 엑셀을 다시 비교해도 남게)
@@ -1013,8 +1070,8 @@
         const ok = !hall && F.lat && (forced || b);
         el.className = 'cf-state ' + (ok ? 'ok' : 'bad');
         el.innerHTML = hall ? '<b>주소 못 찾음</b> 김해시청에 임시로 모아 두었습니다. 주소를 고쳐 찾거나 지도에서 위치를 찍어 주세요.'
-            : forced ? `<b>${esc(forced)}</b> ${F.r.rv && forced === F.pre ? '지도 경계 기준 블록명 (저장하면 확인한 것으로 처리)' : '직접 넣은 블록명'}${blkNames().includes(forced) ? '' : ' (유수율분석·블록경계에 없는 이름)'}${new TextEncoder().encode(forced.replace(/\(.*\)$/, '')).length > 15 ? ' · SHP 소블록 칸에는 한글 5자까지만 들어감' : ''}`
-            : b ? `<b>${esc(b)}</b> 블록 안${xlsBlk(F.r.xblk) && !sameBlk(F.r.xblk, b) ? ` (엑셀은 ${esc(F.r.xblk)})` : ''}` : '<b>블록경계 밖</b> 블록명은 빈칸으로 둡니다. 필요하면 아래에 직접 입력하세요.';
+            : forced ? `<b>${esc(forced)}</b> ${F.r.rv && forced === F.gb ? '지도 경계 기준 블록명 (저장하면 확인한 것으로 처리)' : '직접 넣은 블록명'}${blkNames().includes(forced) ? '' : ' (유수율분석·블록경계에 없는 이름)'}${new TextEncoder().encode(forced.replace(/\(.*\)$/, '')).length > 15 ? ' · SHP 소블록 칸에는 한글 5자까지만 들어감' : ''}`
+            : b ? `<b>${esc(b)}</b> 블록 안${xlsBlk(F.r.xblk) && !sameBlk(F.r.xblk, b) ? ` (${srcN()}은 ${esc(F.r.xblk)})` : ''}` : '<b>블록경계 밖</b> 블록명은 빈칸으로 둡니다. 필요하면 아래에 직접 입력하세요.';
         if (F.found) el.innerHTML += `<small>찾은 주소: ${esc(F.found)}</small>`;
     }
     // 왼쪽 레이어 창·수정 창에 가리지 않은 가운데로 이동
@@ -1032,23 +1089,24 @@
     function openFix(r, keepView) {
         const host = document.querySelector('#mapViewContainer .main-content');
         closeFix();
-        F = { r, lat: r.lat, lng: r.lng, q: r.q, src: r.src, found: r.found, place: false, moved: false, auto: true, pre: r.rv ? (r.gb || r.blk) : '' };
+        F = { r, lat: r.lat, lng: r.lng, q: r.q, src: r.src, found: r.found, place: false, moved: false, auto: true, gb: r.rv ? (r.gb || blockAt(r.lat, r.lng) || r.blk) : '' };
+        F.pre = r.rv ? (W && W.bsrc === 'xls' ? fitBlk(r.xblk) : F.gb) : '';
         const gone = r.st === 'gone';
         const el = document.createElement('div');
         el.id = 'crFix'; el.className = 'svm-card cr-fix';
         const row = (l, v) => `<div class="cf-row"><label>${l}</label>${v}</div>`;
         el.innerHTML = `<div class="svm-head"><b>${gone ? '삭제되는 수용가' : '수용가 직접 수정'}</b><button type="button" class="svm-x" id="cfX">×</button></div>
             <div class="svm-body">
-              <div class="cf-id"><b>${esc(r.no)}</b> ${esc(r.name || '')}<span>${esc(r.cat || '')}${r.dia ? ` · ${esc(r.dia)}mm` : ''} · ${num(r.use)}m³${r.xblk ? ` · 엑셀 블록 ${esc(r.xblk)}` : ''}</span></div>
+              <div class="cf-id"><b>${esc(r.no)}</b> ${esc(r.name || '')}<span>${esc(r.cat || '')}${r.dia ? ` · ${esc(r.dia)}mm` : ''} · ${num(r.use)}m³${r.xblk ? ` · ${srcN()} 블록 ${esc(r.xblk)}` : ''}</span></div>
               ${row('도로명주소', `<input class="svm-input" id="cfA" value="${esc(strip(r.addr))}" ${gone ? 'disabled' : ''}>`)}
               ${row('지번주소', `<input class="svm-input" id="cfO" value="${esc(strip(r.oaddr))}" ${gone ? 'disabled' : ''}>`)}
-              ${gone ? '<div class="svm-note">최신 엑셀에 없는 번호라 반영하면 레이어에서 지워집니다.</div>' : `
+              ${gone ? '<div class="svm-note">최신 파일에 없는 번호라 반영하면 레이어에서 지워집니다.</div>' : `
               ${r.typo ? `<div class="svm-note">오타로 보임: ${esc(r.typo)}</div>` : ''}
               <div class="cf-btns"><button type="button" class="svm-btn" id="cfFind"><i class="fa-solid fa-magnifying-glass"></i> 주소로 찾기</button><button type="button" class="svm-btn" id="cfPlace"><i class="fa-solid fa-location-dot"></i> 지도에서 위치 찍기</button></div>
               <div id="cfHits" class="cf-hits"></div>
               <div id="cfState" class="cf-state"></div>
               ${row('블록명', `<input class="svm-input" id="cfBlk" list="crBlkList" placeholder="자동 (블록경계 기준)" value="${esc(r.fb ? r.blk : F.pre)}">${$('crBlkList') ? '' : blkList()}`)}
-              ${r.rv ? `<div class="cf-rv"><span>검토필요: 어느 블록이 맞나요?</span><button type="button" class="cr-btn" data-rv="${esc(F.pre)}">지도 ${esc(F.pre)}</button><button type="button" class="cr-btn" data-rv="${esc(fitBlk(r.xblk))}">엑셀 ${esc(r.xblk)}</button></div>` : xlsBlk(r.xblk) && !sameBlk(r.xblk, r.blk) ? `<button type="button" class="cr-link" id="cfXls">엑셀 블록명 '${esc(r.xblk)}' 넣기</button>` : ''}`}
+              ${r.rv ? `<div class="cf-rv"><span>검토필요: 어느 블록이 맞나요?</span><button type="button" class="cr-btn" data-rv="${esc(F.gb)}">지도 ${esc(F.gb)}</button><button type="button" class="cr-btn" data-rv="${esc(fitBlk(r.xblk))}">${srcN()} ${esc(r.xblk)}</button></div>` : xlsBlk(r.xblk) && !sameBlk(r.xblk, r.blk) ? `<button type="button" class="cr-link" id="cfXls">엑셀 블록명 '${esc(r.xblk)}' 넣기</button>` : ''}`}
             </div>
             ${gone ? '' : `<div class="svm-foot"><button type="button" class="svm-btn" id="cfNext">건너뛰기</button><button type="button" class="svm-btn primary" id="cfSave">저장하고 다음</button></div>`}`;
         host.appendChild(el);
@@ -1119,32 +1177,33 @@
     try { O = Object.assign(O, JSON.parse(localStorage.getItem(LS_OPT) || 'null') || {}); } catch (e) {}
     function openSetup(file0) {
         if (busy) return;
+        leaveView();
         if (!ensureBase()) { alert('관망도 자료를 아직 불러오는 중입니다. 잠시 뒤 다시 눌러 주세요.'); return; }
-        if (W && W.dirty && !confirm('반영하지 않은 검토 내용이 있습니다.\n새 엑셀로 다시 비교하면 지금 목록은 새로 만들어집니다.\n(직접 고친 위치는 남아 있어 다시 적용됩니다)\n\n계속할까요?')) return;
+        if (W && W.dirty && !confirm('반영하지 않은 검토 내용이 있습니다.\n새 파일로 다시 비교하면 지금 목록은 새로 만들어집니다.\n(엑셀은 직접 고친 위치를 다시 적용하고, SHP 는 파일 내용 그대로 바꿉니다)\n\n계속할까요?')) return;
         let old = $('crSetup'); if (old) old.remove();
         const bk = document.createElement('div');
         bk.id = 'crSetup'; bk.className = 'svm-backdrop';
         const pubTxt = () => (pub ? `건물 ${num(pub.road.size)}곳${pub.jib.size ? ` · 지번 ${num(pub.jib.size)}곳` : ''} (이 기기에 보관)` : '없음 (없어도 됨)');
         bk.innerHTML = `<div class="svm-card cr-setup"><div class="svm-head"><b><i class="fa-solid fa-file-invoice"></i> 부과량 주소 매칭</b><button type="button" class="svm-x" id="csX">×</button></div>
           <div class="svm-body">
-            <fieldset><legend>1. 수용가 리스트 (최신 부과량 엑셀)</legend>
-              <div class="cs-file" id="csDrop"><button type="button" class="svm-btn primary" id="csPick"><i class="fa-solid fa-folder-open"></i> 파일 선택</button><span id="csFile">.xlsx · .xls · .csv (끌어다 놓아도 됨)</span><input type="file" id="csIn" accept=".xlsx,.xlsm,.xls,.csv" hidden></div>
+            <fieldset><legend>1. 수용가 리스트 (최신 부과량 엑셀 또는 SHP)</legend>
+              <div class="cs-file" id="csDrop"><button type="button" class="svm-btn primary" id="csPick"><i class="fa-solid fa-folder-open"></i> 파일 선택</button><span id="csFile">엑셀(.xlsx · .xls · .csv) 또는 SHP(.shp · .dbf · .prj 함께, 또는 .zip)</span><input type="file" id="csIn" accept=".xlsx,.xlsm,.xls,.csv,.zip,.shp,.dbf,.prj,.cpg,.shx" multiple hidden></div>
               <div id="csMap"></div></fieldset>
-            <fieldset><legend>2. 기존 매칭결과 (관망도 레이어)</legend>
+            <fieldset class="cs-x"><legend>2. 기존 매칭결과 (관망도 레이어)</legend>
               <div class="cs-line">비교할 앞 자료 <b>${esc(layerName())}</b> · ${num(mm().gisData.billingConsumers.length)}개</div>
               <label><input type="radio" name="csMode" value="1" ${O.mode === 1 ? 'checked' : ''}> 옵션 1: 수용가번호 100% 일치 (기본)</label>
               <label><input type="radio" name="csMode" value="2" ${O.mode === 2 ? 'checked' : ''}> 옵션 2: 수용가번호 100% 일치 그리고 주소(도로명 또는 지번) 일치</label>
               <label><input type="checkbox" id="csSame" ${O.same ? 'checked' : ''}> 새 수용가는 같은 주소의 기존 수용가 위치를 먼저 씀</label></fieldset>
             <fieldset><legend>3. 대상 지역 · 관망도 레이어의 블록명</legend>
               <div class="cs-line">행정구역 <input class="svm-input" id="csRegion" value="${esc(O.region)}" style="width:120px"></div>
-              <label><input type="radio" name="csBsrc" value="gis" ${O.bsrc !== 'xls' ? 'checked' : ''}> 블록경계와 겹치는 블록명(유수율분석 기준)을 넣고, 엑셀과 다르면 검토필요, 경계 밖은 빈칸</label>
-              <label><input type="radio" name="csBsrc" value="xls" ${O.bsrc === 'xls' ? 'checked' : ''}> 엑셀의 블록명 칸 그대로</label></fieldset>
+              <label><input type="radio" name="csBsrc" value="gis" ${O.bsrc !== 'xls' ? 'checked' : ''}> 블록경계와 겹치는 블록명(유수율분석 기준)을 넣고, 파일과 다르면 검토필요, 경계 밖은 빈칸</label>
+              <label><input type="radio" name="csBsrc" value="xls" ${O.bsrc === 'xls' ? 'checked' : ''}> 파일의 블록명 칸 그대로 <small>(경계와 다르면 검토필요로 표시)</small></label></fieldset>
             <fieldset><legend>유수율분석 부과량의 블록명</legend>
-              <label><input type="radio" name="csCb" value="xls" ${O.cb !== 'map' ? 'checked' : ''}> 엑셀의 블록명 칸 (지금까지 올린 자료와 같은 방식)</label>
+              <label><input type="radio" name="csCb" value="xls" ${O.cb !== 'map' ? 'checked' : ''}> 파일의 블록명 칸 (지금까지 올린 자료와 같은 방식)</label>
               <label><input type="radio" name="csCb" value="map" ${O.cb === 'map' ? 'checked' : ''}> 관망도 블록명 (블록경계 + 직접 입력)</label></fieldset>
-            <fieldset><legend>4. 주소 검색 (API)</legend>
+            <fieldset class="cs-x"><legend>4. 주소 검색 (API)</legend>
               <label><input type="checkbox" id="csKakao" ${O.kakao ? 'checked' : ''}> 카카오 주소검색 <small>(키는 프로그램에 들어 있음 · 주소 글자만 보냄)</small></label></fieldset>
-            <fieldset><legend>5. 공공데이터 (선택)</legend>
+            <fieldset class="cs-x"><legend>5. 공공데이터 (선택)</legend>
               <div class="cs-line"><button type="button" class="svm-btn" data-pub="build">match_build.txt</button><button type="button" class="svm-btn" data-pub="jibun">match_jibun.txt</button><span id="csPub">${esc(pubTxt())}</span></div></fieldset>
           </div>
           <div class="svm-foot"><span id="csMsg" class="cs-msg"></span><button type="button" class="svm-btn" id="csCancel">취소</button><button type="button" class="svm-btn primary" id="csRun" disabled>비교 · 위치 찾기</button></div></div>`;
@@ -1158,27 +1217,48 @@
             const ym = ymFrom(info.cols, map.use, fname);
             $('csMap').innerHTML = `<div class="cs-line">시트 <select class="svm-input" id="csSheet" style="width:auto">${info.sheets.map(s => `<option ${s === info.sheet ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select> 제목 줄 <input type="number" class="svm-input" id="csHead" min="1" max="30" value="${info.head || 1}" style="width:58px" title="칸 이름이 적힌 줄 번호"> <b>${num(info.count)}</b>줄</div>
                 ${info.cols.length ? `<div class="cs-grid">${FIELDS.map(o).join('')}</div><div class="cs-line">기준 월 <input type="month" class="svm-input" id="csYm" value="${ym}" style="width:150px"> 일평균 일수 <input type="number" class="svm-input" id="csDays" min="1" max="62" value="${daysOf(ym)}" style="width:64px" title="검침 기간(전전월 16일~전월 15일) 일수. 유수율 부과량과 같은 방식"></div><div class="cs-line cs-msg" id="csYmNote"></div>` : '<div class="cr-warn">이 시트에서 \'수용가번호\' 머리글을 찾지 못했습니다. 다른 시트를 골라 주세요.</div>'}`;
+            if (info.geo) {
+                const g = info.geo;
+                $('csMap').insertAdjacentHTML('afterbegin', `<div class="cs-geo"><b>SHP로 통째로 바꾸기</b> 주소를 찾지 않고 SHP의 위치를 그대로 씁니다. 지금 레이어 ${esc(layerName())} ${num(mm().gisData.billingConsumers.length)}개는 이 파일 내용으로 모두 바뀌고, 앞에서 직접 고친 위치·블록명도 이어지지 않습니다.<small>점 ${num(g.n)}개 · 좌표계 ${esc(g.crs)}${g.none + g.out ? ` · 위치가 없거나 김해 밖 ${num(g.none + g.out)}개는 주소로 찾음` : ''}</small></div>`);
+            }
             $('csHead').onchange = () => $('csSheet').onchange(null, +$('csHead').value);
-            $('csSheet').onchange = async (e, row) => { const s = $('csSheet').value; say('시트 읽는 중…'); try { info = { ...info, head: 1, ...(await reader.call('info', s, row)) }; map = pickCols(info.cols); say(''); drawMap(); } catch (e) { say(e.message, true); } };
+            $('csSheet').onchange = async (e, row) => { const s = $('csSheet').value; say('시트 읽는 중…'); try { info = { ...info, head: 1, ...(await reader.call('info', s, row)) }; map = pickCols(info.cols); if (info.geo) { map.la = info.geo.la; map.ln = info.geo.ln; } say(''); drawMap(); } catch (e) { say(e.message, true); } };
             $('csMap').querySelectorAll('[data-f]').forEach(s => { s.onchange = () => { map[s.dataset.f] = +s.value; if (s.dataset.f === 'use') { const y = ymFrom(info.cols, map.use, fname); if (y) { $('csYm').value = y; $('csDays').value = daysOf(y); } } chk(); }; });
             if ($('csYm')) $('csYm').onchange = () => { $('csDays').value = daysOf($('csYm').value); chk(); };
             chk();
         };
         const chk = () => {
-            const miss = info && info.cols.length ? FIELDS.filter(f => f.req && !(map[f.k] >= 0)).map(f => f.n) : ['엑셀'];
-            if (info && info.cols.length && !(map.addr >= 0) && !(map.oaddr >= 0)) miss.push('도로명주소 또는 지번주소');
+            const miss = info && info.cols.length ? FIELDS.filter(f => f.req && !(map[f.k] >= 0)).map(f => f.n) : ['파일'];
+            if (info && !info.geo && info.cols.length && !(map.addr >= 0) && !(map.oaddr >= 0)) miss.push('도로명주소 또는 지번주소');
             if (!miss.length && !$('csYm').value) miss.push('기준 월');
             $('csRun').disabled = !!miss.length;
-            if ($('csYmNote')) { const y = $('csYm').value; $('csYmNote').textContent = y ? `${ymLabel(layerYm())} → ${ymLabel(y)} 비교 · 유수율분석에는 ${chargeKey(y)} 사용분으로 올라감${y <= layerYm() ? ` (지금 레이어 ${ymLabel(layerYm())}보다 새 달이 아님)` : ''}` : ''; $('csYmNote').classList.toggle('bad', !!y && y <= layerYm()); }
+            if ($('csYmNote')) { const y = $('csYm').value; $('csYmNote').textContent = y ? `${ymLabel(layerYm())} → ${ymLabel(y)} 비교 · 유수율분석에는 ${chargeKey(y)} 사용분으로 올라감${info.geo && y === layerYm() ? ' (같은 달을 이 파일로 바꿈)' : y <= layerYm() ? ` (지금 레이어 ${ymLabel(layerYm())}보다 새 달이 아님)` : ''}` : ''; $('csYmNote').classList.toggle('bad', !!y && (info.geo ? y < layerYm() : y <= layerYm())); }
             if (info && miss.length) say(`${miss.join(', ')} 칸을 골라 주세요.`, true); else if (info) say('');
         };
-        const load = async (f) => {
+        const setGeo = (v) => {
+            bk.querySelector('.cr-setup').classList.toggle('geo', v);
+            bk.querySelector(`[name=csBsrc][value=${v ? 'xls' : O.bsrc === 'xls' ? 'xls' : 'gis'}]`).checked = true;      // SHP 는 파일에 적은 블록명을 먼저
+            $('csRun').textContent = v ? '이 SHP로 바꾸기 (미리 보기)' : '비교 · 위치 찾기';
+        };
+        const load = async (fs) => {
+            fs = fs && fs.name ? [fs] : [...(fs || [])];
+            const f = fs.find(x => /\.shp$/i.test(x.name)) || fs[0], geo = isGeo(f);
             if (!f) return;
+            setGeo(geo);
             const my = ++loading;
             fname = f.name; info = null; $('csRun').disabled = true; $('csMap').innerHTML = '';
             $('csFile').textContent = `${f.name} 읽는 중… (큰 파일은 10초 안팎)`;
             say('');
             try {
+                if (geo) {
+                    const x = await shpReader(fs);
+                    if (my !== loading || !$('crSetup')) return;
+                    if (reader && reader.end) reader.end();
+                    reader = x.reader; info = x.got; map = pickCols(info.cols); map.la = info.geo.la; map.ln = info.geo.ln;
+                    $('csFile').innerHTML = `<b>${esc(f.name)}</b>`;
+                    drawMap();
+                    return;
+                }
                 const csv = /\.csv$/i.test(f.name), buf = await f.arrayBuffer();
                 let got;
                 try { got = await startReader().call('open', buf, csv); }
@@ -1187,26 +1267,28 @@
                 info = got; map = pickCols(info.cols);
                 $('csFile').innerHTML = `<b>${esc(f.name)}</b>`;
                 drawMap();
-            } catch (e) { if (my === loading && $('csFile')) { $('csFile').textContent = f.name; say(`엑셀을 읽지 못했습니다: ${e.message}`, true); } }
+            } catch (e) { if (my === loading && $('csFile')) { $('csFile').textContent = f.name; say(`파일을 읽지 못했습니다: ${e.message}`, true); } }
         };
         $('csPick').onclick = () => $('csIn').click();
-        $('csIn').onchange = () => load($('csIn').files[0]);
-        ['dragover', 'drop'].forEach(ev => bk.addEventListener(ev, (e) => { e.preventDefault(); if (ev === 'drop') load(e.dataTransfer.files[0]); }));
+        $('csIn').onchange = () => load($('csIn').files);
+        ['dragover', 'drop'].forEach(ev => bk.addEventListener(ev, (e) => { e.preventDefault(); if (ev === 'drop') load(e.dataTransfer.files); }));
         bk.querySelectorAll('[data-pub]').forEach(b => { b.onclick = () => {
             const i = document.createElement('input'); i.type = 'file'; i.accept = '.txt,.csv';
             i.onchange = async () => { try { const n = await loadPublic(b.dataset.pub, i.files[0], S($('csRegion').value) || '김해시', (t) => say(t)); say(`${num(n)}줄을 읽어 이 기기에 보관했습니다.`); } catch (e) { say(e.message, true); } if ($('csPub')) $('csPub').textContent = pubTxt(); };
             i.click();
         }; });
         $('csRun').onclick = async () => {
+            const keepB = O.bsrc, geo = !!info.geo;
             O = { mode: +bk.querySelector('[name=csMode]:checked').value, same: $('csSame').checked, kakao: $('csKakao').checked, bsrc: bk.querySelector('[name=csBsrc]:checked').value, cb: bk.querySelector('[name=csCb]:checked').value, region: S($('csRegion').value) || '김해시' };
+            const bs = O.bsrc; if (geo) O.bsrc = keepB;      // SHP 에서 고른 블록명 방식은 엑셀 설정을 바꾸지 않음
             try { localStorage.setItem(LS_OPT, JSON.stringify(O)); } catch (e) {}
             keepCols(info.cols, map);
-            const o = { sheet: info.sheet, map, file: fname, ym: $('csYm').value, days: +$('csDays').value || 30, mode: O.mode, useSame: O.same, kakao: O.kakao, bsrc: O.bsrc, cb: O.cb, region: O.region };
+            const o = { sheet: info.sheet, map, file: fname, ym: $('csYm').value, days: +$('csDays').value || 30, mode: O.mode, useSame: O.same, kakao: O.kakao, geo, bsrc: bs, cb: O.cb, region: O.region };
             close(); closeFix();
             try { await run(o); } catch (e) { console.error(e); setBusy(null); alert('비교하지 못했습니다: ' + e.message); }
             if (reader) { reader.end(); reader = null; }
         };
-        if (file0 && file0.name) load(file0);
+        if (file0 && (file0.name || file0.length)) load(file0);
     }
 
     // ───────────────────────── 반영 · 되돌리기 ─────────────────────────
@@ -1268,7 +1350,7 @@
               ${c.gone > cur * 0.05 ? w(`삭제가 ${num(c.gone)}개로 많습니다. 김해시 전체가 들어 있는 파일인지 확인해 주세요.`) : ''}
               <label class="ca-nm"><input type="checkbox" id="caNames"> 새 수용가의 이름도 함께 올리기 <small>(사이트가 공개되어 있어 기본은 올리지 않음)</small></label></div>
             <div class="ca-box"><label><input type="checkbox" id="caCharge" ${W.chUp && W.cb !== 'map' ? '' : 'checked'}> <b>유수율분석 부과량</b> · ${esc(chargeKey(W.ym))} 사용분 ${W.chUp ? '<small>(이미 올림)</small>' : ''}</label>
-              <div class="cs-line">블록명 <select class="svm-input" id="caCb" style="width:auto"><option value="xls" ${W.cb !== 'map' ? 'selected' : ''}>엑셀의 블록명 칸</option><option value="map" ${W.cb === 'map' ? 'selected' : ''}>관망도 블록명</option></select></div>
+              <div class="cs-line">블록명 <select class="svm-input" id="caCb" style="width:auto"><option value="xls" ${W.cb !== 'map' ? 'selected' : ''}>파일의 블록명 칸</option><option value="map" ${W.cb === 'map' ? 'selected' : ''}>관망도 블록명</option></select></div>
               <div id="caChk"></div></div>
             <div class="svm-row"><span class="svm-lbl">올리는 사람</span><input class="svm-input" id="caBy" value="${esc(by)}" placeholder="이름"></div>
             <div class="cs-msg bad" id="caMsg"></div></div>
@@ -1305,6 +1387,10 @@
         if (!x || !x.ok) throw new Error((x && x.err) || '유수율 부과량을 올리지 못했습니다.');
         W.chUp = true;
     }
+    function histPut(u, m, str) {
+        u[`${ROOT}/hist/${m.ym}`] = str;
+        u[`${ROOT}/histMeta/${m.ym}`] = { ym: m.ym, at: m.at || '', by: m.by || '', n: (m.n && m.n.in) || 0, file: m.file || '', size: str.length, ts: m.ts || 0 };
+    }
     async function publish(by, names) {
         const db = cloud();
         if (!db) throw new Error('클라우드에 연결되지 않았습니다.');
@@ -1319,6 +1405,10 @@
         const mt = { ts, at, by, ym: d.ym, file: d.file || '', size: str.length, n: c, hasPrev: true };
         const prev = latest ? { meta: latest, data: latest.base ? null : (await withTimeout(db.ref(ROOT + '/data').once('value'), 30000)).val() } : { meta: { ts: 0, base: true }, data: null };
         const u = {};
+        // 월별 기록: 이번 달 + (기록 기능 전에 올린 앞 달이 아직 없으면 그것도)
+        const hm = (await withTimeout(db.ref(ROOT + '/histMeta').once('value'), 15000)).val() || {};
+        if (prev.data && latest.ym !== d.ym && !hm[latest.ym]) histPut(u, latest, prev.data);
+        histPut(u, mt, str);
         u[ROOT + '/data'] = str; u[ROOT + '/meta'] = mt; u[ROOT + '/prev'] = prev;
         u[RECENT + '/' + db.ref(RECENT).push().key] = recentRow(by, at, `[부과량검토] 수용가 레이어 수정: ${layerName()} → ${layerNameOf(d.ym)} ${num(c.in)}개 (추가 ${num(c.new)} · 삭제 ${num(c.gone)} · 검토필요 ${num(c.rv)} · 경계 외 ${num(c.out)})`, layerNameOf(d.ym));
         const was = meta; meta = mt;                 // 내가 쓴 것은 다시 받지 않음
@@ -1339,13 +1429,16 @@
             const p = (await withTimeout(db.ref(ROOT + '/prev').once('value'), 30000)).val();
             const pm = (p && p.meta) || { base: true };
             const to = pm.base ? layerNameOf(BASE_YM) + ' 원본' : `${layerNameOf(pm.ym)} (${fmtAt(pm.at)} ${pm.by || ''})`;
-            if (!confirm(`지금 ${layerName()}을(를) 바로 앞 상태로 되돌립니다.\n→ ${to}\n\n모든 직원의 관망도에 반영됩니다. 되돌릴까요?`)) return;
+            if (!confirm(`지금 ${layerName()}을(를) 바로 앞 상태로 되돌립니다.\n→ ${to}\n\n모든 직원의 관망도에 반영되고, 월별 기록에서도 지금 올린 내용이 빠집니다. 되돌릴까요?`)) return;
             let by = ''; try { by = localStorage.getItem('last_surveyor_name') || ''; } catch (e) {}
             if (!by) by = S(prompt('되돌리는 사람 이름을 입력해 주세요.')); if (!by) return;
             const curData = doc ? (await withTimeout(db.ref(ROOT + '/data').once('value'), 30000)).val() : null;
             const at = new Date().toISOString(), mt = { ...pm, ts: Date.now(), hasPrev: true };
             const u = {}, d = pm.base ? null : await unpack(p.data);
-            u[ROOT + '/data'] = pm.base ? null : p.data; u[ROOT + '/meta'] = mt; u[ROOT + '/prev'] = { meta: doc ? meta : { ts: 0, base: true }, data: curData };
+            u[ROOT + '/data'] = pm.base ? null : p.data; u[ROOT + '/meta'] = mt;
+            if (doc && doc.ym !== pm.ym) { u[`${ROOT}/hist/${doc.ym}`] = null; u[`${ROOT}/histMeta/${doc.ym}`] = null; }
+            if (!pm.base) histPut(u, pm, p.data);
+            u[ROOT + '/prev'] = { meta: doc ? meta : { ts: 0, base: true }, data: curData };
             u[RECENT + '/' + db.ref(RECENT).push().key] = recentRow(by, at, `[부과량검토] 수용가 레이어 수정: ${layerName()} → 되돌림 ${pm.base ? '원본 ' + ymLabel(BASE_YM) : layerNameOf(pm.ym)}`, '되돌리기');
             const was = meta; meta = mt;
             try { await withTimeout(db.ref().update(u), 60000); } catch (e) { meta = was; throw e; }
@@ -1354,6 +1447,64 @@
             W = null; applyDoc(d); W = keep || (d ? workFromDoc(d, false) : null);
             render();
         } catch (e) { alert('되돌리지 못했습니다: ' + e.message); }
+    }
+    // ───────────────────────── 월별 기록 (2026-12-15 사용자 요청: 매달 최신화한 자료를 남김) ─────────────────────────
+    // 보는 동안은 이 화면의 레이어만 잠깐 바꿔 놓음(저장 없음). 다른 화면으로 가거나 [지금 자료로]를 누르면 돌아옴
+    let view = null;         // {ym, live: 지금 문서, W: 하던 작업}
+    function leaveView(quiet) {
+        if (!view) return;
+        const v = view; view = null;
+        applyDoc(v.live); W = v.W;
+        if (!quiet) render();
+    }
+    async function openHist() {
+        const db = cloud();
+        if (!db) { alert('클라우드에 연결되지 않았습니다.'); return; }
+        let hm;
+        try { setBusy('월별 기록 확인 중…'); hm = (await withTimeout(db.ref(ROOT + '/histMeta').once('value'), 15000)).val() || {}; }
+        catch (e) { alert('월별 기록을 받지 못했습니다: ' + e.message); return; } finally { setBusy(null); }
+        const live = view ? view.live : doc, cur = live ? live.ym : BASE_YM;
+        if (live && !hm[live.ym] && meta) hm[live.ym] = { ym: live.ym, at: meta.at, by: meta.by, n: (meta.n && meta.n.in) || 0, file: meta.file, live: true };
+        const l = Object.values(hm).filter(x => x && /^\d{4}-\d{2}$/.test(x.ym)).sort((a, b) => (a.ym < b.ym ? 1 : -1));
+        if (!hm[BASE_YM]) l.push({ ym: BASE_YM, n: B.arr.length, file: '처음 들어 있던 원본', base: true });
+        let old = $('crHist'); if (old) old.remove();
+        const bk = document.createElement('div');
+        bk.id = 'crHist'; bk.className = 'svm-backdrop';
+        bk.innerHTML = `<div class="svm-card cr-hist"><div class="svm-head"><b><i class="fa-solid fa-clock-rotate-left"></i> 월별 기록</b><button type="button" class="svm-x" id="chX">×</button></div>
+            <div class="svm-body"><div class="svm-note">달마다 마지막으로 올린 내용이 하나씩 남습니다. [보기]는 이 화면에서만 잠깐 바꿔 보여 주며, 다른 직원 화면과 저장된 자료는 바뀌지 않습니다.</div>
+            <div class="ch-list">${l.map(x => `<div class="ch-row"><div><b>${esc(layerNameOf(x.ym))}</b>${x.ym === cur ? '<em>지금</em>' : ''}<small>${num(x.n)}개${x.at ? ` · ${esc(fmtAt(x.at))} ${esc(x.by || '')}` : ''}${x.file ? ` · ${esc(x.file)}` : ''}</small></div>
+                ${x.ym === cur ? '' : `<button type="button" class="cr-btn" data-v="${x.ym}">보기</button>${x.base ? '' : `<button type="button" class="cr-btn ch-del" data-d="${x.ym}" title="이 달 기록 지우기"><i class="fa-solid fa-trash-can"></i></button>`}`}</div>`).join('')}</div></div></div>`;
+        document.body.appendChild(bk);
+        $('chX').onclick = () => bk.remove();
+        bk.onclick = (e) => { if (e.target === bk) bk.remove(); };
+        bk.querySelectorAll('[data-v]').forEach(b => { b.onclick = () => { bk.remove(); viewMonth(b.dataset.v, !hm[b.dataset.v]); }; });
+        bk.querySelectorAll('[data-d]').forEach(b => { b.onclick = async () => {
+            const ym = b.dataset.d;
+            if (!confirm(`${layerNameOf(ym)} 기록을 지울까요?\n지우면 되살릴 수 없습니다. (지금 관망도 레이어와 유수율 부과량은 그대로입니다)`)) return;
+            let by = ''; try { by = localStorage.getItem('last_surveyor_name') || ''; } catch (e) {}
+            const u = {}; u[`${ROOT}/hist/${ym}`] = null; u[`${ROOT}/histMeta/${ym}`] = null;
+            u[RECENT + '/' + db.ref(RECENT).push().key] = recentRow(by, new Date().toISOString(), `[부과량검토] 월별 기록 삭제: ${layerNameOf(ym)}`, layerNameOf(ym));
+            try { await withTimeout(db.ref().update(u), 30000); if (view && view.ym === ym) leaveView(); bk.remove(); openHist(); } catch (e) { alert('지우지 못했습니다: ' + e.message); }
+        }; });
+    }
+    async function viewMonth(ym, base) {
+        try {
+            let d = null;
+            if (!base) {
+                setBusy(`${layerNameOf(ym)} 받는 중…`);
+                const s = (await withTimeout(cloud().ref(`${ROOT}/hist/${ym}`).once('value'), 30000)).val();
+                if (!s) throw new Error('그 달 기록이 없습니다.');
+                d = await unpack(s);
+                if (!d || !d.use || d.use.length !== B.arr.length) throw new Error('원본 자료가 바뀌어 이 기록을 펼칠 수 없습니다.');
+            }
+            if (!on) return;
+            closeFix(); setRect(false); picked.clear();
+            const live = view ? view.live : doc, w = view ? view.W : W;
+            if (W && W.dirty) { clearTimeout(saveT); await kput('draft', buildDoc(true)); }
+            view = { ym, live, W: w }; W = null;
+            applyDoc(d);
+        } catch (e) { alert('기록을 열지 못했습니다: ' + e.message); } finally { setBusy(null); }
+        render();
     }
     async function dropDraft() {
         if (!confirm('반영하지 않은 검토 내용을 버릴까요?\n(직접 고친 위치는 남아 있어 다음에 다시 적용됩니다)')) return;
@@ -1373,6 +1524,7 @@
             }
             meta = m;
             await kput('doc', { meta: m, doc: d });
+            leaveView(true);
             const keep = W && W.dirty ? W : null;
             closeFix(); W = null; applyDoc(d);
             W = keep || (d && on ? workFromDoc(d, false) : null);
@@ -1420,7 +1572,7 @@
         on = want;
         document.body.classList.toggle('cr-mode', on);
         if (on) { ensurePanel(); openWork(); }
-        else { setRect(false); closeFix(); draw(); }
+        else { leaveView(true); setRect(false); closeFix(); draw(); }
     }
     function escKey() {
         if (!on) return false;
@@ -1446,7 +1598,7 @@
 
     window.ChargeReview = { exportInfo, openUpload,
         setView, onMapClick, esc: escKey, keepPos, layerName, monthLabel: () => ymLabel(layerYm()),
-        _t: { onMeta, roadOf, jibOf, keysOf, guessCols, ymFrom, daysOf, applyDoc, buildDoc, rowsFromDoc, counts, run, chargeBlocks, chargeCheck, chargeKey, exportShp, publishCharge, picked, setRect, startReader, loadPublic, openSetup, kget, kput, publish, undo, blockLabels, state: () => ({ doc, meta, W, B, F, pub, fixes }), setTab: (t) => { tab = t; render(); } }
+        _t: { onMeta, roadOf, jibOf, keysOf, guessCols, ymFrom, daysOf, applyDoc, buildDoc, rowsFromDoc, counts, run, chargeBlocks, chargeCheck, chargeKey, exportShp, publishCharge, picked, setRect, startReader, loadPublic, openSetup, kget, kput, publish, undo, openHist, viewMonth, leaveView, blockLabels, state: () => ({ doc, meta, W, B, F, pub, fixes }), setTab: (t) => { tab = t; render(); } }
     };
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();

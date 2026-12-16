@@ -6118,6 +6118,11 @@ function initUIEvents() {
         if (!files || files.length === 0) return;
         const mainFile = files[0];
         const isZip = mainFile.name.toLowerCase().endsWith('.zip');
+        // 부과량(수용가) SHP 는 1.부과량검토에서 실제로 바꿈 (2026-12-15)
+        if (window.ChargeReview && [...files].some(f => /부과량|수용가/.test(f.name.normalize('NFC')) && /\.(shp|dbf|zip)$/i.test(f.name))) {
+            window.ChargeReview.openUpload([...files]);
+            return;
+        }
 
         // 기존 GIS 삭제 후 새 파일로 전체 대체 모드인 경우
         if (chkReplaceGis && chkReplaceGis.checked) {

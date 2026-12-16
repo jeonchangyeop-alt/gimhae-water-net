@@ -3565,6 +3565,24 @@
         return wb;
     }
 
+    /** SHP 파일들(낱개 또는 zip) → [{name, headers, rows(끝 칸 = 'POINT (경도 위도)'), info}] (1.부과량검토 SHP 올리기도 씀) */
+    async function shpTables(files) {
+        let srcs = [];
+        for (const f of files) {
+            if (/\.zip$/i.test(f.name)) {
+                const zip = await JSZip.loadAsync(await f.arrayBuffer());
+                Object.values(zip.files).filter(x => !x.dir && !/(^|\/)__MACOSX/.test(x.name)).forEach(x => srcs.push({ name: String(x.name).replace(/\0+$/, ''), ab: () => x.async('arraybuffer'), tx: () => x.async('string') }));
+            } else srcs.push({ name: f.name, ab: () => f.arrayBuffer(), tx: () => f.text() });
+        }
+        const stem = (n) => n.replace(/\.[^./\\]+$/, '').toLowerCase(), out = [];
+        for (const s of srcs.filter(x => /\.shp$/i.test(x.name))) {
+            const sib = (ext) => srcs.find(x => stem(x.name) === stem(s.name) && x.name.toLowerCase().endsWith('.' + ext));
+            const dbf = sib('dbf'), prj = sib('prj'), cpg = sib('cpg');
+            out.push({ name: s.name.split(/[\\/]/).pop(), ...shpToTable({ shp: await s.ab(), dbf: dbf ? await dbf.ab() : null, prj: prj ? await prj.tx() : '', cpg: cpg ? await cpg.tx() : '' }) });
+        }
+        return out;
+    }
+
     // 가져오기 (2026-12-08): 엑셀 또는 zip(엑셀 + 사진), SHP(.shp·.dbf·.prj·.cpg 낱개 또는 zip). 사진 열에는 zip 안 파일 이름(여러 장은 ; 로)
     let impPhotos = null;
     function openImport(kk) {
@@ -4009,6 +4027,7 @@
         setActiveLayer,
         flash,
         tmToWgs,
+        shpTables,
         _state: () => ({ kind, data, draft, placing, base: BASE }),
         _resetDb: () => { listening = false; listen(); }
     };
