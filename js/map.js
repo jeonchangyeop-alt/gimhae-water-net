@@ -1326,7 +1326,7 @@ function initGisCanvasLayerClass() {
                     this._animFrameId = null;
                 }
                 if (this._canvas && !this._map._zoomAnimated) {
-                    this._canvas.style.visibility = 'hidden';
+                    this._setVis('hidden');
                 }
             };
 
@@ -1343,7 +1343,7 @@ function initGisCanvasLayerClass() {
                 const z = this._map.getZoom();
                 if (e && (e.pinch || e.flyTo)) {
                     if (this._renderedZoom !== undefined && Math.abs(z - this._renderedZoom) >= 3) {
-                        this._canvas.style.visibility = 'hidden';
+                        this._setVis('hidden');
                     } else {
                         this._syncTransform(this._map.getCenter(), z);
                     }
@@ -1356,7 +1356,7 @@ function initGisCanvasLayerClass() {
             // 4. 축척(줌) 변경 완료 후 다음 프레임에 단일 렌더링 (연속 줌 시 중간 렌더링은 zoomstart 에서 취소됨)
             this._onZoomEnd = () => {
                 if (!this._canvas) return;
-                this._canvas.style.visibility = 'visible';
+                this._setVis('visible');
                 this._update(false, false);
             };
 
@@ -1424,6 +1424,7 @@ function initGisCanvasLayerClass() {
             if (this._canvas && this._canvas.parentNode) {
                 this._canvas.parentNode.removeChild(this._canvas);
             }
+            if (this._lc) { this._lc.width = this._lc.height = 0; this._lc.remove(); this._lc = null; }
             map.off('zoomstart', this._onZoomStart);
             map.off('zoomanim', this._onZoomAnim);
             map.off('zoom', this._onZoom);
@@ -1452,6 +1453,52 @@ function initGisCanvasLayerClass() {
             this._ctx = canvas.getContext('2d');
         },
 
+        _setVis: function (v) {
+            this._canvas.style.visibility = v;
+            if (this._lc) this._lc.style.visibility = v;
+        },
+
+        // 맨 위 라벨 캔버스 (2026-12-16 사용자 요청: 4.현장조사 라벨은 관로·블록명·시설 라벨보다 위)
+        //  - 블록명·시설 라벨은 DOM 마커라 관망 캔버스에 그려서는 그 위로 올 수 없음 → 마커 위(z 640)에 같은 크기·같은 변환의 캔버스를 하나 더 둠
+        //  - 그릴 라벨이 있을 때만 만들고, 없으면 크기를 0 으로 줄여 메모리를 돌려줌. 만들지 못하면 null → 관망 캔버스에 그림
+        _labelCtx: function (w, h, dpr) {
+            const map = this._map;
+            if (!this._lc) {
+                const rot = map._rotatePane, pane = map.getPane('svLabelPane') || map.createPane('svLabelPane', map._norotatePane || undefined);
+                pane.style.zIndex = 640;
+                pane.style.pointerEvents = 'none';
+                if (rot && !this._lcObs) {   // 휴대폰 회전: 관망 캔버스가 든 회전 묶음과 똑같이 돌림
+                    const copy = () => { pane.style.transform = rot.style.transform; pane.style.transformOrigin = rot.style.transformOrigin; };
+                    copy();
+                    this._lcObs = new MutationObserver(copy);
+                    this._lcObs.observe(rot, { attributes: true, attributeFilter: ['style'] });
+                }
+                const c = L.DomUtil.create('canvas', 'leaflet-gis-label-canvas' + (map._zoomAnimated ? ' leaflet-zoom-animated' : ''), pane);
+                c.style.position = 'absolute';
+                c.style.pointerEvents = 'none';
+                c.style.transformOrigin = '0 0';
+                this._lc = c;
+            }
+            const c = this._lc, g = c.getContext('2d');
+            if (!g) return null;
+            if (!this._lcUsed) {
+                const cw = Math.round(w * dpr), ch = Math.round(h * dpr);
+                if (c.width !== cw || c.height !== ch) {
+                    c.width = cw; c.height = ch;
+                    c.style.width = w + 'px'; c.style.height = h + 'px';
+                } else {
+                    g.setTransform(1, 0, 0, 1, 0, 0);
+                    g.clearRect(0, 0, cw, ch);
+                }
+                g.setTransform(dpr, 0, 0, dpr, 0, 0);
+                if (L.Browser.any3d) L.DomUtil.setTransform(c, this._tl, 1); else L.DomUtil.setPosition(c, this._tl);
+                c.style.visibility = 'visible';
+                c.style.display = '';
+                this._lcUsed = true;
+            }
+            return g;
+        },
+
         _syncTransform: function (center, zoom) {
             if (!this._canvas || !this._map || !this._renderedTopLeftLatLng || this._renderedZoom === undefined) {
                 return;
@@ -1462,8 +1509,10 @@ function initGisCanvasLayerClass() {
                 : this._map.latLngToLayerPoint(this._renderedTopLeftLatLng);
             if (L.Browser.any3d) {
                 L.DomUtil.setTransform(this._canvas, offset, scale);
+                if (this._lc) L.DomUtil.setTransform(this._lc, offset, scale);
             } else {
                 L.DomUtil.setPosition(this._canvas, offset);
+                if (this._lc) L.DomUtil.setPosition(this._lc, offset);
             }
         },
 
@@ -1571,7 +1620,7 @@ function initGisCanvasLayerClass() {
             } else {
                 L.DomUtil.setPosition(this._canvas, topLeft);
             }
-            this._canvas.style.visibility = 'visible';
+            this._setVis('visible');
 
             // 선명도: 화면의 실제 픽셀 밀도로 그림 (예전에는 1.25배로 제한해 휴대폰(약 3배)에서 흐릿했음)
             //  - 그리기가 느린 기기(한 번에 30ms 넘게 2번 연속)는 자동으로 2배로 낮춤 (this._dprCap)
@@ -1594,7 +1643,9 @@ function initGisCanvasLayerClass() {
             this._lastRenderKey = renderKey;
 
             const tR = performance.now();
+            this._lcUsed = false;
             this._render(totalW, totalH, dpr);
+            if (this._lc && !this._lcUsed && this._lc.width) { this._lc.width = this._lc.height = 0; this._lc.style.display = 'none'; }
             const msR = performance.now() - tR;
             this._lastRenderMs = msR;
             if (dpr > 2 && msR > 30) {
@@ -2448,7 +2499,7 @@ function initGisCanvasLayerClass() {
 
             // 5-0b. 조사항목(색 원) 및 조사항목으로 고르는 중인 시설(파란 테두리)
             if (window.SurveyTargets) {
-                window.SurveyTargets.draw(ctx, { scale, originX, originY, minLat, maxLat, minLng, maxLng, zoom });
+                window.SurveyTargets.draw(ctx, { scale, originX, originY, minLat, maxLat, minLng, maxLng, zoom, labelCtx: () => this._labelCtx(frameW, frameH, dpr) || ctx });
             }
 
             // 5-1. 선택한 시설물 표시 (QField 방식): 관로와 같은 좌표로 그려 정확히 겹침, 라벨은 그 위에 표시

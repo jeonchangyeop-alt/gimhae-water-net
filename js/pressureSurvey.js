@@ -286,7 +286,7 @@
         if (!pts.length) return;
         if (dragPos) pts.forEach((p, i) => { if (p.id === dragPos.id) pts[i] = { ...p, lat: dragPos.lat, lng: dragPos.lng }; });
         const zs = o.zoom >= 18 ? 1.3 : o.zoom >= 16 ? 1.12 : 1;
-        const r = 7 * zs;
+        const r = 7 * zs, txt = [];
         ctx.save();
         ctx.font = `bold ${Math.round(11 * zs)}px sans-serif`;
         ctx.textBaseline = 'middle';
@@ -305,12 +305,24 @@
             ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + r * 0.55, y - r * 0.5); ctx.lineWidth = 1.8; ctx.strokeStyle = has ? '#FFFFFF' : '#2563EB'; ctx.stroke();
             if (o.zoom >= 14) {
                 const t = o.zoom >= 16 ? `${p.blk || ''} ${p.pno || ''}`.trim() : (p.pno || '');
-                ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(255,255,255,.95)'; ctx.strokeText(t, x + r + 4, y);
-                ctx.fillStyle = '#1E3A8A'; ctx.fillText(t, x + r + 4, y);
-                if (has && o.zoom >= 16) { const s = `평균 ${p.stats.avg}`; ctx.font = `${Math.round(10 * zs)}px sans-serif`; ctx.strokeText(s, x + r + 4, y + 12 * zs); ctx.fillStyle = '#2563EB'; ctx.fillText(s, x + r + 4, y + 12 * zs); ctx.font = `bold ${Math.round(11 * zs)}px sans-serif`; }
+                txt.push([t, x + r + 4, y, has && o.zoom >= 16 ? `평균 ${p.stats.avg}` : '']);
             }
         });
         ctx.restore();
+        if (!txt.length) return;
+        // 글자는 관망도 라벨(관로·블록명·시설)보다 위에 (2026-12-16)
+        const g = o.labelCtx ? o.labelCtx() : ctx;
+        g.save();
+        g.textBaseline = 'middle';
+        g.textAlign = 'left';
+        g.lineJoin = 'round';
+        g.lineWidth = 3; g.strokeStyle = 'rgba(255,255,255,.95)';
+        txt.forEach(([t, x, y, s]) => {
+            g.font = `bold ${Math.round(11 * zs)}px sans-serif`;
+            g.strokeText(t, x, y); g.fillStyle = '#1E3A8A'; g.fillText(t, x, y);
+            if (s) { g.font = `${Math.round(10 * zs)}px sans-serif`; g.strokeText(s, x, y + 12 * zs); g.fillStyle = '#2563EB'; g.fillText(s, x, y + 12 * zs); }
+        });
+        g.restore();
     }
     function hit(ll) {
         const m = mm();

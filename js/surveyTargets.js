@@ -10,7 +10,7 @@
  * - 시설을 누르면 상세창 위쪽에서 상태(미조사/조사완료/조사불가)를 바꾸고, 이력에 남김
  * - 고립 및 단계(kind 'iso', 2026-12-16): 밸브마다 밸브명(V11·V02·예비1 …)을 붙여 지도 라벨·상세창 위 큰 글씨로 보여 줌.
  *   같은 밸브가 다른 조사나 여러 시험에 함께 들어갈 수 있어 열쇠를 '시설ID~구분'으로 씀 (baseOf 로 시설ID 를 얻음)
- *   경계밸브(bv)·개폐(op 'OP'|'CL', 없으면 관망도 값)도 작업마다 따로 기록하고 지도에 표시. 관망도 개폐 상태는 바꾸지 않음
+ *   경계밸브(bv)·개폐(op 'OP'|'CL'|'NA'(확인불가), 없으면 관망도 값)도 작업마다 따로 기록하고 지도에 표시. 관망도 개폐 상태는 바꾸지 않음
  * - 여러 개 한꺼번에(2026-12-16): 상세창 밸브 단추·작업 목록 줄을 Shift·Ctrl 로 고르거나 지도에서 사각형으로 골라 상태·경계밸브·개폐를 함께 바꿈 (patchMany)
  * - 휴대폰 선택 중 지도 이동: 꾹 누른 뒤 끌기(map.js gisHoldPan), 두 손가락, 위쪽 [고르기|지도 이동] 단추
  * 저장: {facilityEdits|facilityEdits_dev}/survey/targets/{시설ID 또는 시설ID~구분} = { st, task, at, by, layer, lat, lng, memo?, kind, name?, bv?, op?, opAt?, opBy? }
@@ -64,7 +64,7 @@
     const LS_ISO_SIZE = 'survey_iso_label_size_v1';
     let isoSize = 100;                // 밸브명 라벨 크기(%)
     try { isoSize = Math.min(300, Math.max(50, +localStorage.getItem(LS_ISO_SIZE) || 100)); } catch (e) {}
-    const BV_COLOR = '#EA580C', OP_COLOR = { OP: '#1D4ED8', CL: '#DC2626' }, OP_NAME = { OP: 'OP 열림', CL: 'CL 닫힘' };
+    const BV_COLOR = '#EA580C', OP_COLOR = { OP: '#1D4ED8', CL: '#DC2626', NA: '#475569' }, OP_NAME = { OP: 'OP 열림', CL: 'CL 닫힘', NA: '개폐 확인불가' }, OP_TAG = { OP: 'OP', CL: 'CL', NA: '확인불가' };
     // 관망도(현장 수정 포함)의 개폐: 'OP' | 'CL' | ''
     function gisOp(id) {
         const it = itemById(id);
@@ -226,7 +226,7 @@
             });
         }
         isoRects = [];
-        if (mode && shown && isoLabel && isoBy.size && o.zoom >= 13) drawIsoLabels(ctx, o, toPx, inView, zs);
+        if (mode && shown && isoLabel && isoBy.size && o.zoom >= 13) drawIsoLabels(o, toPx, inView, zs);
         // 2) 지금 고르고 있는 시설: 파란 테두리
         if (sel.size) {
             const path = new Path2D();
@@ -249,13 +249,15 @@
 
     // 고립 및 단계 밸브명 라벨: 지도를 돌려도 똑바로, 서로 겹치면 오른쪽 → 왼쪽 → 위 → 아래로 비킴. 라벨을 눌러도 그 밸브가 골라짐(isoRects)
     let isoRects = [];
-    function drawIsoLabels(ctx, o, toPx, inView, zs) {
+    //  관로 라벨·블록명·시설 라벨보다 위에 그림 (map.js _labelCtx)
+    function drawIsoLabels(o, toPx, inView, zs) {
         const mp = map(), ang = mp && mp._rotate ? (mp._bearing || 0) : 0, cs = Math.cos(ang), sn = Math.sin(ang);
         const fs = (o.zoom >= 17 ? 17 : o.zoom >= 15 ? 14.5 : 12) * isoSize / 100, h = fs * 1.1 + 6, gap = 6 * zs + 4;
         const font = `800 ${fs}px sans-serif`, ts = Math.max(8, fs * 0.68), tagFont = `800 ${ts}px sans-serif`, tagW = {};
+        const ctx = o.labelCtx();
         ctx.save();
         ctx.font = tagFont;
-        ['경계', 'OP', 'CL'].forEach(t => { tagW[t] = ctx.measureText(t).width + ts * 0.6; });
+        ['경계', 'OP', 'CL', '확인불가'].forEach(t => { tagW[t] = ctx.measureText(t).width + ts * 0.6; });
         ctx.font = font;
         ctx.textBaseline = 'middle';
         ctx.textAlign = 'center';
@@ -268,7 +270,7 @@
         const placed = [], jobs = [];
         list.forEach(([k, r, p]) => {
             const [x, y] = toPx(p), X = x * cs - y * sn, Y = x * sn + y * cs;   // 화면 방향 좌표
-            const t = isoName(r) || '?', op = opOf(k, r), tw = ctx.measureText(t).width, pre = r.bv ? tagW['경계'] + 4 : 0, w = tw + 12 + pre + (op ? tagW[op] + 4 : 0);
+            const t = isoName(r) || '?', op = OP_TAG[opOf(k, r)], tw = ctx.measureText(t).width, pre = r.bv ? tagW['경계'] + 4 : 0, w = tw + 12 + pre + (op ? tagW[op] + 4 : 0);
             const cand = [[gap, -h / 2], [-gap - w, -h / 2], [-w / 2, -gap - h], [-w / 2, gap], [gap, gap], [gap, -gap - h], [-gap - w, gap], [-gap - w, -gap - h]];
             // 몰린 곳: 한두 줄 더 떨어진 자리까지 찾고 밸브와 선으로 이음
             for (let n = 1; n <= 3; n++) [-1, 1].forEach(s => [gap + 8, -gap - 8 - w].forEach(dx => cand.push([dx, -h / 2 + s * (n * (h + 4) + gap)])));
@@ -312,7 +314,7 @@
             if (pre || op) {
                 ctx.font = tagFont;
                 if (pre) tag(free[0] + 5, '경계', BV_COLOR, true);
-                if (op) tag(free[0] + w - 5 - tagW[op], op, OP_COLOR[op], !!r.op);
+                if (op) tag(free[0] + w - 5 - tagW[op], op, OP_COLOR[opOf(k, r)], !!r.op);
                 ctx.font = font;
             }
             ctx.restore();
@@ -597,7 +599,7 @@
         return `<div class="sv-bulk"><div class="svb-h"><b>${keys.length.toLocaleString()}개 고름</b>${skip > 0 ? `<small>조사항목 아닌 ${skip.toLocaleString()}개는 빼고</small>` : ''}<button type="button" class="sv-link" data-bulk="clear">선택 해제</button></div>
             ${ts.length > 1 ? `<select class="svm-input" data-bulktask title="바꿀 작업"><option value="">켜 둔 작업 모두 (${ts.length}개 작업)</option>${ts.map(t => `<option value="${esc(t)}" ${t === bulkFilter ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>` : ''}
             <div class="svb-r">${Object.keys(ST).map(k => `<button type="button" data-bulk="st:${k}" style="--c:${ST[k].color}">${ST[k].name}</button>`).join('')}</div>
-            ${iso ? `<div class="svb-r"><button type="button" data-bulk="bv:1" style="--c:${BV_COLOR}">경계밸브 지정</button><button type="button" data-bulk="bv:" style="--c:#64748B">경계 해제</button><button type="button" data-bulk="op:OP" style="--c:${OP_COLOR.OP}">OP</button><button type="button" data-bulk="op:CL" style="--c:${OP_COLOR.CL}">CL</button></div>` : ''}</div>`;
+            ${iso ? `<div class="svb-r"><button type="button" data-bulk="bv:1" style="--c:${BV_COLOR}">경계밸브 지정</button><button type="button" data-bulk="bv:" style="--c:#64748B">경계 해제</button><button type="button" data-bulk="op:OP" style="--c:${OP_COLOR.OP}">OP</button><button type="button" data-bulk="op:CL" style="--c:${OP_COLOR.CL}">CL</button><button type="button" data-bulk="op:NA" style="--c:${OP_COLOR.NA}">개폐 확인불가</button></div>` : ''}</div>`;
     }
     const panelSlot = () => { const s = document.querySelector('#facilityDetailContent .sv-iso-bulk'), sp = $('sidePanel'); return s && sp && !sp.classList.contains('collapsed') ? s : null; };
     function syncBulk() {
@@ -1302,7 +1304,7 @@
     }
     const statusRow = (key, rec) => `<div class="sv-status-row">${Object.keys(ST).map(k => `<button type="button" class="sv-status-btn ${rec.st === k ? 'on' : ''}" data-key="${esc(key)}" data-st="${k}" style="--c:${ST[k].color}">${ST[k].name}</button>`).join('')}</div>
             <div class="sv-panel-meta">${esc(ST[rec.st].name)} · ${esc(formatTime(rec.at))} · ${esc(rec.by || '-')}${rec.memo ? ' · ' + esc(rec.memo) : ''}</div>`;
-    const opTag = (k, r) => { const v = opOf(k, r); return v ? `<u class="sv-op ${r.op ? 'ok' : ''}" style="--o:${OP_COLOR[v]}" title="${OP_NAME[v]} (${r.op ? '현장 확인' : '관망도 값'})">${v}</u>` : ''; };
+    const opTag = (k, r) => { const v = opOf(k, r); return v ? `<u class="sv-op ${r.op ? 'ok' : ''}" style="--o:${OP_COLOR[v]}" title="${OP_NAME[v]} (${r.op ? '현장 확인' : '관망도 값'})">${OP_TAG[v]}</u>` : ''; };
     // 고립 및 단계: 밸브명을 맨 위에 크게 + 같은 작업 밸브로 바로 이동
     function isoHtml(f) {
         const keys = (isoBy.get(String(f.id)) || []).slice().sort((a, b) => (b === isoFocus) - (a === isoFocus));
@@ -1317,8 +1319,8 @@
                 <button type="button" class="sv-mini" data-isonav="${esc(key)}"><i class="fa-solid fa-diamond-turn-right"></i> 길찾기</button></div>
             ${statusRow(key, rec)}
             <div class="sv-iso-op"><button type="button" class="sv-iso-bv ${rec.bv ? 'on' : ''}" data-isobvset="${esc(key)}"><i class="fa-solid fa-draw-polygon"></i> 경계밸브${rec.bv ? ' ✓' : ' 지정'}</button>
-                <span class="sv-op-seg">${['OP', 'CL'].map(v => `<button type="button" data-isoop="${esc(key)}" data-v="${v}" class="${opOf(key, rec) === v ? (rec.op ? 'on' : 'gis') : ''}" style="--c:${OP_COLOR[v]}">${OP_NAME[v]}</button>`).join('')}</span></div>
-            <div class="sv-panel-meta">${rec.op ? `개폐 현장 확인 ${esc(formatTime(rec.opAt))} · ${esc(rec.opBy || '-')}${gisOp(key) && gisOp(key) !== rec.op ? ` · <b style="color:#B45309">관망도는 ${OP_NAME[gisOp(key)]}</b>` : ''} <button type="button" class="sv-link" data-isoop="${esc(key)}" data-v="">확인 지우기</button>` : gisOp(key) ? `개폐 ${OP_NAME[gisOp(key)]}은 관망도 값 (현장 확인 전)` : '개폐 확인 전 (관망도에 값 없음)'}</div>
+                <span class="sv-op-seg">${['OP', 'CL', 'NA'].map(v => `<button type="button" data-isoop="${esc(key)}" data-v="${v}" class="${opOf(key, rec) === v ? (rec.op ? 'on' : 'gis') : ''}" style="--c:${OP_COLOR[v]}">${v === 'NA' ? '확인불가' : OP_NAME[v]}</button>`).join('')}</span></div>
+            <div class="sv-panel-meta">${rec.op ? `${rec.op === 'NA' ? '개폐 확인불가' : '개폐 현장 확인'} ${esc(formatTime(rec.opAt))} · ${esc(rec.opBy || '-')}${gisOp(key) && gisOp(key) !== rec.op ? ` · <b style="color:#B45309">관망도는 ${OP_NAME[gisOp(key)]}</b>` : ''} <button type="button" class="sv-link" data-isoop="${esc(key)}" data-v="">확인 지우기</button>` : gisOp(key) ? `개폐 ${OP_NAME[gisOp(key)]}은 관망도 값 (현장 확인 전)` : '개폐 확인 전 (관망도에 값 없음)'}</div>
             ${mates.length > 1 ? `${pickTools(task)}<div class="sv-iso-mates" title="누르면 그 밸브로 이동 · Shift 를 누른 채 누르면 범위, Ctrl 은 하나씩 고르기">${mates.map(([k, r]) => `<button type="button" data-isogo="${esc(k)}" class="${k === key ? 'on' : ''} ${r.bv ? 'bv' : ''}" style="--c:${r.st === 'todo' ? KIND.iso.color : ST[r.st].color}">${esc(isoName(r) || '이름?')}${opTag(k, r)}</button>`).join('')}</div><div class="sv-iso-bulk" data-task="${esc(task)}"></div>` : ''}
         </div>`;
         }).join('');
@@ -1475,9 +1477,9 @@
         }).join('')}${ids.length > ITEM_MAX ? `<div class="sv-ti-more">외 ${ids.length - ITEM_MAX}개 (지도에서 확인)</div>` : ''}</div>`;
     }
     function isoCount(g) {
-        const c = { bv: 0, OP: 0, CL: 0 };
+        const c = { bv: 0, OP: 0, CL: 0, NA: 0 };
         g.ids.forEach(id => { const r = targets.get(id), v = opOf(id, r); if (r.bv) c.bv++; if (v) c[v]++; });
-        return `<span><i style="background:${BV_COLOR}"></i>경계밸브 <b>${c.bv}</b></span><span><b style="color:${OP_COLOR.OP}">OP ${c.OP}</b></span><span><b style="color:${OP_COLOR.CL}">CL ${c.CL}</b></span>`;
+        return `<span><i style="background:${BV_COLOR}"></i>경계밸브 <b>${c.bv}</b></span><span><b style="color:${OP_COLOR.OP}">OP ${c.OP}</b></span><span><b style="color:${OP_COLOR.CL}">CL ${c.CL}</b></span>${c.NA ? `<span><b>개폐 확인불가 ${c.NA}</b></span>` : ''}`;
     }
     function renderTaskList() {
         const box = $('svTaskList');
@@ -1665,6 +1667,16 @@
     else init();
 
     // 지도 도구 사용 중(현장 추가 그리기·조사항목 선택)에는 시설·블록 클릭 선택을 막음
+    // 밸브명 라벨이 유량계 같은 마커 위에 있으면, 누른 것은 마커가 아니라 라벨의 밸브
+    document.addEventListener('click', (e) => {
+        if (!mode || !isoRects.length || !e.target.closest || !e.target.closest('.leaflet-marker-icon') || window.__gisToolBusy()) return;
+        const mp = map();
+        if (!mp || !mp.getContainer().contains(e.target)) return;
+        const cp = mp.mouseEventToContainerPoint(e);
+        if (!labelAt(cp)) return;
+        e.stopPropagation();
+        mp.fire('click', { latlng: mp.containerPointToLatLng(cp), containerPoint: cp, layerPoint: mp.containerPointToLayerPoint(cp), originalEvent: e });
+    }, true);
     window.__gisToolBusy = () => selecting || !!(window.QgSelect && window.QgSelect.isOn()) || !!(window.FieldAdd && window.FieldAdd.isDrawing()) || !!(window.LayerEdit && window.LayerEdit.isBusy()) || !!(window.NetManage && window.NetManage.isPlacing()) || !!(window.PressureSurvey && window.PressureSurvey.isPlacing());
 
     // 밸브명 라벨을 누른 것 (그릴 때 적어 둔 자리)
