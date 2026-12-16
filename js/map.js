@@ -2841,9 +2841,10 @@ class WaterMapManager {
         this.currentWorkMode = 'ALL'; // ALL, VALVE_SURVEY, METER_SURVEY, PRESSURE_SURVEY, LEAK_SURVEY
 
         // VWorld API 인증키 (기본 공용 데모키 또는 로컬스토리지 저장키)
-        this.defaultVworldKey = "767B4665-E5A7-3532-8419-5E9B5614F98E";
+        this.defaultVworldKey = "F4B96E4D-91A2-4873-BC14-F5ECBA7BDB95";   // 2026-12-16 사용자 발급(표고·주소 검색)
         // 카카오 지도 JavaScript 키: 로드뷰(앱 화면 안 표시) + 좌표→주소 변환에 사용
         this.defaultKakaoKey = "1d0c77fc7d05002c86b2776bf2ef7366";
+        if (/^767B4665/.test(localStorage.getItem('vworld_api_key') || '')) localStorage.removeItem('vworld_api_key');   // 거절되던 예전 기본 키
         this.vworldApiKey = localStorage.getItem('vworld_api_key') || this.defaultVworldKey;
         this.verifiedMarker = null;
         this.verifiedCircle = null;
