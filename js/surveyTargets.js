@@ -10,8 +10,10 @@
  * - 시설을 누르면 상세창 위쪽에서 상태(미조사/조사완료/조사불가)를 바꾸고, 이력에 남김
  * - 고립 및 단계(kind 'iso', 2026-12-16): 밸브마다 밸브명(V11·V02·예비1 …)을 붙여 지도 라벨·상세창 위 큰 글씨로 보여 줌.
  *   같은 밸브가 다른 조사나 여러 시험에 함께 들어갈 수 있어 열쇠를 '시설ID~구분'으로 씀 (baseOf 로 시설ID 를 얻음)
+ *   경계밸브(bv)·개폐(op 'OP'|'CL', 없으면 관망도 값)도 작업마다 따로 기록하고 지도에 표시. 관망도 개폐 상태는 바꾸지 않음
+ * - 여러 개 한꺼번에(2026-12-16): 상세창 밸브 단추·작업 목록 줄을 Shift·Ctrl 로 고르거나 지도에서 사각형으로 골라 상태·경계밸브·개폐를 함께 바꿈 (patchMany)
  * - 휴대폰 선택 중 지도 이동: 꾹 누른 뒤 끌기(map.js gisHoldPan), 두 손가락, 위쪽 [고르기|지도 이동] 단추
- * 저장: {facilityEdits|facilityEdits_dev}/survey/targets/{시설ID 또는 시설ID~구분} = { st, task, at, by, layer, lat, lng, memo?, kind, name? }
+ * 저장: {facilityEdits|facilityEdits_dev}/survey/targets/{시설ID 또는 시설ID~구분} = { st, task, at, by, layer, lat, lng, memo?, kind, name?, bv?, op?, opAt?, opBy? }
  */
 (function () {
     'use strict';
@@ -59,6 +61,18 @@
     const LS_ISO = 'survey_iso_label_v1';
     let isoLabel = true;
     try { isoLabel = localStorage.getItem(LS_ISO) !== 'false'; } catch (e) {}
+    const LS_ISO_SIZE = 'survey_iso_label_size_v1';
+    let isoSize = 100;                // 밸브명 라벨 크기(%)
+    try { isoSize = Math.min(300, Math.max(50, +localStorage.getItem(LS_ISO_SIZE) || 100)); } catch (e) {}
+    const BV_COLOR = '#EA580C', OP_COLOR = { OP: '#1D4ED8', CL: '#DC2626' }, OP_NAME = { OP: 'OP 열림', CL: 'CL 닫힘' };
+    // 관망도(현장 수정 포함)의 개폐: 'OP' | 'CL' | ''
+    function gisOp(id) {
+        const it = itemById(id);
+        if (!it) return '';
+        if (it._editCl !== undefined) return it._editCl ? 'CL' : 'OP';
+        return it.off === 2 ? 'CL' : it.off === 1 ? 'OP' : '';
+    }
+    const opOf = (key, r) => (r && r.op) || gisOp(key);
     let isoFocus = null;              // 마지막에 누른 고립 및 단계 열쇠 (상세창에서 먼저 보여 줌)
     let shown = true;
     try { shown = localStorage.getItem(LS_SHOW) !== 'false'; } catch (e) {}
@@ -178,10 +192,12 @@
             const r = (o.zoom >= 15 ? 5.5 : 3.5) * zs;
             const paths = { todo: new Path2D(), done: new Path2D(), fail: new Path2D() };
             let any = false;
+            const bvs = [];
             visible.forEach((rec, id) => {
                 const p = posOf(id, rec);
                 if (!p || !inView(p)) return;
                 const [x, y] = toPx(p);
+                if (rec.bv) { bvs.push([x, y, ST[rec.st].color]); return; }
                 paths[rec.st].moveTo(x + r, y);
                 paths[rec.st].arc(x, y, r, 0, Math.PI * 2);
                 any = true;
@@ -195,15 +211,28 @@
                     ctx.stroke(paths[k]);
                 });
             }
+            // 경계밸브: 주황 테두리 원 안에 조사 상태 색 ⋈ (지도를 돌려도 똑바로)
+            const mp = map(), ang = mp && mp._rotate ? (mp._bearing || 0) : 0, R = r + 5, w = R * 0.62, h = R * 0.5;
+            bvs.forEach(([x, y, c]) => {
+                ctx.save();
+                ctx.translate(x, y);
+                if (ang) ctx.rotate(-ang);
+                ctx.beginPath(); ctx.arc(0, 0, R, 0, Math.PI * 2);
+                ctx.fillStyle = '#FFFFFF'; ctx.fill();
+                ctx.lineWidth = 3; ctx.strokeStyle = BV_COLOR; ctx.stroke();
+                ctx.beginPath(); ctx.moveTo(-w, -h); ctx.lineTo(w, h); ctx.lineTo(w, -h); ctx.lineTo(-w, h); ctx.closePath();
+                ctx.fillStyle = c; ctx.fill();
+                ctx.restore();
+            });
         }
         isoRects = [];
         if (mode && shown && isoLabel && isoBy.size && o.zoom >= 13) drawIsoLabels(ctx, o, toPx, inView, zs);
         // 2) 지금 고르고 있는 시설: 파란 테두리
         if (sel.size) {
-            const r = 9 * zs;
             const path = new Path2D();
-            sel.forEach((p) => {
+            sel.forEach((p, fid) => {
                 if (!inView(p)) return;
+                const r = (isoBy.get(fid) || []).some(k => visible.has(k) && visible.get(k).bv) ? 5.5 * zs + 10 : 9 * zs;   // 경계밸브 원보다 바깥에
                 const [x, y] = toPx(p);
                 path.moveTo(x + r, y);
                 path.arc(x, y, r, 0, Math.PI * 2);
@@ -222,9 +251,12 @@
     let isoRects = [];
     function drawIsoLabels(ctx, o, toPx, inView, zs) {
         const mp = map(), ang = mp && mp._rotate ? (mp._bearing || 0) : 0, cs = Math.cos(ang), sn = Math.sin(ang);
-        const fs = o.zoom >= 17 ? 17 : o.zoom >= 15 ? 14.5 : 12, h = fs + 8, gap = 6 * zs + 4;
+        const fs = (o.zoom >= 17 ? 17 : o.zoom >= 15 ? 14.5 : 12) * isoSize / 100, h = fs * 1.1 + 6, gap = 6 * zs + 4;
+        const font = `800 ${fs}px sans-serif`, ts = Math.max(8, fs * 0.68), tagFont = `800 ${ts}px sans-serif`, tagW = {};
         ctx.save();
-        ctx.font = `800 ${fs}px sans-serif`;
+        ctx.font = tagFont;
+        ['경계', 'OP', 'CL'].forEach(t => { tagW[t] = ctx.measureText(t).width + ts * 0.6; });
+        ctx.font = font;
         ctx.textBaseline = 'middle';
         ctx.textAlign = 'center';
         const list = [];
@@ -233,15 +265,28 @@
             if (p && inView(p)) list.push([k, r, p]);
         }));
         list.sort((a, b) => (b[0] === isoFocus) - (a[0] === isoFocus) || natCmp(isoName(a[1]), isoName(b[1])));
-        const placed = [];
+        const placed = [], jobs = [];
         list.forEach(([k, r, p]) => {
             const [x, y] = toPx(p), X = x * cs - y * sn, Y = x * sn + y * cs;   // 화면 방향 좌표
-            const t = isoName(r) || '?', w = ctx.measureText(t).width + 12;
+            const t = isoName(r) || '?', op = opOf(k, r), tw = ctx.measureText(t).width, pre = r.bv ? tagW['경계'] + 4 : 0, w = tw + 12 + pre + (op ? tagW[op] + 4 : 0);
             const cand = [[gap, -h / 2], [-gap - w, -h / 2], [-w / 2, -gap - h], [-w / 2, gap], [gap, gap], [gap, -gap - h], [-gap - w, gap], [-gap - w, -gap - h]];
-            const free = cand.find(([dx, dy]) => !placed.some(q => X + dx < q[0] + q[2] + 2 && X + dx + w + 2 > q[0] && Y + dy < q[1] + q[3] + 2 && Y + dy + h + 2 > q[1])) || cand[0];
+            // 몰린 곳: 한두 줄 더 떨어진 자리까지 찾고 밸브와 선으로 이음
+            for (let n = 1; n <= 3; n++) [-1, 1].forEach(s => [gap + 8, -gap - 8 - w].forEach(dx => cand.push([dx, -h / 2 + s * (n * (h + 4) + gap)])));
+            let free = cand.find(([dx, dy]) => !placed.some(q => X + dx < q[0] + q[2] + 2 && X + dx + w + 2 > q[0] && Y + dy < q[1] + q[3] + 2 && Y + dy + h + 2 > q[1])) || cand[0];
+            const far = cand.indexOf(free) >= 8, mv = r.bv ? 4 : 0;   // 경계밸브 표시는 원이 커서 조금 더 비킴
+            free = [free[0] + (free[0] >= 0 ? mv : free[0] + w <= 0 ? -mv : 0), free[1] + (free[1] >= 0 ? mv : free[1] + h <= 0 ? -mv : 0)];
             placed.push([X + free[0], Y + free[1], w, h]);
             isoRects.push({ k, p, dx: free[0], dy: free[1], w, h });
             const c = r.st === 'todo' ? KIND.iso.color : ST[r.st].color, foc = k === isoFocus;
+            if (far) {   // 이음선은 라벨보다 먼저 (다른 라벨을 가리지 않게)
+                ctx.save();
+                ctx.translate(x, y);
+                if (ang) ctx.rotate(-ang);
+                ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(free[0] < 0 ? free[0] + w : free[0], free[1] + h / 2);
+                ctx.lineWidth = 1.8; ctx.strokeStyle = c; ctx.stroke();
+                ctx.restore();
+            }
+            jobs.push(() => {
             ctx.save();
             ctx.translate(x, y);
             if (ang) ctx.rotate(-ang);
@@ -253,9 +298,27 @@
             ctx.strokeStyle = r.st === 'todo' || foc ? c : '#FFFFFF';
             ctx.stroke();
             ctx.fillStyle = foc || r.st === 'todo' ? (isoName(r) ? '#111827' : '#94A3B8') : '#FFFFFF';
-            ctx.fillText(t, free[0] + w / 2, free[1] + h / 2 + 0.5);
+            const cy = free[1] + h / 2 + 0.5, th = ts + 5;
+            ctx.fillText(t, free[0] + 6 + pre + tw / 2, cy);
+            // 꼬리표: 경계(주황) · 개폐(현장에서 확인한 값은 색 채움, 관망도 값은 테두리만)
+            const tag = (x, s, col, solid) => {
+                ctx.beginPath();
+                if (ctx.roundRect) ctx.roundRect(x, cy - th / 2, tagW[s], th, 3); else ctx.rect(x, cy - th / 2, tagW[s], th);
+                ctx.fillStyle = solid ? col : '#FFFFFF'; ctx.fill();
+                ctx.lineWidth = 1.2; ctx.strokeStyle = solid ? '#FFFFFF' : col; ctx.stroke();
+                ctx.fillStyle = solid ? '#FFFFFF' : col;
+                ctx.fillText(s, x + tagW[s] / 2, cy + 0.5);
+            };
+            if (pre || op) {
+                ctx.font = tagFont;
+                if (pre) tag(free[0] + 5, '경계', BV_COLOR, true);
+                if (op) tag(free[0] + w - 5 - tagW[op], op, OP_COLOR[op], !!r.op);
+                ctx.font = font;
+            }
             ctx.restore();
+            });
         });
+        jobs.forEach(f => f());
         ctx.restore();
     }
 
@@ -328,6 +391,15 @@
     // 화면 사각형 안의 '보이는' 시설 (켜 둔 레이어·소분류만, 선택 대상 레이어가 있으면 그것만)
     function itemsInRect(p1, p2) {
         const m = mm(), mp = map();
+        if (bulkTask !== null) {   // 작업 하나 안에서만 고르는 중
+            const a0 = Math.min(p1.x, p2.x), a1 = Math.max(p1.x, p2.x), b0 = Math.min(p1.y, p2.y), b1 = Math.max(p1.y, p2.y), res = [];
+            targets.forEach((r, k) => {
+                if (taskOf(r) !== bulkTask) return;
+                const p = posOf(k, r), q = p && mp.latLngToContainerPoint([p.lat, p.lng]);
+                if (q && q.x >= a0 && q.x <= a1 && q.y >= b0 && q.y <= b1) res.push({ id: baseOf(k), lat: p.lat, lng: p.lng });
+            });
+            return res;
+        }
         const only = selLayer();
         const x0 = Math.min(p1.x, p2.x), x1 = Math.max(p1.x, p2.x), y0 = Math.min(p1.y, p2.y), y1 = Math.max(p1.y, p2.y);
         const corners = [[x0, y0], [x1, y0], [x0, y1], [x1, y1]].map(c => mp.containerPointToLatLng(c));
@@ -379,6 +451,8 @@
     function itemAt(cp) {
         const mp = map();
         const tol = isTouch() ? 22 : 12;
+        const lb = labelAt(cp);   // 밸브명 라벨을 눌러도 그 밸브
+        if (lb && (bulkTask === null || taskOf(targets.get(lb.k)) === bulkTask)) return { id: baseOf(lb.k), lat: lb.p.lat, lng: lb.p.lng };
         const items = itemsInRect({ x: cp.x - tol, y: cp.y - tol }, { x: cp.x + tol, y: cp.y + tol });
         let best = null, bd = Infinity;
         items.forEach(it => {
@@ -388,7 +462,7 @@
         });
         return best;
     }
-    const BLOCK_TARGET = '.leaflet-control-container, .leaflet-popup, button, input, select, textarea, a, .survey-legend, .field-add-bar, .qg-edit-bar, .map-toolbar-group, #mapRightFabs, #svSelBar';
+    const BLOCK_TARGET = '.leaflet-control-container, .leaflet-popup, button, input, select, textarea, a, .survey-legend, .field-add-bar, .qg-edit-bar, .map-toolbar-group, #mapRightFabs, #svSelBar, #svBulk';
     function relPt(e) {
         const r = map().getContainer().getBoundingClientRect();
         return { x: e.clientX - r.left, y: e.clientY - r.top };
@@ -493,11 +567,166 @@
             b.classList.toggle('has-sel', !!n);
             b.title = n ? `조사항목 지정 (선택 ${n.toLocaleString()}개)` : '조사항목 지정 (먼저 지도에서 시설을 고르세요)';
         }
+        syncBulk();
     }
 
-    function startSelect() {
+    // ───────────────────────── 고른 조사항목 한꺼번에 바꾸기 (2026-12-16 사용자 요청) ─────────────────────────
+    //  고른 것은 지도 선택(sel, 시설ID)과 같은 것을 씀. 상세창·작업 목록에서 고르면 그 작업(bulkTask)의 기록만 바꿈
+    let bulkTask = null;      // 작업 하나 안에서 고르는 중이면 작업 이름
+    let bulkFilter = '';      // 지도에서 고른 것이 여러 작업에 들어 있을 때 바꿀 작업 ('' = 켜 둔 작업 모두)
+    let pickMode = false;     // [여러 개 고르기]: 누르면 이동하지 않고 고름 (휴대폰에는 Shift 가 없음)
+    let anchor = null;        // Shift 범위의 시작
+    function keysOfSel() {
+        const out = [];
+        sel.forEach((p, fid) => {
+            (targets.has(fid) ? [fid] : []).concat(isoBy.get(fid) || []).forEach(k => {
+                if (bulkTask !== null ? taskOf(targets.get(k)) === bulkTask : visible.has(k)) out.push(k);
+            });
+        });
+        return out;
+    }
+    function bulkKeys() {
+        const all = keysOfSel(), ts = [...new Set(all.map(k => taskOf(targets.get(k))))];
+        if (!ts.includes(bulkFilter)) bulkFilter = '';
+        return { keys: bulkFilter ? all.filter(k => taskOf(targets.get(k)) === bulkFilter) : all, tasks: ts };
+    }
+    function bulkHtml() {
+        const { keys, tasks: ts } = bulkKeys();
+        if (!keys.length) return '';
+        const iso = keys.filter(k => targets.get(k).kind === 'iso').length, skip = sel.size - new Set(keysOfSel().map(baseOf)).size;
+        return `<div class="sv-bulk"><div class="svb-h"><b>${keys.length.toLocaleString()}개 고름</b>${skip > 0 ? `<small>조사항목 아닌 ${skip.toLocaleString()}개는 빼고</small>` : ''}<button type="button" class="sv-link" data-bulk="clear">선택 해제</button></div>
+            ${ts.length > 1 ? `<select class="svm-input" data-bulktask title="바꿀 작업"><option value="">켜 둔 작업 모두 (${ts.length}개 작업)</option>${ts.map(t => `<option value="${esc(t)}" ${t === bulkFilter ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>` : ''}
+            <div class="svb-r">${Object.keys(ST).map(k => `<button type="button" data-bulk="st:${k}" style="--c:${ST[k].color}">${ST[k].name}</button>`).join('')}</div>
+            ${iso ? `<div class="svb-r"><button type="button" data-bulk="bv:1" style="--c:${BV_COLOR}">경계밸브 지정</button><button type="button" data-bulk="bv:" style="--c:#64748B">경계 해제</button><button type="button" data-bulk="op:OP" style="--c:${OP_COLOR.OP}">OP</button><button type="button" data-bulk="op:CL" style="--c:${OP_COLOR.CL}">CL</button></div>` : ''}</div>`;
+    }
+    const panelSlot = () => { const s = document.querySelector('#facilityDetailContent .sv-iso-bulk'), sp = $('sidePanel'); return s && sp && !sp.classList.contains('collapsed') ? s : null; };
+    function syncBulk() {
+        const html = mode ? bulkHtml() : '', slots = [...document.querySelectorAll('#facilityDetailContent .sv-iso-bulk')];
+        slots.forEach(s => { const on = bulkTask !== null && s.dataset.task === bulkTask; s.innerHTML = on ? html : ''; });
+        document.querySelectorAll('[data-isogo], .sv-ti[data-fid]').forEach(b => {
+            const k = b.dataset.isogo || b.dataset.fid;
+            b.classList.toggle('pk', bulkTask !== null && sel.has(baseOf(k)) && targets.has(k) && taskOf(targets.get(k)) === bulkTask);
+        });
+        document.querySelectorAll('[data-pickmode]').forEach(b => b.classList.toggle('on', pickMode));
+        document.querySelectorAll('[data-pickmap]').forEach(b => b.classList.toggle('on', selecting && b.dataset.pickmap === bulkTask));
+        // 상세창에 이미 보이면 지도 위 막대는 지도에서 고르는 동안만
+        let bar = $('svBulk');
+        const inPanel = panelSlot() && bulkTask !== null && slots.some(s => s.dataset.task === bulkTask);
+        if (!html || (inPanel && !selecting)) { if (bar) bar.remove(); return; }
+        if (!bar) {
+            bar = document.createElement('div');
+            bar.id = 'svBulk';
+            map().getContainer().appendChild(bar);
+            window.L.DomEvent.disableClickPropagation(bar);
+        }
+        bar.classList.toggle('low', !!$('svSelBar'));
+        bar.innerHTML = html;
+    }
+    function clearPick() { sel.clear(); anchor = null; if (!selecting) bulkTask = null; setHint(); redraw(); }
+    // 상세창 밸브 단추·작업 목록 줄을 누름: 그냥 = 이동, Shift = 처음 누른 것부터 여기까지, Ctrl·[여러 개 고르기] = 하나씩 넣고 빼기
+    function pickClick(key, order, e) {
+        const task = taskOf(targets.get(key));
+        if (!e.shiftKey && !e.ctrlKey && !e.metaKey && !pickMode) { anchor = key; goTo(key); return; }
+        if (bulkTask !== task) { if (selecting) stopSelect(); sel.clear(); bulkTask = task; }
+        const put = (k) => { const p = posOf(k, targets.get(k)); if (p) sel.set(baseOf(k), { lat: p.lat, lng: p.lng }); };
+        if (e.shiftKey) {
+            const a = order.indexOf(order.includes(anchor) ? anchor : order.includes(isoFocus) ? isoFocus : key), b = order.indexOf(key);
+            order.slice(Math.min(a, b), Math.max(a, b) + 1).forEach(put);
+        } else {
+            if (sel.has(baseOf(key))) sel.delete(baseOf(key)); else put(key);
+            anchor = key;
+        }
+        setHint();
+        redraw();
+    }
+    const keysOfTask = (task) => [...targets].filter(([, r]) => taskOf(r) === task).map(([k]) => k);
+    function pickAll(task) {
+        const ks = keysOfTask(task), full = bulkTask === task && ks.every(k => sel.has(baseOf(k)));
+        if (bulkTask !== task) { if (selecting) stopSelect(); bulkTask = task; }
+        sel.clear();
+        if (!full) ks.forEach(k => { const p = posOf(k, targets.get(k)); if (p) sel.set(baseOf(k), { lat: p.lat, lng: p.lng }); });
+        setHint();
+        redraw();
+    }
+    function pickOnMap(task) {
+        if (selecting && bulkTask === task) { stopSelect(); return; }
+        if (hiddenTasks.has(task)) { hiddenTasks.delete(task); try { localStorage.setItem(LS_HIDDEN_TASKS, JSON.stringify([...hiddenTasks])); } catch (e) {} rebuild(); }
+        if (!shown) setShown(true);
+        startSelect(task);
+        // 휴대폰: 상세창이 지도를 가리므로 닫고 고름
+        const sp = $('sidePanel'), mp = map();
+        if (sp && mp && !sp.classList.contains('collapsed') && sp.getBoundingClientRect().width > mp.getContainer().clientWidth * 0.8 && typeof window.closeSidePanel === 'function') window.closeSidePanel();
+        syncBulk();
+    }
+    const pickTools = (task) => `<div class="sv-pick-tools"><button type="button" class="sv-mini" data-pickall="${esc(task)}" title="이 작업 전체 고르기 / 다시 누르면 해제">전체</button><button type="button" class="sv-mini ${pickMode ? 'on' : ''}" data-pickmode="1" title="켜 두면 누를 때마다 하나씩 고름 (PC 는 Shift·Ctrl 을 누른 채 눌러도 됨)">여러 개 고르기</button><button type="button" class="sv-mini ${selecting && bulkTask === task ? 'on' : ''}" data-pickmap="${esc(task)}" title="지도에서 끌어서 사각형으로 고르기">지도에서 고르기</button></div>`;
+    document.addEventListener('click', (e) => {
+        const b = e.target.closest && e.target.closest('[data-bulk], [data-pickall], [data-pickmode], [data-pickmap]');
+        if (!b) return;
+        const d = b.dataset;
+        if (d.pickall !== undefined) pickAll(d.pickall);
+        else if (d.pickmap !== undefined) pickOnMap(d.pickmap);
+        else if (d.pickmode) { pickMode = !pickMode; syncBulk(); }
+        else if (d.bulk === 'clear') clearPick();
+        else bulkApply(d.bulk);
+    });
+    document.addEventListener('change', (e) => { if (e.target.matches && e.target.matches('[data-bulktask]')) { bulkFilter = e.target.value; syncBulk(); } });
+    // Shift+누르기로 글자가 파랗게 선택되지 않게
+    document.addEventListener('mousedown', (e) => { if ((e.shiftKey || e.ctrlKey) && e.target.closest && e.target.closest('[data-isogo], .sv-ti[data-fid]')) e.preventDefault(); });
+    async function bulkApply(cmd) {
+        const i = cmd.indexOf(':'), k = cmd.slice(0, i), v = cmd.slice(i + 1), { keys } = bulkKeys();
+        const patch = k === 'st' ? { st: v } : k === 'bv' ? { bv: !!v } : { op: v };
+        const todo = changing(keys, patch), what = patchName(patch);
+        if (!todo.length) { alert(`고른 항목이 이미 모두 '${what}' 입니다.`); return; }
+        if (todo.length > 1 && !confirm(`${todo.length.toLocaleString()}개를 '${what}'(으)로 바꿀까요?${todo.length < keys.length ? `\n(고른 ${keys.length.toLocaleString()}개 중 나머지는 이미 같거나 해당 없음)` : ''}`)) return;
+        await patchMany(todo, patch, '');
+    }
+    const patchName = (p) => (p.st ? ST[p.st].name : 'bv' in p ? (p.bv ? '경계밸브' : '경계밸브 해제') : p.op ? OP_NAME[p.op] : '개폐 확인 지움');
+    const changing = (keys, p) => keys.filter(k => {
+        const r = targets.get(k);
+        if (!r) return false;
+        if (p.st) return r.st !== p.st;
+        return r.kind === 'iso' && ('bv' in p ? !!r.bv !== p.bv : (r.op || '') !== p.op);
+    });
+    // 조사 상태·경계밸브·개폐를 저장 (1개든 여러 개든). 바뀌는 칸만 써서, 함께 조사하는 사람이 고친 다른 칸을 덮지 않음
+    async function patchMany(keys, patch, memo) {
+        keys = changing(keys, patch);
+        if (!keys.length) return 'none';
+        const by = whoAmI();
+        if (!by) return 'cancel';
+        const now = new Date().toISOString(), updates = {}, next = {}, what = patchName(patch);
+        let first = null;
+        keys.forEach(key => {
+            const rec = targets.get(key), fid = baseOf(key), hk = newKey(fid), nm = isoName(rec), set = {};
+            if (patch.st) Object.assign(set, { st: patch.st, at: now, by, memo: memo || null });
+            else if ('bv' in patch) set.bv = patch.bv ? 1 : null;
+            else Object.assign(set, patch.op ? { op: patch.op, opAt: now, opBy: by } : { op: null, opAt: null, opBy: null });
+            const n = next[key] = Object.assign({}, rec);
+            Object.keys(set).forEach(f => { updates[`${PATH}/${key}/${f}`] = set[f]; if (set[f] === null) delete n[f]; else n[f] = set[f]; });
+            const h = { at: now, by, memo: patch.st ? memo || '' : `${nm ? nm + ' ' : ''}${what}`, kind: kindOfRec(fid, rec), task: (rec.task || '') + (nm ? ' ' + nm : ''), layer: rec.layer || layerName(fid), changes: {} };
+            if (patch.st) h.survey = patch.st;
+            updates[`${BASE}/history/${fid}/${hk}`] = h;
+            if (!first) first = { fid, hk, rec, nm };
+        });
+        // 수정사항 목록에는 한 번에 바꾼 것을 한 줄로 (이력은 시설마다 남음)
+        updates[`${BASE}/recent/${first.hk}`] = { fid: first.fid, at: now, by, layer: first.rec.layer || layerName(first.fid), code: first.rec.task || '조사', summary: `${first.nm ? first.nm + ' ' : ''}${keys.length > 1 ? `외 ${keys.length - 1}개 ` : ''}${patch.st ? '' : '조사 '}${what}` };
+        const r = await writeUpdates(updates);
+        if (r === 'error') { alert('저장하지 못했습니다. 잠시 후 다시 시도해 주세요.'); return r; }
+        Object.assign(raw, next);
+        try { localStorage.setItem(LS_CACHE, JSON.stringify(raw)); } catch (e) {}
+        rebuild();
+        refreshPanel();
+        if (r !== 'ok') alert(`[${what}] ${resultMsg(r)}`);
+        return r;
+    }
+
+    function startSelect(task) {
         const mp = map();
         if (!mp) return;
+        if (selecting) stopSelect();
+        task = typeof task === 'string' ? task : null;
+        if (task !== bulkTask) sel.clear();
+        bulkTask = task;
+        bulkFilter = '';
         if (window.FieldAdd && window.FieldAdd.isDrawing()) window.FieldAdd.stop();
         if (PS() && PS().isActive()) PS().setActive(false);   // 시설 고르기와 수압측정 지점 찍기는 함께 안 함
         selecting = true;
@@ -532,7 +761,7 @@
         if (hold) { hold.cancel(); hold = null; }
         showSelBar(false);
         pointers.clear();
-        sel.clear();
+        if (bulkTask === null) sel.clear();   // 작업 안에서 고른 것은 끝낸 뒤에도 남겨 상세창·막대에서 바꿀 수 있게
         if (mp) {
             const c = mp.getContainer();
             c.removeEventListener('pointerdown', onPointerDown, true);
@@ -638,8 +867,8 @@
                     </div>` : ''}
                 </div>
                 ${valvesOf[k] ? `<div class="svm-iso" data-iso="${k}" style="display:none">
-                    <div class="svm-iso-h"><b>밸브명</b><button type="button" class="sv-mini" data-isofill="${k}">빈칸 V01부터 채우기</button></div>
-                    <div class="svm-iso-list">${valvesOf[k].slice(0, ISO_ROWS).map((id, i) => { const lb = itemLabel(id), it = itemById(id) || {}; return `<label><span>${i + 1}. ${esc(lb.t)}${it.dia && !String(lb.t).includes(String(it.dia)) ? ` Ø${esc(it.dia)}` : ''} <small>${esc(lb.s)}</small></span><input type="text" class="svm-input" maxlength="12" data-isoname="${esc(id)}" placeholder="V11 · 예비1"></label>`; }).join('')}</div>
+                    <div class="svm-iso-h"><b>밸브명</b><button type="button" class="sv-mini" data-isofill="${k}">빈칸 V01부터 채우기</button><label class="svm-iso-all"><input type="checkbox" data-isobvall="${k}"> 모두 경계밸브</label></div>
+                    <div class="svm-iso-list">${valvesOf[k].slice(0, ISO_ROWS).map((id, i) => { const lb = itemLabel(id), it = itemById(id) || {}; return `<div class="svm-iso-row"><span>${i + 1}. ${esc(lb.t)}${it.dia && !String(lb.t).includes(String(it.dia)) ? ` Ø${esc(it.dia)}` : ''} <small>${esc(lb.s)}</small></span><input type="text" class="svm-input" maxlength="12" data-isoname="${esc(id)}" placeholder="V11 · 예비1"><label class="svm-iso-bv" title="경계밸브로 지정"><input type="checkbox" data-isobv="${esc(id)}"> 경계</label></div>`; }).join('')}</div>
                     <div class="svm-hint">비워 두어도 됩니다. 지정한 뒤 지도에서 밸브를 눌러 하나씩 넣거나 고칠 수 있습니다.</div>
                 </div>` : ''}
             </div>`;
@@ -688,6 +917,8 @@
                         }
                         const rec = { st: 'todo', kind, task, at: now, by, layer: layerName(id), lat: Math.round(p.lat * 1e7) / 1e7, lng: Math.round(p.lng * 1e7) / 1e7 };
                         if (nm) { rec.name = nm; named++; }
+                        const bc = box.querySelector(`input[data-isobv="${id}"]`) || box.querySelector(`input[data-isobvall="${k}"]`);
+                        if (bc && bc.checked) rec.bv = 1;
                         const key = id + '~' + Date.now().toString(36) + i.toString(36);
                         updates[PATH + '/' + key] = rec;
                         raw[key] = rec;
@@ -733,6 +964,7 @@
             let n = 1;
             ins.forEach(x => { if (x.value.trim()) return; let t; do { t = 'V' + String(n++).padStart(2, '0'); } while (used.has(t)); x.value = t; });
         }));
+        box.querySelectorAll('[data-isobvall]').forEach(a => a.addEventListener('change', () => a.closest('.svm-iso').querySelectorAll('[data-isobv]').forEach(x => { x.checked = a.checked; })));
         syncIso();
         box.querySelectorAll('input[type=radio][name^="svmDest_"]').forEach(r => r.addEventListener('change', () => {
             const k = r.name.slice(8);
@@ -1070,6 +1302,7 @@
     }
     const statusRow = (key, rec) => `<div class="sv-status-row">${Object.keys(ST).map(k => `<button type="button" class="sv-status-btn ${rec.st === k ? 'on' : ''}" data-key="${esc(key)}" data-st="${k}" style="--c:${ST[k].color}">${ST[k].name}</button>`).join('')}</div>
             <div class="sv-panel-meta">${esc(ST[rec.st].name)} · ${esc(formatTime(rec.at))} · ${esc(rec.by || '-')}${rec.memo ? ' · ' + esc(rec.memo) : ''}</div>`;
+    const opTag = (k, r) => { const v = opOf(k, r); return v ? `<u class="sv-op ${r.op ? 'ok' : ''}" style="--o:${OP_COLOR[v]}" title="${OP_NAME[v]} (${r.op ? '현장 확인' : '관망도 값'})">${v}</u>` : ''; };
     // 고립 및 단계: 밸브명을 맨 위에 크게 + 같은 작업 밸브로 바로 이동
     function isoHtml(f) {
         const keys = (isoBy.get(String(f.id)) || []).slice().sort((a, b) => (b === isoFocus) - (a === isoFocus));
@@ -1083,7 +1316,10 @@
                 <button type="button" class="sv-mini" data-isoedit="${esc(key)}"><i class="fa-solid fa-pen"></i> ${nm ? '이름 고치기' : '이름 넣기'}</button>
                 <button type="button" class="sv-mini" data-isonav="${esc(key)}"><i class="fa-solid fa-diamond-turn-right"></i> 길찾기</button></div>
             ${statusRow(key, rec)}
-            ${mates.length > 1 ? `<div class="sv-iso-mates" title="누르면 그 밸브로 이동">${mates.map(([k, r]) => `<button type="button" data-isogo="${esc(k)}" class="${k === key ? 'on' : ''}" style="--c:${r.st === 'todo' ? KIND.iso.color : ST[r.st].color}">${esc(isoName(r) || '이름?')}</button>`).join('')}</div>` : ''}
+            <div class="sv-iso-op"><button type="button" class="sv-iso-bv ${rec.bv ? 'on' : ''}" data-isobvset="${esc(key)}"><i class="fa-solid fa-draw-polygon"></i> 경계밸브${rec.bv ? ' ✓' : ' 지정'}</button>
+                <span class="sv-op-seg">${['OP', 'CL'].map(v => `<button type="button" data-isoop="${esc(key)}" data-v="${v}" class="${opOf(key, rec) === v ? (rec.op ? 'on' : 'gis') : ''}" style="--c:${OP_COLOR[v]}">${OP_NAME[v]}</button>`).join('')}</span></div>
+            <div class="sv-panel-meta">${rec.op ? `개폐 현장 확인 ${esc(formatTime(rec.opAt))} · ${esc(rec.opBy || '-')}${gisOp(key) && gisOp(key) !== rec.op ? ` · <b style="color:#B45309">관망도는 ${OP_NAME[gisOp(key)]}</b>` : ''} <button type="button" class="sv-link" data-isoop="${esc(key)}" data-v="">확인 지우기</button>` : gisOp(key) ? `개폐 ${OP_NAME[gisOp(key)]}은 관망도 값 (현장 확인 전)` : '개폐 확인 전 (관망도에 값 없음)'}</div>
+            ${mates.length > 1 ? `${pickTools(task)}<div class="sv-iso-mates" title="누르면 그 밸브로 이동 · Shift 를 누른 채 누르면 범위, Ctrl 은 하나씩 고르기">${mates.map(([k, r]) => `<button type="button" data-isogo="${esc(k)}" class="${k === key ? 'on' : ''} ${r.bv ? 'bv' : ''}" style="--c:${r.st === 'todo' ? KIND.iso.color : ST[r.st].color}">${esc(isoName(r) || '이름?')}${opTag(k, r)}</button>`).join('')}</div><div class="sv-iso-bulk" data-task="${esc(task)}"></div>` : ''}
         </div>`;
         }).join('');
     }
@@ -1108,13 +1344,16 @@
         if (!panelItem) return;
         const root = document.querySelector('#facilityDetailContent .sv-wrap');
         if (root && window.SurveyPhotos) window.SurveyPhotos.bind(root);
-        if (root) root.querySelectorAll('[data-isorm], [data-isoedit], [data-isonav], [data-isogo]').forEach(b => { b.onclick = () => {
+        if (root) root.querySelectorAll('[data-isorm], [data-isoedit], [data-isonav], [data-isogo], [data-isobvset], [data-isoop]').forEach(b => { b.onclick = (e) => {
             const d = b.dataset;
             if (d.isorm) unassign([d.isorm]).then(ok => { if (ok) refreshPanel(); });
             else if (d.isoedit) renameIso(d.isoedit);
             else if (d.isonav) { const r = targets.get(d.isonav), p = r && posOf(d.isonav, r); if (p && window.NavGo) window.NavGo.open(p.lat, p.lng, isoName(r) || '밸브'); }
-            else goTo(d.isogo);
+            else if (d.isobvset) patchMany([d.isobvset], { bv: !(targets.get(d.isobvset) || {}).bv }, '');
+            else if (d.isoop) patchMany([d.isoop], { op: d.v }, '');
+            else pickClick(d.isogo, [...b.parentElement.querySelectorAll('[data-isogo]')].map(x => x.dataset.isogo), e);
         }; });
+        syncBulk();
         const add = $('svPanelAdd');
         if (add) add.onclick = async () => {
             sel.clear();
@@ -1132,9 +1371,10 @@
         if (!panelItem) return;
         const box = document.querySelector('#facilityDetailContent .sv-wrap');
         if (!box) return;
-        const tmp = document.createElement('div');
+        const tmp = document.createElement('div'), tops = [...box.querySelectorAll('.sv-iso-mates')].map(x => x.scrollTop);
         tmp.innerHTML = panelHtml(panelItem);
-        if (tmp.firstElementChild) box.replaceWith(tmp.firstElementChild);
+        const nw = tmp.firstElementChild;
+        if (nw) { box.replaceWith(nw); nw.querySelectorAll('.sv-iso-mates').forEach((x, i) => { x.scrollTop = tops[i] || 0; }); }
         bindPanel(panelItem);
     }
     // 목록·상세창에서 조사 대상으로 이동 (지도 가운데로 옮기고 상세창을 엶)
@@ -1170,7 +1410,7 @@
         const fid = baseOf(key), now = new Date().toISOString(), hk = newKey(fid), next = Object.assign({}, rec, { name: nm });
         if (!nm) delete next.name;
         const updates = {}, text = `밸브명 ${isoName(rec) || '(없음)'} → ${nm || '(없음)'}`;
-        updates[PATH + '/' + key] = next;
+        updates[PATH + '/' + key + '/name'] = nm || null;
         updates[BASE + '/history/' + fid + '/' + hk] = { at: now, by, memo: text, kind: 'iso', task: rec.task || '', layer: rec.layer || layerName(fid), changes: {} };
         updates[BASE + '/recent/' + hk] = { fid, at: now, by, layer: rec.layer || layerName(fid), code: rec.task || '조사', summary: '조사 ' + text };
         const r = await writeUpdates(updates);
@@ -1181,29 +1421,13 @@
         refreshPanel();
     }
     async function setStatus(key0, st) {
-        const f = { id: baseOf(key0) }, rec = targets.get(key0);
-        if (!rec || !ST[st] || rec.st === st) return;
-        const by = whoAmI();
-        if (!by) return;
+        if (!ST[st]) return;
         const memo = ($('inputSurveyMemo') && $('inputSurveyMemo').value.trim()) || '';
-        const now = new Date().toISOString();
-        const next = Object.assign({}, rec, { st, at: now, by });
-        if (memo) next.memo = memo; else delete next.memo;
-        const key = newKey(f.id);
-        const updates = {};
-        updates[PATH + '/' + key0] = next;
-        updates[BASE + '/history/' + f.id + '/' + key] = { at: now, by, memo, survey: st, kind: kindOfRec(f.id, rec), task: (rec.task || '') + (isoName(rec) ? ' ' + isoName(rec) : ''), layer: rec.layer || layerName(f.id), changes: {} };
-        updates[BASE + '/recent/' + key] = { fid: f.id, at: now, by, layer: rec.layer || layerName(f.id), code: rec.task || '조사', summary: (isoName(rec) ? isoName(rec) + ' ' : '') + '조사 ' + ST[st].name };
-        const r = await writeUpdates(updates);
-        if (r === 'error') { alert('저장하지 못했습니다. 잠시 후 다시 시도해 주세요.'); return; }
-        raw[key0] = next;
-        try { localStorage.setItem(LS_CACHE, JSON.stringify(raw)); } catch (e) {}
-        rebuild();
-        refreshPanel();
+        const r = await patchMany([key0], { st }, memo);
+        if (r === 'none' || r === 'cancel' || r === 'error') return;
         if (memo && $('inputSurveyMemo')) $('inputSurveyMemo').value = '';
         const badge = $('historyCountBadge');
         if (badge && !isNaN(parseInt(badge.textContent, 10))) badge.textContent = String(parseInt(badge.textContent, 10) + 1);
-        if (r !== 'ok') alert(`[${ST[st].name}] ${resultMsg(r)}`);
     }
 
     // ───────────────────────── 레이어 창: 조사 작업 목록 (현장조사 화면) ─────────────────────────
@@ -1241,18 +1465,25 @@
     function taskItemsHtml(g) {
         const order = { todo: 0, fail: 1, done: 2 };
         const ids = g.ids.slice().sort(g.kind === 'iso' ? (a, b) => natCmp(isoName(targets.get(a)), isoName(targets.get(b))) : (a, b) => (order[(targets.get(a) || {}).st] || 0) - (order[(targets.get(b) || {}).st] || 0));
-        return `<div class="sv-ti-list">${ids.slice(0, ITEM_MAX).map(id => {
+        return `${pickTools(g.name)}<div class="sv-ti-list" title="누르면 이동 · Shift 를 누른 채 누르면 범위, Ctrl 은 하나씩 고르기">${ids.slice(0, ITEM_MAX).map(id => {
             const r = targets.get(id) || {};
             const lb = itemLabel(baseOf(id));
             const st = ST[r.st] || ST.todo, pc = window.SurveyPhotos ? window.SurveyPhotos.count(id) : 0;
             if (r.kind === 'iso') { lb.s = `${lb.t} ${lb.s}`; lb.t = isoName(r) || '이름?'; }
             if (pc) lb.s += ` 📷${pc}`;
-            return `<div class="sv-ti ${r.kind === 'iso' ? 'iso' : ''}" data-fid="${esc(id)}" title="${esc(lb.t + ' ' + lb.s + ' · ' + st.name)}"><i style="background:${st.color}"></i><b>${esc(lb.t)}</b><small>${esc(lb.s)}</small><em style="color:${st.color}">${st.name}</em></div>`;
+            return `<div class="sv-ti ${r.kind === 'iso' ? 'iso' : ''}" data-fid="${esc(id)}" title="${esc(lb.t + ' ' + lb.s + ' · ' + st.name)}"><i style="background:${st.color}"></i><b>${esc(lb.t)}</b><small>${r.bv ? '<u class="sv-op ok" style="--o:' + BV_COLOR + '">경계</u> ' : ''}${r.kind === 'iso' ? opTag(id, r) : ''} ${esc(lb.s)}</small><em style="color:${st.color}">${st.name}</em></div>`;
         }).join('')}${ids.length > ITEM_MAX ? `<div class="sv-ti-more">외 ${ids.length - ITEM_MAX}개 (지도에서 확인)</div>` : ''}</div>`;
+    }
+    function isoCount(g) {
+        const c = { bv: 0, OP: 0, CL: 0 };
+        g.ids.forEach(id => { const r = targets.get(id), v = opOf(id, r); if (r.bv) c.bv++; if (v) c[v]++; });
+        return `<span><i style="background:${BV_COLOR}"></i>경계밸브 <b>${c.bv}</b></span><span><b style="color:${OP_COLOR.OP}">OP ${c.OP}</b></span><span><b style="color:${OP_COLOR.CL}">CL ${c.CL}</b></span>`;
     }
     function renderTaskList() {
         const box = $('svTaskList');
         if (!box) return;
+        const tops = {};   // 다시 그려도 펼친 목록의 스크롤 위치는 그대로
+        box.querySelectorAll('.sv-task').forEach(t => { const l = t.querySelector('.sv-ti-list'); if (l) tops[t.dataset.key] = l.scrollTop; });
         const list = tasks();
         if (!list.length) {
             box.innerHTML = '<div class="sv-task-empty">아직 조사 작업이 없습니다.</div>';
@@ -1271,7 +1502,7 @@
             const PST = g.pz && PS() ? PS().ST : null;
             const d = g.first ? new Date(g.first) : null;
             const ds = d && !isNaN(d) ? `${String(d.getFullYear()).slice(2)}.${d.getMonth() + 1}.${d.getDate()}` : '';
-            return `<div class="sv-task ${on ? '' : 'off'}" data-i="${i}">
+            return `<div class="sv-task ${on ? '' : 'off'}" data-i="${i}" data-key="${esc(g.key)}">
                 <div class="sv-task-row">
                     <label class="sv-task-chk"><input type="checkbox" ${on ? 'checked' : ''} data-act="toggle" data-i="${i}">
                         <span class="sv-kind-badge" style="--kc:${KIND[g.kind].color}">${KIND[g.kind].name}</span>
@@ -1283,6 +1514,7 @@
                 <div class="sv-task-name" data-act="open" data-i="${i}" title="${esc(g.name)} · 누르면 ${openTasks.has(g.key) ? '목록 닫기' : (g.pz ? '측정지점 목록(자료 올리기)' : '조사 대상 목록')}"><i class="fa-solid fa-chevron-${openTasks.has(g.key) ? 'down' : 'right'} sv-task-caret"></i><span>${esc(g.name)}</span>${ds ? `<small class="sv-task-date">${ds}</small>` : ''}</div>
                 <div class="sv-task-sub">
                     ${PST ? Object.keys(PST).map(k => `<span><i style="background:${PST[k].c}"></i>${PST[k].n} <b>${g[k]}</b></span>`).join('') : Object.keys(ST).map(k => `<span><i style="background:${ST[k].color}"></i>${ST[k].name} <b>${g[k]}</b></span>`).join('')}
+                    ${g.kind === 'iso' ? isoCount(g) : ''}
                 </div>
                 <div class="sv-task-bar"><span style="width:${pct}%"></span><em>${pct}%</em></div>
                 ${openTasks.has(g.key) ? (g.pz ? `<div class="sv-task-pz">${PS().itemsHtml(g.ids, { task: true })}</div>` : taskItemsHtml(g)) : ''}
@@ -1301,7 +1533,7 @@
                     ${k === 'iso' ? `<button type="button" class="sv-grp-un sv-iso-lb ${isoLabel ? 'on' : ''}" data-isolb="1" title="지도에 밸브명 라벨 켜고 끄기">밸브명 라벨 ${isoLabel ? '켬' : '끔'}</button>` : ''}
                     ${k === 'pressure' && pzUn.length ? `<button type="button" class="sv-grp-un" data-pzun="1" title="작업에 넣지 않은 측정 지점을 모두 고름 → [조사항목 지정]">미지정 ${pzUn.length}</button>` : ''}
                 </div>
-                ${closed ? '' : `<div class="sv-grp-body">${gs.map(card).join('')}</div>`}
+                ${closed ? '' : `<div class="sv-grp-body">${k === 'iso' && isoLabel ? `<label class="sv-iso-size" title="지도 밸브명 라벨 크기 (두 번 누르면 100%)">라벨 크기 <input type="range" min="50" max="300" step="5" value="${isoSize}"><b>${isoSize}%</b></label>` : ''}${gs.map(card).join('')}</div>`}
             </div>`;
         }).join('');
         box.querySelectorAll('[data-grp]').forEach(el => el.addEventListener('click', () => {
@@ -1317,6 +1549,14 @@
         }));
         const il = box.querySelector('[data-isolb]');
         if (il) il.addEventListener('click', () => { isoLabel = !isoLabel; try { localStorage.setItem(LS_ISO, String(isoLabel)); } catch (e) {} renderTaskList(); redraw(); });
+        const sz = box.querySelector('.sv-iso-size input');
+        if (sz) {
+            let raf = 0;
+            const put = (v) => { isoSize = v; sz.value = v; sz.nextElementSibling.textContent = v + '%'; try { localStorage.setItem(LS_ISO_SIZE, String(v)); } catch (e) {} if (!raf) raf = requestAnimationFrame(() => { raf = 0; redraw(); }); };
+            sz.addEventListener('input', () => put(+sz.value));
+            sz.addEventListener('dblclick', () => put(100));
+        }
+        box.querySelectorAll('.sv-task').forEach(t => { const l = t.querySelector('.sv-ti-list'); if (l && tops[t.dataset.key]) l.scrollTop = tops[t.dataset.key]; });
         const un = box.querySelector('[data-pzun]');
         if (un) un.addEventListener('click', () => {
             if (PS().isActive && !PS().isActive()) PS().setActive(true);
@@ -1361,8 +1601,13 @@
             }
         });
         if (PS() && PS().bindItems) box.querySelectorAll('.sv-task-pz').forEach(el => PS().bindItems(el));
-        box.querySelectorAll('.sv-ti[data-fid]').forEach(el => el.addEventListener('click', () => {
+        syncBulk();
+        box.querySelectorAll('.sv-ti[data-fid]').forEach(el => el.addEventListener('click', (e) => {
             const id = el.dataset.fid;
+            if (targets.has(id)) {
+                if (e.shiftKey || e.ctrlKey || e.metaKey || pickMode) { pickClick(id, [...el.parentElement.querySelectorAll('.sv-ti[data-fid]')].map(x => x.dataset.fid), e); return; }
+                anchor = id;
+            }
             box.querySelectorAll('.sv-ti.on').forEach(x => x.classList.remove('on'));
             el.classList.add('on');
             goTo(id);
@@ -1373,7 +1618,9 @@
     function setMode(on) {
         on = !!on;
         if (!on && selecting) stopSelect();
+        if (!on) { sel.clear(); bulkTask = null; pickMode = false; }
         mode = on;
+        setHint();
         if (!on) document.body.classList.remove('sv-ph-on');
         document.body.classList.toggle('survey-mode', on);
         // 관망 레이어 창 (관망관리와 같은 옆 창, js/netManage.js)
@@ -1420,14 +1667,17 @@
     // 지도 도구 사용 중(현장 추가 그리기·조사항목 선택)에는 시설·블록 클릭 선택을 막음
     window.__gisToolBusy = () => selecting || !!(window.QgSelect && window.QgSelect.isOn()) || !!(window.FieldAdd && window.FieldAdd.isDrawing()) || !!(window.LayerEdit && window.LayerEdit.isBusy()) || !!(window.NetManage && window.NetManage.isPlacing()) || !!(window.PressureSurvey && window.PressureSurvey.isPlacing());
 
+    // 밸브명 라벨을 누른 것 (그릴 때 적어 둔 자리)
+    function labelAt(cp) {
+        const mp = map(), pad = isTouch() ? 5 : 1;
+        return isoRects.find(r => { const q = mp.latLngToContainerPoint([r.p.lat, r.p.lng]); return cp.x >= q.x + r.dx - pad && cp.x <= q.x + r.dx + r.w + pad && cp.y >= q.y + r.dy - pad && cp.y <= q.y + r.dy + r.h + pad; });
+    }
     // 지도에서 조사항목 원을 눌렀을 때 (레이어를 꺼 두어도 원은 보이므로 따로 찾음)
     function hitTest(ll) {
         const mp = map();
         if (!mode || !mp || !shown || !visible.size || mp.getZoom() < 13) return null;
         const cp = mp.latLngToContainerPoint(ll);
-        // 밸브명 라벨을 누른 것 (그릴 때 적어 둔 자리)
-        const pad = isTouch() ? 5 : 1;
-        const lb = isoRects.find(r => { const q = mp.latLngToContainerPoint([r.p.lat, r.p.lng]); return cp.x >= q.x + r.dx - pad && cp.x <= q.x + r.dx + r.w + pad && cp.y >= q.y + r.dy - pad && cp.y <= q.y + r.dy + r.h + pad; });
+        const lb = labelAt(cp);
         if (lb) { isoFocus = lb.k; return itemById(lb.k); }
         let best = null, bd = isTouch() ? 22 : 14;
         visible.forEach((rec, id) => {
