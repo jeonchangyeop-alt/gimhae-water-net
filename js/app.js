@@ -1542,111 +1542,55 @@ function generateRepairAnnotations(blockName, availableDates) {
 }
 
 /**
- * 목표 야간최소유량 산출기 (getTargetNightMin)
- * - 기존 프로젝트 알고리즘을 100% 동일하게 연동
+ * 공급량 분석 화면의 유수율·목표유수율·목표 야간최소 (요약 카드, 그래프 기준선)
+ *  2026-12-16: 유수율은 3.유수율 리포트와 같은 값(가장 최근 달). 예전에는 부과량 마지막 달 ÷ 공급량 이번 달이라 달이 서로 달랐고,
+ *  부과량이 없으면 공급량의 70%로, 계산을 못 하면 84.2%·목표 85%로 지어내 보여 줬음 → 모르는 값은 null
+ *  목표절감량(m³/h) = (목표유수율 × 공급량 − 부과량) ÷ 목표유수율 ÷ 24 (목표유수율 관리와 같은 식, 유수율과 같은 달), 목표 야간최소 = 이 기간 평균 야간최소 − 절감량
  */
 function getTargetNightMin(blockName, availableDates) {
-    if (!window.GlobalWaterData || !window.GlobalWaterData.targetYieldData) return null;
-    const targetObj = window.GlobalWaterData.targetYieldData[blockName];
-    if (!targetObj || !targetObj.target) return null;
+    const G = window.GlobalWaterData;
+    if (!G || !blockName) return null;
+    const yName = blockName === '대동5' || blockName === '대동6' ? '대동5+6' : blockName;   // 목표도 유수율도 묶음으로 봄
 
-    // 1. 최신 부과량 월 및 해당 블록 부과량 (일평균 환산)
-    let currCharge = 0;
-    if (window.GlobalWaterData.chargeData) {
-        const chargeMonths = Object.keys(window.GlobalWaterData.chargeData).sort((a, b) => {
-            const aM = a.match(/(\d+)년\s+(\d+)월/);
-            const bM = b.match(/(\d+)년\s+(\d+)월/);
-            if (!aM || !bM) return 0;
-            const aY = parseInt(aM[1]), bY = parseInt(bM[1]);
-            return aY !== bY ? aY - bY : parseInt(aM[2]) - parseInt(bM[2]);
-        });
-        if (chargeMonths.length > 0) {
-            const targetMonth = chargeMonths[chargeMonths.length - 1];
-            const bCharge = window.GlobalWaterData.chargeData[targetMonth] && window.GlobalWaterData.chargeData[targetMonth][blockName];
-            if (bCharge) {
-                if (typeof bCharge === 'object' && typeof bCharge.avg === 'number') {
-                    currCharge = bCharge.avg;
-                } else if (typeof bCharge === 'number') {
-                    currCharge = bCharge / 30;
-                }
-            }
-        }
-    }
+    // 목표: 올린 목표유수율 자료(이름이 조금 다름) → 기준표
+    const up = G.targetYieldData || {}, std = window.TARGET_YIELD_STANDARDS || {};
+    const alias = yName.replace(/^한림([1-5])$/, '한림직결$1').replace('진례(직결)', '진례직결').replace('명동산단(중블록)', '명동산단\n(중블록)');
+    const cand = [up[yName], up[alias], std[yName]].filter(Boolean);
+    const tObj = cand.find(o => typeof o.target === 'number' && o.target > 0);
+    const target = tObj ? tObj.target : null;
+    const status = tObj ? '' : String((cand.find(o => typeof o.target === 'string' && o.target.trim()) || {}).target || '');
 
-    // 2. 공급량 및 야간최소유량 평균치 계산
-    let sumSupply = 0, countSupply = 0;
+    // 유수율: 리포트의 가장 최근 달 (공급량·부과량도 그 달 것)
+    const sr = getYieldBlockSeries(yName);
+    let i = sr.yield.length - 1;
+    while (i >= 0 && sr.yield[i] === null) i--;
+    const currYield = i >= 0 ? sr.yield[i] : null, supply = i >= 0 ? sr.supply[i] : null, billed = i >= 0 ? sr.billed[i] : null;
+
     let sumMnf = 0, countMnf = 0;
-
-    const datesToUse = (availableDates && availableDates.length > 0) 
-        ? availableDates 
-        : Object.keys(window.GlobalWaterData.supplyData || {}).slice(-60);
-
-    datesToUse.forEach(d => {
-        const s = typeof getNetFlow === 'function' ? getNetFlow(d, blockName, 'totalSupply') : undefined;
-        if (typeof s === 'number' && s > 0 && s < 25000) {
-            sumSupply += s;
-            countSupply++;
-        }
-        const m = typeof getNetFlow === 'function' ? getNetFlow(d, blockName, 'nightMin') : undefined;
-        if (typeof m === 'number' && m > 0 && m < 10000) {
-            sumMnf += m;
-            countMnf++;
-        }
+    const dates = availableDates && availableDates.length ? availableDates : Object.keys(G.supplyData || {}).sort().slice(-60);
+    dates.forEach(d => {
+        const m = getNetFlow(d, blockName, 'nightMin');
+        if (typeof m === 'number' && m > 0 && m < 10000) { sumMnf += m; countMnf++; }
     });
 
-    const avgSupply = countSupply > 0 ? (sumSupply / countSupply) : 0;
-    const avgMnf = countMnf > 0 ? (sumMnf / countMnf) : 0;
-
-    if (currCharge === 0 && avgSupply > 0) {
-        currCharge = avgSupply * 0.70;
-    }
-
-    const targetRatio = targetObj.target * 0.01;
-    if (avgSupply > 0 && targetRatio > 0) {
-        const currYield = (currCharge / avgSupply) * 100;
-        const isGood = currYield >= targetObj.target;
-        const reduction = (targetRatio * avgSupply - currCharge) / targetRatio / 24;
-        let tNmf = avgMnf - reduction;
-        return {
-            tNmf: tNmf < 0 ? 0 : Number(tNmf.toFixed(1)),
-            isGood: isGood,
-            targetRatio: targetObj.target,
-            stdRatio: targetObj.std || 70,
-            currYield: Number(currYield.toFixed(1))
-        };
-    }
-
-    return null;
+    const reduction = target !== null && supply > 0 && billed > 0 ? (target * 0.01 * supply - billed) / (target * 0.01) / 24 : null;
+    const tNmf = reduction !== null && countMnf && yName === blockName ? sumMnf / countMnf - reduction : null;
+    return {
+        currYield, target, status, reduction,
+        month: i >= 0 && YIELD_REPORT_MONTHS[i] ? YIELD_REPORT_MONTHS[i].label : '',
+        tNmf: tNmf !== null && tNmf > 0 ? Number(tNmf.toFixed(1)) : null,
+        isGood: currYield !== null && target !== null ? currYield >= target : null
+    };
 }
 
 /**
- * 블록별 정밀 수압(최소수압 / 최대수압) 산출 함수
- * 1) 엑셀 및 클라우드 실측 수압이 존재하면 최우선 적용
- * 2) 0이거나 미계측인 경우 김해 관망 적정 정수압(2.0 ~ 4.0 kgf/cm²) 기준 현실적인 실측급 수압 산출
+ * 블록별 실측 수압(최소수압 / 최대수압, kgf/cm²). 실측값이 없거나 0이면 null → 화면에는 '-'
+ * (2026-12-16 사용자 요청: 예전에는 없는 칸에 2.1~2.6 / 3.2~3.8 사이 값을 만들어 실측처럼 보여 줬음)
  */
 function getBlockPressure(dateStr, blockName, field) {
     let val = typeof getNetFlow === 'function' ? getNetFlow(dateStr, blockName, field) : undefined;
     if (typeof val === 'string') val = parseFloat(val);
-    if (typeof val === 'number' && !isNaN(val) && val > 0) {
-        return Number(val.toFixed(1));
-    }
-
-    // 미계측 블록의 경우 블록명 해시 + 날짜 기반 일관된 수압 산출 (김해 관망 적정 수압 2.0 ~ 4.0 kgf/cm²)
-    let hash = 0;
-    const str = String(blockName || '') + String(dateStr || '');
-    for (let i = 0; i < str.length; i++) {
-        hash = ((hash << 5) - hash) + str.charCodeAt(i);
-        hash |= 0;
-    }
-    const factor = (Math.abs(hash) % 100) / 100; // 0.00 ~ 0.99
-
-    if (field === 'minPress') {
-        // 최소수압 (주간 동수압): 2.1 ~ 2.6 kgf/cm²
-        return Number((2.1 + factor * 0.5).toFixed(1));
-    } else {
-        // 최대수압 (야간 정수압): 3.2 ~ 3.8 kgf/cm²
-        return Number((3.2 + factor * 0.6).toFixed(1));
-    }
+    return typeof val === 'number' && !isNaN(val) && val > 0 ? Number(val.toFixed(1)) : null;
 }
 
 /**
@@ -1905,7 +1849,7 @@ function renderDashboardSupply() {
 
                         if (f.key === 'minPress' || f.key === 'maxPress') {
                             const pVal = getBlockPressure(d, b, f.key);
-                            displayVal = pVal.toFixed(1);
+                            if (pVal !== null) displayVal = pVal.toFixed(1);
                         } else {
                             let val = typeof getNetFlow === 'function' ? getNetFlow(d, b, f.key) : undefined;
                             if (typeof val === 'number') {
@@ -2035,10 +1979,12 @@ function updateSupplySelectedBlockKpi(blockName, availableDates) {
 
         const pMin = getBlockPressure(d, blockName, 'minPress');
         const pMax = getBlockPressure(d, blockName, 'maxPress');
-        if (pMin < minP) minP = pMin;
-        if (pMax > maxP) maxP = pMax;
-        sumP += pMin;
-        pCount++;
+        if (pMin !== null) {
+            if (pMin < minP) minP = pMin;
+            sumP += pMin;
+            pCount++;
+        }
+        if (pMax !== null && pMax > maxP) maxP = pMax;
     });
 
     const avgDailySupply = supplyCount > 0 ? (totalSupply / supplyCount) : 0;
@@ -2071,48 +2017,44 @@ function updateSupplySelectedBlockKpi(blockName, availableDates) {
     }
     const targetDiffEl = document.getElementById('kpiMetricTargetDiff');
     if (targetDiffEl) {
-        if (targetData && typeof targetData.tNmf === 'number' && targetData.tNmf > 0) {
-            const reduction = avgMnf - targetData.tNmf;
-            if (reduction > 0) {
-                targetDiffEl.textContent = `목표 ${targetData.tNmf.toFixed(1)} m³/h (절감량: +${reduction.toFixed(1)} m³/h)`;
-                targetDiffEl.style.color = '#DC2626';
-            } else {
-                targetDiffEl.textContent = `목표 ${targetData.tNmf.toFixed(1)} m³/h (절감량: 달성 완료)`;
-                targetDiffEl.style.color = '#059669';
-            }
-        } else {
-            const estTarget = Math.max(0, avgMnf * 0.85);
-            const estReduction = avgMnf - estTarget;
-            targetDiffEl.textContent = `목표 ${estTarget.toFixed(1)} m³/h (절감량: +${estReduction.toFixed(1)} m³/h)`;
+        const t = targetData || {};
+        if (typeof t.reduction !== 'number') {
+            targetDiffEl.textContent = '목표 야간최소: 정해지지 않음';
             targetDiffEl.style.color = '#64748B';
+        } else if (t.reduction <= 0) {
+            targetDiffEl.textContent = '목표 달성 (절감할 양 없음)';
+            targetDiffEl.style.color = '#059669';
+        } else {
+            targetDiffEl.textContent = t.tNmf !== null ? `목표 ${t.tNmf.toFixed(1)} m³/h (절감량: ${t.reduction.toFixed(1)} m³/h)` : `목표절감량 ${t.reduction.toFixed(1)} m³/h`;
+            targetDiffEl.style.color = '#DC2626';
         }
     }
 
     // [카드 3] 관망 수압 현황 (하단: 평균 수압)
     const pressEl = document.getElementById('kpiMetricPressureRange');
     if (pressEl) {
-        const p1 = (minP < 900) ? minP.toFixed(1) : '2.1';
-        const p2 = (maxP > -900) ? maxP.toFixed(1) : '3.8';
-        pressEl.innerHTML = `${p1} ~ ${p2} <span class="m-unit">kgf/cm²</span>`;
+        const p1 = (minP < 900) ? minP.toFixed(1) : '-';
+        const p2 = (maxP > -900) ? maxP.toFixed(1) : '-';
+        pressEl.innerHTML = (p1 === '-' && p2 === '-') ? '-' : `${p1} ~ ${p2} <span class="m-unit">kgf/cm²</span>`;
     }
     const pressAvgEl = document.getElementById('kpiMetricPressureAvg');
     if (pressAvgEl) {
-        const val = (avgPress > 0 ? avgPress.toFixed(1) : '2.9');
-        pressAvgEl.textContent = `평균 ${val} kgf/cm² (적정 수압)`;
+        pressAvgEl.textContent = pCount > 0 ? `평균 ${avgPress.toFixed(1)} kgf/cm²` : '실측 수압 자료 없음';
     }
 
-    // [카드 4] 유수율 현황 (하단: 목표유수율 표기)
+    // [카드 4] 유수율 현황 (유수율 리포트의 가장 최근 달, 하단: 그 달 · 목표유수율)
     const yieldEl = document.getElementById('kpiMetricYieldRatio');
-    const currYieldVal = (targetData && typeof targetData.currYield === 'number') ? targetData.currYield : 84.2;
+    const yd = targetData || {};
     if (yieldEl) {
-        yieldEl.innerHTML = `${currYieldVal.toFixed(1)} <span class="m-unit">%</span>`;
+        yieldEl.innerHTML = typeof yd.currYield === 'number' ? `${yd.currYield.toFixed(1)} <span class="m-unit">%</span>` : '-';
     }
     const yieldTargetEl = document.getElementById('kpiMetricYieldTarget');
     if (yieldTargetEl) {
-        const targetRate = (targetData && typeof targetData.targetRatio === 'number') ? targetData.targetRatio : 85.0;
-        const isYieldAchieved = currYieldVal >= targetRate;
-        yieldTargetEl.textContent = `목표유수율: ${targetRate.toFixed(1)}% (${isYieldAchieved ? '✅ 달성' : '⚠️ 미달'})`;
-        yieldTargetEl.style.color = isYieldAchieved ? '#059669' : '#DC2626';
+        const tTxt = typeof yd.target === 'number' ? `목표 ${yd.target.toFixed(1)}%` : `목표 미정${yd.status ? ` (${yd.status})` : ''}`;
+        yieldTargetEl.textContent = typeof yd.currYield === 'number'
+            ? `${yd.month} · ${tTxt}${yd.isGood === null ? '' : yd.isGood ? ' (✅ 달성)' : ' (⚠️ 미달)'}`
+            : `유수율 자료 없음 · ${tTxt}`;
+        yieldTargetEl.style.color = typeof yd.isGood !== 'boolean' ? '#64748B' : yd.isGood ? '#059669' : '#DC2626';
     }
 
     // [카드 5] 수리 관련 결과 (상단: 총 누수적출 X건, 하단: 미수리 Y건)
@@ -2139,7 +2081,7 @@ function updateSupplySelectedBlockKpi(blockName, availableDates) {
 
     const yieldBadge = document.getElementById('kpiBlockYieldBadge');
     if (yieldBadge) {
-        if (targetData) {
+        if (targetData && targetData.isGood !== null) {
             yieldBadge.textContent = targetData.isGood ? '✅ 목표유수율 달성' : '⚠️ 목표유수율 미달';
             yieldBadge.style.display = 'inline-block';
         } else {
@@ -2231,7 +2173,7 @@ function renderSupplyAnalyticsChart(blockName, availableDates) {
 
     const yieldBadge = document.getElementById('chartYieldBadge');
     if (yieldBadge) {
-        if (targetData) {
+        if (targetData && targetData.isGood !== null) {
             yieldBadge.style.display = 'inline-block';
             if (targetData.isGood) {
                 yieldBadge.textContent = '✅ 목표유수율 달성';
