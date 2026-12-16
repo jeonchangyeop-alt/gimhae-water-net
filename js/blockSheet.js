@@ -780,6 +780,7 @@
         } else setTimeout(() => { fitStage(); maps.forEach(m => m.invalidateSize()); }, 60);
     }
     function init() {
+        document.addEventListener('gis-data-ready', () => { if (document.body.contains($('bsBlock')) && $('bsBlock').offsetParent) onShow(); });   // 이 화면에서 관망 자료를 기다리던 경우
         const sel = $('bsBlock');
         if (sel) sel.onchange = () => { if (sel.value) open(sel.value); };
         const base = $('bsBase');

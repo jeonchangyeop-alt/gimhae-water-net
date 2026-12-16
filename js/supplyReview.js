@@ -44,6 +44,7 @@ const SPIKE = 2.5, DROP = 0.2, PART_NB = 0.5, STUCK_X = 0.4, MNF_UP = 1.3, STUCK
             const v = (snap && snap.val && snap.val()) || {};
             const changed = JSON.stringify(v) !== JSON.stringify(decisions);
             decisions = v;
+            if (changed) window.__supplyReviewVer = (window.__supplyReviewVer || 0) + 1;   // 유수율 기억해 둔 값(app.js) 다시 계산
             try { localStorage.setItem(LS, JSON.stringify(decisions)); } catch (e) {}
             if (changed) refreshViews();
         });
@@ -61,6 +62,7 @@ const SPIKE = 2.5, DROP = 0.2, PART_NB = 0.5, STUCK_X = 0.4, MNF_UP = 1.3, STUCK
         const rec = use === null ? null : { b: canon(b), use: !!use, by, at: new Date().toISOString(), note: note || '' };
         (decisions[d] = decisions[d] || {});
         if (rec) decisions[d][keyOf(b)] = rec; else delete decisions[d][keyOf(b)];
+        window.__supplyReviewVer = (window.__supplyReviewVer || 0) + 1;
         try { localStorage.setItem(LS, JSON.stringify(decisions)); } catch (e) {}
         const db = getDb();
         if (db) {

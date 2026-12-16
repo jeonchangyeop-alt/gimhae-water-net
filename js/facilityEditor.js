@@ -427,6 +427,8 @@
             if (mm && mm.gisCanvasLayer) mm.gisCanvasLayer.redraw();
         }, 50);
     }
+    // 관망 자료가 뒤늦게 온 뒤(js/gisPack.js) 저장된 수정 내용을 지도에 다시 반영
+    document.addEventListener('gis-data-ready', () => { idIndex = null; applyAllToMap(); });
     function applyAllToMap() {
         new Set([...Object.keys(current), ...Object.keys(svEdits)]).forEach(fid => applyToMap(fid, false));
         redrawMap();

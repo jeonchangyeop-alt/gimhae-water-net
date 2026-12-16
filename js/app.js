@@ -12,6 +12,9 @@ let isEditMode = false;
 let currentWorkMode = 'ALL';
 let currentMainView = 'TOPOLOGY'; // 'TOPOLOGY' | 'DASHBOARD' | 'MAP'
 
+// 그래프·엑셀 도구가 뒤늦게 온 경우(index.html 맨 위): 유수율분석을 이미 열어 뒀으면 그래프를 다시 그림
+document.addEventListener('libs-ready', () => { if (currentMainView === 'DASHBOARD') window.onCloudDataRefreshed(); });
+
 // 클라우드 데이터 수신/동기화 시 자동 화면 리프레시 콜백
 window.onCloudDataRefreshed = function() {
     console.log("[App] 클라우드 최신 데이터가 반영되어 화면을 즉시 갱신합니다.");
@@ -23,7 +26,24 @@ window.onCloudDataRefreshed = function() {
     if (window.topologyManager) {
         window.topologyManager.render();
     }
+    warmYieldSeries();
 };
+// 자료가 오면 한가한 틈에 블록별 유수율을 미리 계산해 둠 → 유수율분석을 처음 열 때도 빠름 (2026-12-16)
+let _warmTimer = null;
+function warmYieldSeries() {
+    clearTimeout(_warmTimer);
+    const idle = window.requestIdleCallback ? (f) => window.requestIdleCallback(f, { timeout: 3000 }) : (f) => setTimeout(() => f({ timeRemaining: () => 6 }), 60);
+    _warmTimer = setTimeout(() => {
+        let names = [];
+        try { names = getAllYieldReportBlocks().slice(); } catch (e) { return; }
+        const step = (dl) => {
+            const t = performance.now();
+            do { const b = names.shift(); if (b) { try { getYieldBlockSeries(b); } catch (e) {} } } while (names.length && dl.timeRemaining() > 4 && performance.now() - t < 12);
+            if (names.length) idle(step);
+        };
+        idle(step);
+    }, 1200);
+}
 
 // 지도 초기화에 실패하면 빈 화면 대신 원인과 새로고침 버튼을 지도 위에 표시
 function showMapLoadError(detail) {
@@ -415,6 +435,23 @@ function renderDashboardOverview(monthKey = null) {
 
     // 7. 현재 활성화된 필터 적용
     applyOverviewFilter(currentOverviewFilter);
+
+    // 8. 수용가 부과량 자료(22MB)를 아직 안 받았으면 '불러오는 중'으로 두고, 받은 뒤 이 화면을 다시 계산 (2026-12-16)
+    if (!window.CONSUMER_CHARGE_DATA) {
+        markChargeLoading('<i class="fa-solid fa-spinner fa-spin"></i> 수용가 부과량 자료를 불러오는 중입니다…');
+        loadConsumerChargeData().then(d => {
+            const btn = document.querySelector('.dash-tab-btn.active');
+            if (!d) markChargeLoading('수용가 부과량 자료를 받지 못했습니다. 새로고침해 주세요.');
+            else if (currentMainView === 'DASHBOARD' && btn && btn.dataset.tab === 'dash-overview') renderDashboardOverview();
+        });
+    }
+}
+function markChargeLoading(msg) {
+    ['listChargeSurges', 'listChargeZeros', 'listChargeBlockDiffs'].forEach(id => { const el = document.getElementById(id); if (el) el.innerHTML = `<div class="ov-empty-msg">${msg}</div>`; });
+    ['countChargeSurgeList', 'countChargeZeroList', 'cardChargeBadge', 'kpiChargeTotalCount'].forEach(id => { const el = document.getElementById(id); if (el) el.textContent = '…'; });
+    const a = document.getElementById('badgeChargeSurgeCount'), b = document.getElementById('badgeChargeZeroCount');
+    if (a) a.textContent = '급증 …';
+    if (b) b.textContent = '0톤/급감 …';
 }
 
 /**
@@ -1374,7 +1411,8 @@ function jumpToGisMapBlock(blockName) {
 /**
  * 특이사항 엑셀 내보내기 (SheetJS 다중 시트)
  */
-function exportOverviewExcel() {
+async function exportOverviewExcel() {
+    await loadConsumerChargeData();
     if (typeof XLSX === 'undefined') {
         alert("XLSX 엑셀 라이브러리가 로드되지 않았습니다.");
         return;
@@ -1719,6 +1757,8 @@ function setupDraggableTable(viewport) {
 /**
  * [대시보드 탭 1] 공급량 데이터 현황 및 분석 (좌측 드래그 표 + 우측 상단 추천결과 + 우측 하단 차트)
  */
+const SUPPLY_FIRST_BLOCKS = 12;   // 먼저 그리는 블록 수 (큰 화면에서도 첫 화면을 채움: 12 × 4줄)
+let supplyTableToken = 0;
 function renderDashboardSupply() {
     let allDates = [];
     if (window.GlobalWaterData && window.GlobalWaterData.supplyData) {
@@ -1831,6 +1871,7 @@ function renderDashboardSupply() {
     const tbody = document.getElementById('supplyDailyTbody');
     if (tbody) {
         if (blocks.length === 0) {
+            supplyTableToken++;
             tbody.innerHTML = `<tr><td colspan="${activeDates.length + 2}" style="padding:40px; text-align:center; color:#94A3B8;">조건에 맞는 블록 데이터가 없습니다.</td></tr>`;
         } else {
             const fields = [
@@ -1840,8 +1881,9 @@ function renderDashboardSupply() {
                 { key: 'maxPress', name: '최대수압', cls: 'item-pmax', bold: false }
             ];
 
-            let html = '';
-            blocks.forEach(b => {
+            let html = '', headLen = 0;
+            blocks.forEach((b, bIdx) => {
+                if (bIdx === SUPPLY_FIRST_BLOCKS) headLen = html.length;
                 const isSelected = (b === currentSelectedSupplyBlock);
 
                 fields.forEach((f, fIdx) => {
@@ -1884,9 +1926,28 @@ function renderDashboardSupply() {
                 });
             });
 
-            tbody.innerHTML = html;
-            if (window.SupplyAudit && window.SupplyAudit.decorateSupplyTable) { try { window.SupplyAudit.decorateSupplyTable(); } catch (e) { console.warn('[SupplyAudit]', e); } }
-            if (window.MnfWatch && window.MnfWatch.refreshBadge) { try { window.MnfWatch.refreshBadge(); } catch (e) { console.warn('[MnfWatch]', e); } }
+            const decorate = () => {
+                if (window.SupplyAudit && window.SupplyAudit.decorateSupplyTable) { try { window.SupplyAudit.decorateSupplyTable(); } catch (e) { console.warn('[SupplyAudit]', e); } }
+                if (window.MnfWatch && window.MnfWatch.refreshBadge) { try { window.MnfWatch.refreshBadge(); } catch (e) { console.warn('[MnfWatch]', e); } }
+            };
+            // 표가 커서(약 1만 2천 칸) 화면에 보이는 앞쪽 블록부터 그리고, 나머지는 화면이 뜬 바로 뒤에 붙임 (2026-12-16 속도 개선)
+            //  표를 내려 둔 상태에서 다시 그릴 때는 위치가 튀지 않게 한 번에 그림
+            const vp = document.getElementById('supplyTableViewport');
+            const token = ++supplyTableToken;
+            if (vp && !vp._topWatch) { vp._topWatch = true; vp.addEventListener('scroll', () => { vp._top = vp.scrollTop; }, { passive: true }); }
+            if (headLen && vp && !vp._top && !document.hidden) {   // 지금 scrollTop 을 물으면 예전 표 배치를 통째로 다시 계산하므로 기억해 둔 값을 봄
+                tbody.innerHTML = html.slice(0, headLen);
+                requestAnimationFrame(() => setTimeout(() => {
+                    if (token !== supplyTableToken) return;
+                    tbody.insertAdjacentHTML('beforeend', html.slice(headLen));
+                    // 그 사이에 다른 블록을 골랐으면 그 블록으로 표시
+                    tbody.querySelectorAll('.sticky-col-1').forEach(td => td.classList.toggle('active', td.dataset.block === currentSelectedSupplyBlock));
+                    decorate();
+                }, 0));
+            } else {
+                tbody.innerHTML = html;
+                decorate();
+            }
         }
     }
 
@@ -2512,11 +2573,20 @@ function getAbnormalUsageInfo(c) {
  * 수용가 부과량 데이터 비동기 로드 함수
  * 1. window.CONSUMER_CHARGE_DATA (data/consumer_charge_data.js) 우선 참조 (file:/// 실행 시 CORS 문제 원천 해결)
  * 2. HTTP/HTTPS 서버 환경일 경우 fetch('data/consumer_charge_data.json') 시도
- * 3. 지연 로드(defer) 중일 경우 폴링 대기 및 동적 script fallback
+ * 3. 안 되면 data/consumer_charge_data.js 를 스크립트로 불러옴
  */
 async function loadConsumerChargeData() {
     if (consumerChargeData) return consumerChargeData;
-
+    // 화면을 열 때가 아니라 유수율분석을 처음 열 때 받음 (2026-12-16 속도 개선, 22MB). 여러 곳에서 불러도 한 번만
+    if (!_consumerChargeLoading) _consumerChargeLoading = fetchConsumerChargeData().then(d => {
+        _consumerChargeLoading = null;
+        if (d && !window.CONSUMER_CHARGE_DATA) window.CONSUMER_CHARGE_DATA = d;   // 대시보드 특이사항 계산이 이 이름으로 읽음
+        return d;
+    });
+    return _consumerChargeLoading;
+}
+let _consumerChargeLoading = null;
+async function fetchConsumerChargeData() {
     // 1. 이미 전역에 로드된 경우 (가장 빠름)
     if (window.CONSUMER_CHARGE_DATA) {
         consumerChargeData = window.CONSUMER_CHARGE_DATA;
@@ -2538,39 +2608,20 @@ async function loadConsumerChargeData() {
         }
     }
 
-    // 3. file:/// 환경 또는 fetch 실패 시: defer 로드 완료 대기 또는 동적 스크립트 주입
+    // 3. file:/// 환경 또는 fetch 실패 시: 스크립트 파일로 불러옴
     return new Promise((resolve) => {
-        let attempts = 0;
-        const maxAttempts = 30; // 100ms * 30 = 3초
-        const pollTimer = setInterval(() => {
-            attempts++;
-            if (window.CONSUMER_CHARGE_DATA) {
-                clearInterval(pollTimer);
-                consumerChargeData = window.CONSUMER_CHARGE_DATA;
-                console.log(`[ConsumerCharge] defer 스크립트 로드 완료: 버전 ${consumerChargeData.version}`);
-                resolve(consumerChargeData);
-                return;
-            }
-            if (attempts >= maxAttempts) {
-                clearInterval(pollTimer);
-                // 4. 동적 스크립트 주입 fallback
-                console.log("[ConsumerCharge] 동적 스크립트 로드 시도...");
-                const script = document.createElement('script');
-                script.src = 'data/consumer_charge_data.js';
-                script.onload = () => {
-                    consumerChargeData = window.CONSUMER_CHARGE_DATA || null;
-                    if (consumerChargeData) {
-                        console.log(`[ConsumerCharge] 동적 스크립트 로드 성공: 버전 ${consumerChargeData.version}`);
-                    }
-                    resolve(consumerChargeData);
-                };
-                script.onerror = (e) => {
-                    console.error("[ConsumerCharge] 데이터 로드 완전 실패:", e);
-                    resolve(null);
-                };
-                document.head.appendChild(script);
-            }
-        }, 100);
+        const script = document.createElement('script');
+        script.src = 'data/consumer_charge_data.js';
+        script.onload = () => {
+            consumerChargeData = window.CONSUMER_CHARGE_DATA || null;
+            if (consumerChargeData) console.log(`[ConsumerCharge] 스크립트 로드 성공: 버전 ${consumerChargeData.version}`);
+            resolve(consumerChargeData);
+        };
+        script.onerror = (e) => {
+            console.error("[ConsumerCharge] 데이터 로드 완전 실패:", e);
+            resolve(null);
+        };
+        document.head.appendChild(script);
     });
 }
 
@@ -3656,7 +3707,19 @@ let isYieldReportControlsInitialized = false;
 /**
  * 블록별 유수율 리포트 데이터 조회 (실제 클라우드 데이터 연동 + 검증 캐시 듀얼 엔진)
  */
+// 블록별 유수율 값은 자료(공급량·부과량·담당자 판단)가 바뀔 때까지 기억함 (2026-12-16 속도 개선, 예전에는 탭을 열 때마다 94개 블록을 다시 계산)
+let _yieldSeriesCache = new Map(), _yieldSeriesSrc = [];
 function getYieldBlockSeries(blockName) {
+    const g = window.GlobalWaterData || {};
+    const src = [g.supplyData, g.supplyDeps, g.chargeData, g.chargeDeps, window.VERIFIED_YIELD_DATA, window.SUPPLY_GAP_FILL, window.__supplyDataVer, window.__supplyReviewVer, window.SupplyReview];
+    if (src.some((x, i) => x !== _yieldSeriesSrc[i])) { _yieldSeriesCache = new Map(); _yieldSeriesSrc = src; }
+    let s = _yieldSeriesCache.get(blockName);
+    if (!s) { s = calcYieldBlockSeries(blockName); _yieldSeriesCache.set(blockName, s); }
+    const o = { supply: s.supply.slice(), billed: s.billed.slice(), yield: s.yield.slice(), mnf: s.mnf.slice() };
+    if (s.covered) o.covered = s.covered.slice();
+    return o;
+}
+function calcYieldBlockSeries(blockName) {
     if (!blockName) {
         return {
             supply: Array(18).fill(null),
@@ -3949,6 +4012,15 @@ function renderYieldMatrixTable() {
     if (!headEl || !bodyEl) return;
 
     const visibleMonths = YIELD_REPORT_MONTHS.slice(currentYieldStartIdx, currentYieldEndIdx + 1);
+
+    // 자료·기간이 그대로면 이미 그린 표를 그대로 두고 선택 블록만 바꿈 (2026-12-16 속도 개선)
+    getYieldBlockSeries(currentYieldSelectedBlock);   // 자료가 바뀌었으면 여기서 _yieldSeriesCache 가 새로 만들어짐
+    if (bodyEl._data === _yieldSeriesCache && bodyEl._range === `${currentYieldStartIdx}~${currentYieldEndIdx}` && bodyEl.rows.length > 1) {
+        bodyEl.querySelectorAll('tr').forEach(tr => tr.classList.toggle('active-block-row', tr.getAttribute('data-block') === currentYieldSelectedBlock));
+        return;
+    }
+    bodyEl._data = _yieldSeriesCache;
+    bodyEl._range = `${currentYieldStartIdx}~${currentYieldEndIdx}`;
 
     // 1. 헤더 생성
     let headHtml = '<tr>';

@@ -1264,6 +1264,7 @@
         }
     }
 
+    document.addEventListener('gis-data-ready', () => { if (on) renderPanel(); });   // 블록 목록
     window.NetAnalysis = {
         setView, onMapClick, run,
         isOn: () => on,

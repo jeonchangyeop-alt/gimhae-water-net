@@ -1707,6 +1707,7 @@
         document.addEventListener('pz-active-change', syncSelLayer);
         document.addEventListener('survey-photos-change', renderTaskList);
         let pzT = 0;
+        document.addEventListener('gis-data-ready', () => { index = null; renderTaskList(); redraw(); });
         document.addEventListener('pz-change', () => { setHint(); clearTimeout(pzT); pzT = setTimeout(renderTaskList, 60); });
         setTimeout(syncSelLayer, 0);
         $('svNetToggle') && $('svNetToggle').addEventListener('click', () => { if (window.NetManage) window.NetManage.toggleNetPanel(); });

@@ -14278,3 +14278,7 @@ body.theme-navy .pz-tv { color: #F8FAFC; }
 #elevHint { position: absolute; left: 50%; top: 74px; transform: translateX(-50%); z-index: 650; display: none; pointer-events: none; padding: 8px 14px; border-radius: 999px; background: rgba(15, 23, 42, .9); color: #FFFFFF; font-size: 13px; font-weight: 700; white-space: nowrap; max-width: calc(100% - 24px); box-sizing: border-box; }
 @media (max-width: 768px) { #elevHint { top: 56px; } }
 @media (min-width: 769px) { .main-content.side-panel-open #elevHint { left: calc((100% - var(--sp-w, 440px)) / 2); } }
+/* 관망 자료를 받는 동안 지도 위 안내 (2026-12-16, map.js _loadGisWhenReady) */
+.gis-loading-tip { position: absolute; left: 50%; bottom: 26px; transform: translateX(-50%); z-index: 900; padding: 8px 14px; border-radius: 999px; background: rgba(15, 23, 42, 0.86); color: #FFFFFF; font-size: 13px; font-weight: 700; white-space: nowrap; pointer-events: none; }
+.gis-loading-tip.err { pointer-events: auto; background: #B91C1C; }
+.gis-loading-tip button { margin-left: 8px; padding: 4px 10px; border: 0; border-radius: 6px; font-weight: 700; cursor: pointer; }

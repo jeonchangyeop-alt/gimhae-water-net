@@ -109,7 +109,7 @@ function computeSupplyGapFill() {
     const days = Object.keys(sd).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort();
     SUPPLY_GAP_FILL = {};
     SUPPLY_GAP_FILL_LOG = [];
-    if (days.length < 3) { window.SUPPLY_GAP_FILL = SUPPLY_GAP_FILL; return; }
+    if (days.length < 3) { window.SUPPLY_GAP_FILL = SUPPLY_GAP_FILL; window.__supplyDataVer = (window.__supplyDataVer || 0) + 1; return; }
     // 달력 (처음~마지막 날)
     const cal = [];
     const toKey = (dt) => `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
@@ -329,18 +329,29 @@ function getNetFlowOriginal(dateKey, blockName, field, includeAll, mode) {
 window.getNetFlowOriginal = getNetFlowOriginal;
 window.supplyFillInfo = supplyFillInfo;
 
-let activeNetFlowCache = null;
+// 한 번 계산한 순유량은 공급량 자료가 바뀔 때까지 기억함 (2026-12-16 속도 개선: 유수율분석 탭을 열 때마다 같은 값을 수만 번 다시 계산하던 것)
+//  블록 → 항목 번호 → 날짜 → 값. 자료·계통·나눠 채우기 표가 바뀌면 통째로 비움
+let nfStore = new Map(), nfSrc = [];
+const NF_FIELD = { totalSupply: 0, nightMin: 1, minPress: 2, maxPress: 3, accStart: 4, accEnd: 5 };
+function nfBucket(blockName, field, includeAll, mode) {
+    const g = window.GlobalWaterData;
+    if (nfSrc[0] !== g.supplyData || nfSrc[1] !== g.supplyDeps || nfSrc[2] !== SUPPLY_GAP_FILL || nfSrc[3] !== window.__supplyDataVer) {
+        nfStore = new Map();
+        nfSrc = [g.supplyData, g.supplyDeps, SUPPLY_GAP_FILL, window.__supplyDataVer];
+    }
+    const f = NF_FIELD[field];
+    if (f === undefined || (mode !== 'net' && mode !== 'source')) return null;
+    let a = nfStore.get(blockName);
+    if (!a) nfStore.set(blockName, a = []);
+    const k = f * 8 + (includeAll ? 4 : 0) + (mode === 'net' ? 2 : 0) + (GAP_FILL_OFF ? 1 : 0);
+    return a[k] || (a[k] = new Map());
+}
 
 /**
  * 넷플로우 캐시 실행 래퍼 (유수율 매트릭스 초고속 렌더링용)
  */
 function runWithNetFlowCache(fn) {
-    activeNetFlowCache = new Map();
-    try {
-        return fn();
-    } finally {
-        activeNetFlowCache = null;
-    }
+    return fn();   // 기억은 이제 getNetFlow 가 늘 함 (아래 nfBucket)
 }
 
 /**
@@ -365,9 +376,10 @@ function getNetFlow(dateKey, blockName, field = 'totalSupply', includeAll = fals
     if (blockName === '명동산단(중블록)') return getNetFlow(dateKey, '명동산단', field, includeAll, mode);
     if (/^한림([1-5])$/.test(blockName)) return getNetFlow(dateKey, '한림직결' + RegExp.$1, field, includeAll, mode);
 
-    const cacheKey = activeNetFlowCache ? `${GAP_FILL_OFF ? 'o|' : ''}${dateKey}|${blockName}|${field}|${includeAll}|${mode}` : null;
-    if (cacheKey && activeNetFlowCache.has(cacheKey)) {
-        return activeNetFlowCache.get(cacheKey);
+    const cache = nfBucket(blockName, field, includeAll, mode);
+    if (cache) {
+        const hit = cache.get(dateKey);
+        if (hit !== undefined || cache.has(dateKey)) return hit;
     }
 
     let originVal = window.GlobalWaterData.supplyData[dateKey]?.[blockName]?.[field];
@@ -377,7 +389,7 @@ function getNetFlow(dateKey, blockName, field = 'totalSupply', includeAll = fals
     const children = window.GlobalWaterData.supplyDeps[blockName] || [];
 
     if (field === 'minPress' || field === 'maxPress') {
-        if (cacheKey && activeNetFlowCache) activeNetFlowCache.set(cacheKey, originVal);
+        if (cache) cache.set(dateKey, originVal);
         return originVal;
     }
 
@@ -414,12 +426,12 @@ function getNetFlow(dateKey, blockName, field = 'totalSupply', includeAll = fals
     }
 
     if (!hasValidData || missingChild) {
-        if (cacheKey && activeNetFlowCache) activeNetFlowCache.set(cacheKey, undefined);
+        if (cache) cache.set(dateKey, undefined);
         return undefined;
     }
 
     const finalVal = field === 'nightMin' ? Number(totalVal.toFixed(1)) : totalVal;
-    if (cacheKey && activeNetFlowCache) activeNetFlowCache.set(cacheKey, finalVal);
+    if (cache) cache.set(dateKey, finalVal);
     return finalVal;
 }
 
@@ -869,7 +881,9 @@ window.refreshCloudInspector = refreshCloudInspector;
  */
 document.addEventListener('DOMContentLoaded', async () => {
     // 0. 로컬 시드(data/firebase_state.json) 우선 로드 (네트워크 지연/오프라인 방지 및 0.01초 초고속 시작)
-    if (!window.GlobalWaterData.supplyData || Object.keys(window.GlobalWaterData.supplyData).length === 0) {
+    //    이 기기에 지난번 받은 자료가 있으면 시드는 건너뜀 (바로 아래 BaseData.sync 가 그 자료를 먼저 보여 줌)
+    const cached = window.BaseData && window.BaseData.hasCache ? await window.BaseData.hasCache().catch(() => false) : false;
+    if (!cached && (!window.GlobalWaterData.supplyData || Object.keys(window.GlobalWaterData.supplyData).length === 0)) {
         try {
             const resp = await fetch('data/firebase_state.json');
             if (resp.ok) {

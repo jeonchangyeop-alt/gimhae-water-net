@@ -387,13 +387,19 @@
         return got;
     }
 
+    let cacheP = null, cacheUsed = false;
+    function cacheOnce() { return cacheP || (cacheP = loadCache().catch(() => false)); }
+    // 이 기기에 받아 둔 자료가 있는지: 있으면 처음 시드 파일(data/firebase_state.json, 8MB)을 받지 않음 (2026-12-16 속도 개선, js/cloudSync.js)
+    async function hasCache() { await cacheOnce(); return !!(legacy && legacy.state && legacy.state.supplyData && Object.keys(legacy.state.supplyData).length); }
+
     // 클라우드와 맞추기: 배포 기록(작음)만 읽고, 바뀐 묶음만 내려받음
     async function sync(opt) {
         opt = opt || {};
         if (syncing) return syncing;
         syncing = (async () => {
             snapshotSeed();
-            const fromCache = await loadCache();
+            const fromCache = (await cacheOnce()) && !cacheUsed;
+            cacheUsed = true;
             if (fromCache) apply({ quiet: false });
             const db = cloud();
             if (!db) { setStatus('normal', '클라우드 연결 없음'); return { ok: false, err: '클라우드 연결 없음' }; }
@@ -768,10 +774,10 @@
     }
 
     window.BaseData = {
-        putCharge, sync, deploy, addFiles, discard, compose,
+        putCharge, sync, hasCache, deploy, addFiles, discard, compose,
         wmBlockName, readSupplyFile, readChargeFile, readRepairFile, readTargetFile, parseRepairDate,
         pendingSummary, pendingCount,
         _state: () => ({ legacy, legacyMeta, parts, partsMeta, pending, seed }),
-        _resetCache: async () => { for (const k of ((await idbKeys()) || [])) await idbDel(k); legacy = null; parts = {}; partsMeta = {}; loadedCache = false; }
+        _resetCache: async () => { for (const k of ((await idbKeys()) || [])) await idbDel(k); legacy = null; parts = {}; partsMeta = {}; loadedCache = false; cacheP = null; cacheUsed = false; }
     };
 })();

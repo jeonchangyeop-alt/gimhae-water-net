@@ -3372,13 +3372,7 @@ class WaterMapManager {
             window.GIMHAE_DEFAULT_GIS_DATA = window.GIMHAE_GIS_DATA;
             this.loadGisDataset(window.GIMHAE_GIS_DATA);
         } else {
-            this.renderAllFacilities();
-            window.addEventListener('load', () => {
-                if (window.GIMHAE_GIS_DATA && !this.gisDataLoaded) {
-                    window.GIMHAE_DEFAULT_GIS_DATA = window.GIMHAE_GIS_DATA;
-                    this.loadGisDataset(window.GIMHAE_GIS_DATA);
-                }
-            });
+            this._loadGisWhenReady();
         }
 
         this.initRoadviewKeyboardNav();
@@ -3469,9 +3463,40 @@ class WaterMapManager {
     }
 
     /**
+     * 관망 자료(js/gisPack.js)가 뒤에서 다 오면 지도에 올림 (2026-12-16). 그때까지는 메뉴·배경지도를 먼저 쓸 수 있음
+     */
+    _loadGisWhenReady() {
+        const ready = window.GisPack ? window.GisPack.ready : Promise.resolve(null);
+        const box = this.map.getContainer(), tip = document.createElement('div');
+        tip.className = 'gis-loading-tip';
+        tip.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> 관망 자료를 불러오는 중입니다…';
+        box.appendChild(tip);
+        let moved = false;
+        const onMove = () => { moved = true; };   // 기다리는 동안 사용자가 지도를 움직였으면 그 자리를 지킴
+        ['pointerdown', 'wheel'].forEach(t => box.addEventListener(t, onMove, { passive: true }));
+        this._gisWaiting = true;
+        ready.then(async (g) => {
+            this._gisWaiting = false;
+            ['pointerdown', 'wheel'].forEach(t => box.removeEventListener(t, onMove));
+            g = g || window.GIMHAE_GIS_DATA;
+            if (!g) { tip.innerHTML = '관망 자료를 불러오지 못했습니다. <button type="button" onclick="location.reload()">새로고침</button>'; tip.classList.add('err'); return; }
+            if (!this.gisDataLoaded) {
+                const keep = moved ? { c: this.map.getCenter(), z: this.map.getZoom() } : null;
+                window.GIMHAE_DEFAULT_GIS_DATA = g;
+                this.loadGisDataset(g);
+                if (keep) this.map.setView(keep.c, keep.z, { animate: false });
+                else if (box.offsetWidth > 50) this.fitGisBounds();
+            }
+            tip.remove();
+            document.dispatchEvent(new CustomEvent('gis-data-ready'));   // 자료를 기다리던 화면(수정 내용 반영·블록 목록 등)
+        });
+    }
+
+    /**
      * 전체 시설물 렌더링 (현재 작업 모드 반영)
      */
     renderAllFacilities() {
+        if (this._gisWaiting) return;   // 관망 자료를 받는 중에는 견본 시설을 그리지 않음
         // 실제 GIS 데이터셋(8대 레이어)이 이미 로드되었거나 전역에 존재할 경우 샘플데이터로 덮어쓰지 않음
         if (this.gisDataLoaded || window.GIMHAE_GIS_DATA) {
             if (!this.gisDataLoaded && window.GIMHAE_GIS_DATA) {

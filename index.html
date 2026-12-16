@@ -9,21 +9,32 @@
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" onerror="this.onerror=null;this.href='https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css';"/>
     <!-- FontAwesome 아이콘 -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"/>
+    <!-- 관망 자료는 맨 먼저 받기 시작 (푸는 곳: js/gisPack.js). ?v= 는 파일 내용 번호 - build_gis_pack.py --write 가 바꿈 -->
+    <script>window.__gisPackUrl = 'data/gimhae_gis_pack.json?v=c82be797'; window.__gisPackReq = location.protocol === 'file:' ? null : fetch(window.__gisPackUrl, { cache: 'force-cache' }).catch(function () { return null; });</script>
     <!-- Firebase App & Realtime Database SDK (v8 compat) -->
     <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
     <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-database.js"></script>
     <!-- JSZip (클라우드 압축 페이로드 해제) -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
-    <!-- SheetJS (Excel 파싱) -->
-    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-    <!-- PDF.js (PDF 문서 클라이언트 고속 텍스트 추출 및 압축) -->
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
-    <!-- Chart.js 및 플러그인 (유량 분석 차트 & 누수수리 어노테이션) -->
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0"></script>
-    <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.0.1"></script>
+    <!-- 엑셀(SheetJS)·PDF(PDF.js)·그래프(Chart.js + 숫자표시·기준선) 도구: 화면을 막지 않고 뒤에서 차례대로 불러옴 (2026-12-16 속도 개선) -->
+    <script>
+        (function (urls) {
+            urls.forEach(function (u, i) {
+                var s = document.createElement('script');
+                s.src = u; s.async = false;
+                if (i === urls.length - 1) s.onload = s.onerror = function () { window.__libsReady = true; document.dispatchEvent(new CustomEvent('libs-ready')); };
+                document.head.appendChild(s);
+            });
+        })([
+            'https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js',
+            'https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0',
+            'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js',
+            'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js',
+            'https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.0.1'
+        ]);
+    </script>
     <!-- 커스텀 스타일 -->
-    <link rel="stylesheet" href="css/style.css?v=20261216J">
+    <link rel="stylesheet" href="css/style.css?v=20261216K">
     <link rel="stylesheet" href="css/chargeReview.css?v=20261216B">
 </head>
 <body>
@@ -3246,15 +3257,13 @@
 <script src="js/topologyData.js?v=20261112f"></script>
 <script src="js/topologyCanvas.js?v=20261215A"></script>
 <script src="js/sampleData.js?v=20261112f"></script>
-<script src="js/cloudSync.js?v=20261214D"></script>
-<script src="js/baseData.js?v=20261215A"></script>
+<script src="js/cloudSync.js?v=20261216A"></script>
+<script src="js/baseData.js?v=20261216A"></script>
 <script src="js/imageCompressor.js?v=20261213A"></script>
 <script src="js/offlineStore.js?v=20261112f"></script>
-<!-- 김해시 실제 관망 GIS 공간데이터셋 (WGS84 변환) -->
-<script src="data/gimhae_gis_dataset.js?v=20261201C"></script>
-<script src="js/map.js?v=20261216H"></script>
-<!-- 수용가 부과량 데이터 (file:// 환경 CORS 차단 방지 및 고속 로드) -->
-<script defer src="data/consumer_charge_data.js"></script>
+<!-- 김해시 실제 관망 GIS 공간데이터셋 (data/gimhae_gis_dataset.js 를 작게 묶은 것을 뒤에서 받아 풂) -->
+<script src="js/gisPack.js?v=20261216A"></script>
+<script src="js/map.js?v=20261216I"></script>
 <!-- 1. 유량 및 유수율 관리(수정작업) 100% 검증 기준 데이터셋 -->
 <script src="js/verifiedYieldData.js?v=20261121C"></script>
 <!-- 4. 목표유수율 관리 기준 데이터셋 & 분석 모듈 -->
@@ -3262,7 +3271,7 @@
 <script src="js/targetManager.js?v=20261121C"></script>
 <!-- 9. 기준 및 근거 AI 어시스턴트 (노트북LM Grounded Engine) -->
 <script src="js/standardsLm.js?v=20261113Q"></script>
-<script src="js/facilityEditor.js?v=20261216A"></script>
+<script src="js/facilityEditor.js?v=20261216B"></script>
 <script src="js/floatDrag.js?v=20261130B"></script>
 <script src="js/editSession.js?v=20261212A"></script>
 <script src="js/fieldAdd.js?v=20261212C"></script>
@@ -3273,22 +3282,22 @@
 <script src="js/blockInfo.js?v=20261215A"></script>
 <script src="js/shpExport.js?v=20261212B"></script>
 <script src="js/netManage.js?v=20261215C"></script>
-<script src="js/surveyTargets.js?v=20261216I"></script>
+<script src="js/surveyTargets.js?v=20261216J"></script>
 <script src="js/pressureSurvey.js?v=20261216B"></script>
 <script src="js/surveyPhotos.js?v=20261216A"></script>
 <script src="js/layerApply.js?v=20261212B"></script>
 <script src="js/origExport.js?v=20261215D"></script>
 <script src="js/modernManage.js?v=20261202G"></script>
-<script src="js/supplyAudit.js?v=20261214C"></script>
-<script src="js/supplyReview.js?v=20261211C"></script>
+<script src="js/supplyAudit.js?v=20261216A"></script>
+<script src="js/supplyReview.js?v=20261216A"></script>
 <script src="js/mnfWatch.js?v=20261203E"></script>
-<script src="js/blockSheet.js?v=20261212E"></script>
+<script src="js/blockSheet.js?v=20261216A"></script>
 <script src="js/blockNotice.js?v=20261214A"></script>
-<script src="js/netAnalysis.js?v=20261204B"></script>
+<script src="js/netAnalysis.js?v=20261216A"></script>
 <script src="js/navGo.js?v=20261211A"></script>
 <script src="js/elevPick.js?v=20261216B"></script>
 <script src="js/chargeReview.js?v=20261216C"></script>
-<script src="js/app.js?v=20261216B"></script>
+<script src="js/app.js?v=20261216C"></script>
 
 <script>
     // 카카오톡 인앱 브라우저 감지 시 안내 및 크롬 전환

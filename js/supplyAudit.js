@@ -22,7 +22,8 @@
     const $ = (id) => document.getElementById(id);
     const esc = (v) => String(v === undefined || v === null ? '' : v).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
     const has = (v) => typeof v === 'number' && !isNaN(v);
-    const fmt = (v, d) => (has(v) ? Number(v).toLocaleString(undefined, { maximumFractionDigits: d === undefined ? 0 : d }) : '-');
+    const NF = {};   // 숫자 모양 도구는 한 번만 만듦 (toLocaleString 에 옵션을 주면 부를 때마다 새로 만들어 느림)
+    const fmt = (v, d) => (has(v) ? (NF[d || 0] || (NF[d || 0] = new Intl.NumberFormat(undefined, { maximumFractionDigits: d || 0 }))).format(Number(v)) : '-');
     const months = () => (typeof YIELD_REPORT_MONTHS !== 'undefined' ? YIELD_REPORT_MONTHS : []);
     // 보정 목록·내역 창용 달 목록 = 유수율 리포트 달 + 그 뒤 공급량 일자료가 있는 달까지 (2026-12-14 사용자 요청:
     //  부과량이 없어 유수율은 26년 9월까지지만 공급량은 최신까지 있으므로 보정 내역도 최신까지)
@@ -175,6 +176,17 @@
         };
     }
 
+    // 자료가 바뀔 때까지 요약만 기억 (2026-12-16 속도 개선: 표를 열 때마다 94개 블록의 모든 날을 다시 따지던 것)
+    let memo = new Map(), memoSrc = [];
+    function remember(key, calc) {
+        const g = window.GlobalWaterData || {};
+        const src = [g.supplyData, g.supplyDeps, window.SUPPLY_GAP_FILL, window.__supplyDataVer, window.__supplyReviewVer, window.VERIFIED_YIELD_DATA];
+        if (src.some((x, i) => x !== memoSrc[i])) { memo = new Map(); memoSrc = src; }
+        if (!memo.has(key)) memo.set(key, calc());
+        return memo.get(key);
+    }
+    const brief = (a) => ({ source: a.source, excluded: a.excluded, mnfExcluded: a.mnfExcluded, used: a.used, total: a.total, reason: a.reason });
+
     // ───────────────────────── 유수율 리포트 표에 표시 ─────────────────────────
     function decorateMatrix() {
         const body = $('yieldMatrixBody');
@@ -189,7 +201,7 @@
             cells.forEach((td, k) => {
                 const label = ms[currentYieldStartIdx + k] && ms[currentYieldStartIdx + k].label;
                 if (!label) return;
-                const a = auditMonth(block, label, { light: true, inCache: true });
+                const a = remember('m|' + block + '|' + label, () => brief(auditMonth(block, label, { light: true, inCache: true })));
                 td.dataset.saBlock = block;
                 td.dataset.saMonth = label;
                 td.classList.add('sa-cell');
@@ -432,10 +444,12 @@
         if (!tbody || !R.dates.length) return;
         const t0 = performance.now();
         let nBlk = 0;
+        const rk = `d|${R.dates[0]}|${R.dates[R.dates.length - 1]}|${R.dates.length}|`;
         const run = () => tbody.querySelectorAll('td.sticky-col-1[data-block]:not([data-sub])').forEach(td => {
             const b = td.dataset.block;
             const tr1 = td.parentElement, tr2 = tr1.nextElementSibling;
             const a = auditDates(b, R.dates, { inCache: true });
+            remember(rk + b, () => brief(a));
             if (a.excluded || a.mnfExcluded) nBlk++;
             const cells1 = tr1.querySelectorAll('td.date-col'), cells2 = tr2 ? tr2.querySelectorAll('td.date-col') : [];
             a.rows.forEach((x, i) => {
@@ -450,7 +464,7 @@
         // 버튼 숫자는 전체 94개 블록 기준
         if (btnN) {
             let n = 0;
-            const all = () => R.blocks.forEach(b => { const a = auditDates(b, R.dates, { inCache: true }); if (a.excluded || a.mnfExcluded) n++; });
+            const all = () => R.blocks.forEach(b => { const a = remember(rk + b, () => brief(auditDates(b, R.dates, { inCache: true }))); if (a.excluded || a.mnfExcluded) n++; });
             if (window.runWithNetFlowCache) window.runWithNetFlowCache(all); else all();
             btnN.textContent = n ? `${n}개 블록` : '없음';
             btnN.classList.toggle('zero', !n);
@@ -634,8 +648,7 @@
     }
     // 버튼 숫자: 보정이 있었던 블록·월 개수
     function updateReviewBadges(items, nGroups) {
-        const its = items || collectFixes().items;
-        const n = nGroups !== undefined ? nGroups : new Set(its.map(it => it.b + '|' + it.mo)).size;
+        const n = nGroups !== undefined ? nGroups : remember('fixes', () => new Set((items || collectFixes().items).map(it => it.b + '|' + it.mo)).size);
         document.querySelectorAll('.sa-rv-n').forEach(el => { el.textContent = n ? `${n}건` : '없음'; el.classList.toggle('zero', !n); });
     }
     let badgeTimer = null;
