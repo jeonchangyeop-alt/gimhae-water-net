@@ -708,7 +708,7 @@
         sec.style.display = 'block';
         const title = document.getElementById('surveySectionTitle');
         const isDraft = !!f._draft;
-        if (title) title.textContent = isDraft ? '등록 기록 (등록자 · 메모 · 사진)' : '수정 기록 (수정자 · 메모 · 사진)';
+        if (title) title.textContent = isDraft ? '등록 기록 (등록자 · 메모 · 사진)' : (document.body.classList.contains('sv-ph-on') ? '수정 기록 (수정자 · 메모)' : '수정 기록 (수정자 · 메모 · 사진)');
         const dyn = document.getElementById('dynamicSurveyFields');
         if (dyn) dyn.innerHTML = '';
         const surveyor = document.getElementById('inputSurveyor');

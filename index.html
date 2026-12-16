@@ -23,8 +23,8 @@
     <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0"></script>
     <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.0.1"></script>
     <!-- 커스텀 스타일 -->
-    <link rel="stylesheet" href="css/style.css?v=20261215E">
-    <link rel="stylesheet" href="css/chargeReview.css?v=20261215N">
+    <link rel="stylesheet" href="css/style.css?v=20261216E">
+    <link rel="stylesheet" href="css/chargeReview.css?v=20261216B">
 </head>
 <body>
 
@@ -1884,7 +1884,7 @@
                         </div>
                     </div>
 
-                    <!-- 9. 부과 수용가 (3대 소분류) -->
+                    <!-- 9. 부과 수용가 (다량 수용가 별표 + 블록별) -->
                     <div class="glc-layer-group" id="grpLayer_billing">
                         <div class="glc-layer-row">
                             <label class="glc-layer-item">
@@ -1893,49 +1893,23 @@
                                 <span class="glc-name" id="billingLayerName">부과량(26년 1월)</span>
                                 <span class="glc-count-badge" id="cntLayer_billing">55,699</span>
                             </label>
-                            <button type="button" class="glc-expand-btn" data-target="glcSub_billing" title="수용가 소분류 및 심볼 크기 설정 펼치기">
+                            <button type="button" class="glc-expand-btn" data-target="glcSub_billing" title="다량 수용가·블록별 목록 펼치기">
                                 <i class="fa-solid fa-chevron-down"></i>
                             </button>
                         </div>
                         <div class="glc-sub-panel" id="glcSub_billing" style="display:none;">
-                            <!-- 일반 수용가 -->
+                            <!-- 다량 수용가: 블록 색 점 위에 겹치는 별표, 따로 켜고 끔 (일반·폐전 구분은 2026-12-16 없앰) -->
                             <div class="glc-sub-item">
                                 <div class="glc-sub-header">
-                                    <label class="glc-sub-label">
-                                        <input type="checkbox" class="glc-sub-checkbox" checked data-group="billing" data-subtype="normal">
-                                        <span class="glc-sub-dot" style="background:#10B981;"></span>
-                                        <span class="glc-sub-title">일반 수용가</span>
+                                    <label class="glc-sub-label" title="아래에서 켜 둔 블록의 다량 수용가에만 별표를 겹쳐 보여 줍니다.">
+                                        <input type="checkbox" class="glc-sub-checkbox" checked id="chkBillingBulk" data-group="billing" data-subtype="bulk">
+                                        <span class="bb-star">★</span>
+                                        <span class="glc-sub-title">다량 수용가 (300m³↑·32mm↑)</span>
                                     </label>
-                                    <span class="glc-sub-badge">53,068</span>
+                                    <span class="glc-sub-badge" id="cntBillingBulk">1,885</span>
                                 </div>
-                                
                             </div>
-
-                            <!-- 다량 수용가 -->
-                            <div class="glc-sub-item">
-                                <div class="glc-sub-header">
-                                    <label class="glc-sub-label">
-                                        <input type="checkbox" class="glc-sub-checkbox" checked data-group="billing" data-subtype="bulk">
-                                        <span class="glc-sub-dot" style="background:#8B5CF6;"></span>
-                                        <span class="glc-sub-title">다량 수용가 (300m³↑)</span>
-                                    </label>
-                                    <span class="glc-sub-badge">1,885</span>
-                                </div>
-                                
-                            </div>
-
-                            <!-- 폐전 수용가 -->
-                            <div class="glc-sub-item">
-                                <div class="glc-sub-header">
-                                    <label class="glc-sub-label">
-                                        <input type="checkbox" class="glc-sub-checkbox" checked data-group="billing" data-subtype="closed">
-                                        <span class="glc-sub-dot" style="background:#94A3B8;"></span>
-                                        <span class="glc-sub-title">폐전 수용가</span>
-                                    </label>
-                                    <span class="glc-sub-badge">746</span>
-                                </div>
-
-                            </div>
+                            <!-- 아래 블록별 목록은 js/chargeReview.js renderLayerSub 가 넣음 -->
                         </div>
                     </div>
 
@@ -3273,7 +3247,7 @@
 <script src="js/offlineStore.js?v=20261112f"></script>
 <!-- 김해시 실제 관망 GIS 공간데이터셋 (WGS84 변환) -->
 <script src="data/gimhae_gis_dataset.js?v=20261201C"></script>
-<script src="js/map.js?v=20261215C"></script>
+<script src="js/map.js?v=20261216E"></script>
 <!-- 수용가 부과량 데이터 (file:// 환경 CORS 차단 방지 및 고속 로드) -->
 <script defer src="data/consumer_charge_data.js"></script>
 <!-- 1. 유량 및 유수율 관리(수정작업) 100% 검증 기준 데이터셋 -->
@@ -3283,19 +3257,20 @@
 <script src="js/targetManager.js?v=20261121C"></script>
 <!-- 9. 기준 및 근거 AI 어시스턴트 (노트북LM Grounded Engine) -->
 <script src="js/standardsLm.js?v=20261113Q"></script>
-<script src="js/facilityEditor.js?v=20261215A"></script>
+<script src="js/facilityEditor.js?v=20261216A"></script>
 <script src="js/floatDrag.js?v=20261130B"></script>
 <script src="js/editSession.js?v=20261212A"></script>
 <script src="js/fieldAdd.js?v=20261212C"></script>
 <script src="js/layerEdit.js?v=20261215A"></script>
 <script src="js/qgEdit.js?v=20261212C"></script>
-<script src="js/qgSelect.js?v=20261212B"></script>
+<script src="js/qgSelect.js?v=20261216A"></script>
 <script src="js/changeLog.js?v=20261212A"></script>
 <script src="js/blockInfo.js?v=20261215A"></script>
 <script src="js/shpExport.js?v=20261212B"></script>
 <script src="js/netManage.js?v=20261215C"></script>
-<script src="js/surveyTargets.js?v=20261215B"></script>
-<script src="js/pressureSurvey.js?v=20261213A"></script>
+<script src="js/surveyTargets.js?v=20261216D"></script>
+<script src="js/pressureSurvey.js?v=20261216A"></script>
+<script src="js/surveyPhotos.js?v=20261216A"></script>
 <script src="js/layerApply.js?v=20261212B"></script>
 <script src="js/origExport.js?v=20261215D"></script>
 <script src="js/modernManage.js?v=20261202G"></script>
@@ -3306,8 +3281,8 @@
 <script src="js/blockNotice.js?v=20261214A"></script>
 <script src="js/netAnalysis.js?v=20261204B"></script>
 <script src="js/navGo.js?v=20261211A"></script>
-<script src="js/chargeReview.js?v=20261215M"></script>
-<script src="js/app.js?v=20261215E"></script>
+<script src="js/chargeReview.js?v=20261216C"></script>
+<script src="js/app.js?v=20261216A"></script>
 
 <script>
     // 카카오톡 인앱 브라우저 감지 시 안내 및 크롬 전환

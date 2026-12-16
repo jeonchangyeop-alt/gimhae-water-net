@@ -996,6 +996,74 @@ function gisPolylabel(ring, precision = 2) {
  * 새 레이어는 여기 한 줄을 더하면 되고, 한 줄이 없어도 레이어 창에 체크박스가 있고 gisData[레이어키] 자료가 있으면
  * 첫 항목 모양(lat·lng → 점, 좌표 배열 → 선)으로 알아내 점은 점으로, 선은 선으로 편집됩니다.
  */
+/**
+ * 휴대폰 선택 도구(현장조사 [지도에서 선택]·편집 막대 선택)에서 한 손으로 지도 옮기기 (2026-12-16 사용자 요청)
+ * 손가락을 HOLD_MS 동안 가만히 누르고 있으면(진동 + '지도 이동' 표시) 그 손가락으로 끄는 동안 지도가 움직임. 바로 끌면 예전처럼 사각형 선택
+ * 도구의 포인터 처리에서 down/move/up 을 부르고, move·up 이 true 면 도구는 그 움직임을 무시함
+ */
+const GIS_HOLD_MS = 600;
+window.gisHoldPan = function (map) {
+    const c = map.getContainer();
+    let timer = 0, w = null, st = null, el = null;
+    const show = (x, y, on) => {
+        if (!el) { el = document.createElement('div'); el.className = 'gis-hold-pan'; el.innerHTML = '<i></i><span><i class="fa-solid fa-up-down-left-right"></i> 지도 이동</span>'; }
+        if (el.parentNode !== c) c.appendChild(el);
+        const r = c.getBoundingClientRect();
+        el.style.left = (x - r.left) + 'px'; el.style.top = (y - r.top) + 'px';
+        el.classList.toggle('on', on);
+    };
+    const hide = () => { if (el && el.parentNode) el.remove(); };
+    const end = () => {
+        clearTimeout(timer); timer = 0; w = null;
+        const s = st; st = null;
+        hide();
+        c.classList.remove('gis-mid-panning');
+        if (s && s.moved) map.fire('moveend');
+        return !!s;
+    };
+    return {
+        down(e, onStart) {
+            end();
+            if (e.pointerType === 'mouse') return;
+            w = { id: e.pointerId, x: e.clientX, y: e.clientY };
+            show(w.x, w.y, false);
+            timer = setTimeout(() => {
+                timer = 0;
+                if (!w) return;
+                st = { id: w.id, x: w.x, y: w.y, moved: false };
+                if ((map._panAnim && map._panAnim._inProgress) || map._flyToFrame) map.stop();
+                try { c.setPointerCapture(st.id); } catch (er) {}
+                try { if (navigator.vibrate) navigator.vibrate(35); } catch (er) {}
+                c.classList.add('gis-mid-panning');
+                show(st.x, st.y, true);
+                if (onStart) onStart();
+            }, GIS_HOLD_MS);
+        },
+        move(e) {
+            if (st && e.pointerId === st.id) {
+                const dx = e.clientX - st.x, dy = e.clientY - st.y;
+                if (!dx && !dy) return true;
+                st.x = e.clientX; st.y = e.clientY;
+                if (!st.moved) { st.moved = true; map.fire('movestart'); }
+                map._rawPanBy(L.point(-dx, -dy));
+                map.fire('move');
+                show(st.x, st.y, true);
+                return true;
+            }
+            if (w && e.pointerId === w.id) { w.x = e.clientX; w.y = e.clientY; }
+            return false;
+        },
+        up(e) {
+            if (st && e.pointerId !== st.id) return false;
+            return end();
+        },
+        cancel: end,
+        active: () => !!st
+    };
+};
+// 레이어 기본 순서 (위 → 아래 = 지도에서 위 → 아래). 레이어 창 줄 id 는 'grpLayer_'+키
+const GLC_ORDER_DEF = ['reservoirs', 'boosters', 'meters', 'fieldLeaks', 'billing', 'valves', 'pipesLm', 'pipesLm2', 'servicePipes', 'blocks'];
+const BULK_STAR = Array.from({ length: 10 }, (_, k) => { const a = -Math.PI / 2 + k * Math.PI / 5; return [Math.cos(a), Math.sin(a)]; });   // 다량 수용가 별 꼭짓점
 const GIS_EDIT_LAYERS = [
     { layer: 'pipesLm', data: 'pipesLm', prefix: 'LM-', grid: 'spatialIndexLm', name: '상수관로(LM)', geom: 'line', add: 'lm' },
     { layer: 'pipesLm2', data: 'pipesLm2', prefix: 'LM2-', grid: 'spatialIndexLm2', name: '상수관로(LM2)', geom: 'line' },
@@ -1571,6 +1639,96 @@ function initGisCanvasLayerClass() {
             return sprite;
         },
 
+        // 시설 마커(정수·배수지·가압장·유량계)를 관로·밸브보다 아래 순서로 두었을 때: 심볼은 여기서 그리고 DOM 마커는 투명하게 두어 누르기만 받음
+        _drawFacs: function (ctx, k, o) {
+            const mm = window.mapManager, g = mm.layers[k], fs = (mm.symbolSizes && mm.symbolSizes.facilities) || {};
+            if (!g || !mm.map.hasLayer(g)) return;
+            const s = k === 'meters' ? Math.round((fs.meters || 5.5) * 2.6) : +(fs[k] || (k === 'reservoirs' ? 24 : 22));
+            g.eachLayer(m => {
+                const ll = m._latlng;
+                if (!ll || ll.lat < o.minLat || ll.lat > o.maxLat || ll.lng < o.minLng || ll.lng > o.maxLng) return;
+                const p = o.toLocal(ll), t = k === 'meters' ? 'SA117' : k === 'boosters' ? 'SA206' : m._resCde;
+                if (!o.bearingRad) { drawFacilitySymbolCanvas(ctx, t, p.x, p.y, s); return; }
+                ctx.save();
+                ctx.translate(p.x, p.y); ctx.rotate(-o.bearingRad);
+                drawFacilitySymbolCanvas(ctx, t, 0, 0, s);
+                ctx.restore();
+            });
+        },
+        // 블록경계를 다른 레이어 사이에 두었을 때: 블록 폴리곤의 지금 모양(색·굵기·투명도·점선)을 그대로 읽어 그림
+        _drawBlocks: function (ctx, o) {
+            const mm = window.mapManager, g = mm.layers.blocks;
+            if (!g || !mm.map.hasLayer(g)) return;
+            const one = (poly) => {
+                let c = poly._gisNc;
+                if (!c || c.src !== poly._latlngs) {
+                    // 정규 좌표(0~1)로 한 번만 바꿔 둠
+                    const rings = [], walk = (a) => { if (!a.length) return; if (Array.isArray(a[0])) a.forEach(walk); else { const f = new Float64Array(a.length * 2); a.forEach((ll, i) => { const q = mm.map.project(ll, 0); f[i * 2] = q.x / 256; f[i * 2 + 1] = q.y / 256; }); rings.push(f); } };
+                    walk(poly._latlngs);
+                    c = poly._gisNc = { src: poly._latlngs, rings, b: poly.getBounds() };
+                }
+                const b = c.b;
+                if (b.getNorth() < o.minLat || b.getSouth() > o.maxLat || b.getEast() < o.minLng || b.getWest() > o.maxLng) return;
+                const path = new Path2D(), st = poly.options;
+                c.rings.forEach(f => {
+                    let lx = f[0] * o.scale - o.originX, ly = f[1] * o.scale - o.originY;
+                    path.moveTo(lx, ly);
+                    for (let j = 2; j < f.length; j += 2) {
+                        const x = f[j] * o.scale - o.originX, y = f[j + 1] * o.scale - o.originY, dx = x - lx, dy = y - ly;
+                        if (dx * dx + dy * dy < o.minSegDistSq) continue;
+                        path.lineTo(x, y); lx = x; ly = y;
+                    }
+                    path.closePath();
+                });
+                ctx.globalAlpha = +st.fillOpacity; ctx.fillStyle = st.fillColor || st.color; ctx.fill(path, 'evenodd');
+                ctx.globalAlpha = +st.opacity; ctx.strokeStyle = st.color; ctx.lineWidth = +st.weight;
+                ctx.setLineDash(st.dashArray ? String(st.dashArray).split(/[ ,]+/).map(Number) : []);
+                ctx.stroke(path);
+            };
+            let act = null;
+            ctx.save();
+            ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+            g.eachLayer(p => { if (mm.activeBlock && p.options.blockName === mm.activeBlock) act = p; else if (p._latlngs) one(p); });
+            if (act) one(act);
+            ctx.restore();
+        },
+
+        // 다량 수용가 별표: 별(노랑 + 짙은 테두리) 가운데에 그 블록 색 점을 다시 찍어 어느 블록인지 보이게 함
+        _drawBulkStars: function (ctx, o) {
+            const mm = window.mapManager, list = mm.billingBulk, cols = mm.billingColors || ['#10B981'], hide = mm.billingHidden || null;
+            const R = o.zoom >= 18 ? 11.5 : o.zoom >= 17 ? 10 : o.zoom >= 16 ? 8.5 : o.zoom >= 15 ? 7 : 5.5, w = R * 2 + 4;
+            const dpr = this._dpr || window.devicePixelRatio || 1;
+            // 별은 한 번만 그려 둔 그림을 찍음 (모양을 매번 그리면 줌 14 에서 6ms 더 걸렸음)
+            const key = R + '|' + dpr;
+            if (!this._starCv || this._starKey !== key) {
+                const cv = this._starCv || (this._starCv = document.createElement('canvas'));
+                cv.width = cv.height = Math.ceil(w * dpr);
+                const c = cv.getContext('2d');
+                if (!c) return;
+                c.setTransform(dpr, 0, 0, dpr, w / 2 * dpr, w / 2 * dpr);
+                c.beginPath();
+                for (let k = 0; k < 10; k++) { const q = k % 2 ? R * 0.5 : R; c.lineTo(q * BULK_STAR[k][0], q * BULK_STAR[k][1]); }
+                c.closePath();
+                c.lineJoin = 'round'; c.lineWidth = o.zoom >= 16 ? 2.6 : 2; c.strokeStyle = '#1F2937'; c.fillStyle = '#FDE047';
+                c.stroke(); c.fill();
+                this._starKey = key;
+            }
+            const dots = [];
+            for (let i = 0; i < list.length; i++) {
+                const b = list[i];
+                if (b.lat < o.minLat || b.lat > o.maxLat || b.lng < o.minLng || b.lng > o.maxLng || b._nx === undefined) continue;
+                if (hide !== null && hide.has(b._bk)) continue;   // 끈 블록은 별표도 안 그림 (2026-12-16 사용자 요청)
+                if (o.stHide && o.stHide.has(b.id)) continue;
+                const x = b._nx * o.scale - o.originX, y = b._ny * o.scale - o.originY;
+                ctx.drawImage(this._starCv, x - w / 2, y - w / 2, w, w);
+                if (o.zoom >= 16) {
+                    const p = dots[b._c || 0] || (dots[b._c || 0] = new Path2D()), dr = R * 0.4;
+                    p.moveTo(x + dr, y);
+                    p.arc(x, y, dr, 0, Math.PI * 2);
+                }
+            }
+            dots.forEach((p, ci) => { ctx.fillStyle = cols[ci] || cols[0]; ctx.fill(p); });
+        },
         // 밸브 심볼 1개 그리기: 지도 회전각(bearingRad)만큼 반대로 돌려 화면에서 항상 똑바로
         _blitValve: function (ctx, cdeKey, r, dpr, px, py, bearingRad) {
             const sprite = this._getValveSprite(cdeKey, r, dpr);
@@ -1741,8 +1899,16 @@ function initGisCanvasLayerClass() {
                 }
             };
 
+            // 조사항목 표시 중이면 해당 시설의 원래 심볼은 숨기고 색 원으로 그림 (surveyTargets.js)
+            const stHide = window.SurveyTargets ? window.SurveyTargets.hiddenSet() : null;
+            // 레이어마다 그리는 함수를 모아 두고, 레이어 창 순서(mm.layerOrder, 위 → 아래)의 아래쪽부터 부름 (2026-12-16 사용자 요청: 끌어서 순서 바꾸기)
+            const DR = {};
+            // 블록경계가 맨 아래가 아닐 때만 여기서 그림 (맨 아래면 예전처럼 블록 전용 캔버스가 그림)
+            DR.blocks = () => { if (mm.blocksInCanvas) this._drawBlocks(ctx, { scale, originX, originY, minLat, maxLat, minLng, maxLng, minSegDistSq }); };
+            ['reservoirs', 'boosters', 'meters'].forEach(k => { DR[k] = () => { if (mm.facInCanvas.has(k)) this._drawFacs(ctx, k, { toLocal, bearingRad, minLat, maxLat, minLng, maxLng }); }; });
+
             // 1. 급수관로 (Service Pipes 48,125개) - zoom 16 이상 상세 구간에서만 고속 표출 (줌 15 이하 렉 원천 차단)
-            if (mm.layerVisibility.servicePipes && zoom >= 16 && mm.spatialIndexSp) {
+            DR.servicePipes = () => { if (mm.layerVisibility.servicePipes && zoom >= 16 && mm.spatialIndexSp) {
                 this._qSp.length = 0;
                 const spList = mm.spatialIndexSp.query(minLat, maxLat, minLng, maxLng, this._qSp);
                 const len = spList.length;
@@ -1812,10 +1978,10 @@ function initGisCanvasLayerClass() {
                         queuePipeLabels(spList, len, spText, spLabelSize, 2.6, () => spOffset, 0.6);
                     }
                 }
-            }
+            } };
 
             // 2. 상수관로 LM2 - zoom 14 이상에서 표출 (광역 부하 차단)
-            if (mm.layerVisibility.pipesLm2 && zoom >= 14 && mm.spatialIndexLm2) {
+            DR.pipesLm2 = () => { if (mm.layerVisibility.pipesLm2 && zoom >= 14 && mm.spatialIndexLm2) {
                 this._qLm2.length = 0;
                 const lm2List = mm.spatialIndexLm2.query(minLat, maxLat, minLng, maxLng, this._qLm2);
                 const len = lm2List.length;
@@ -1888,11 +2054,11 @@ function initGisCanvasLayerClass() {
                         queuePipeLabels(lm2List, len, lm2Text, lm2LabelSize, 2.8, () => lm2Offset, 0.9);
                     }
                 }
-            }
+            } };
 
             // 3. 상수관로 LM - [초고속 단일패스 + Web Mercator 사전 투영 + LOD 적응형 렌더러]
             // [규정] 0~250mm 이하: 파란색, 250~500mm: 빨간색, 500mm 초과: 빨간색 점선
-            if (mm.layerVisibility.pipesLm && mm.spatialIndexLm) {
+            DR.pipesLm = () => { if (mm.layerVisibility.pipesLm && mm.spatialIndexLm) {
                 this._qLm.length = 0;
                 const lmList = mm.spatialIndexLm.query(minLat, maxLat, minLng, maxLng, this._qLm);
                 const len = lmList.length;
@@ -2042,13 +2208,10 @@ function initGisCanvasLayerClass() {
                         queuePipeLabels(lmList, len, lmText, pipeLabelSize, 2.8, lmOffset, 1.0);
                     }
                 }
-            }
-
-            // 조사항목 표시 중이면 해당 시설의 원래 심볼은 숨기고 색 원으로 그림 (surveyTargets.js)
-            const stHide = window.SurveyTargets ? window.SurveyTargets.hiddenSet() : null;
+            } };
 
             // 4. 밸브류 (Valves 33,358개소) - SA코드별 소분류 필터링 + 오프스크린 스프라이트 캐시 초고속 렌더링 (zoom 15 이상)
-            if (mm.layerVisibility.valves && zoom >= 15 && mm.spatialIndexValves) {
+            DR.valves = () => { if (mm.layerVisibility.valves && zoom >= 15 && mm.spatialIndexValves) {
                 this._qValves.length = 0;
                 const vList = mm.spatialIndexValves.query(minLat, maxLat, minLng, maxLng, this._qValves);
                 const len = vList.length;
@@ -2143,36 +2306,21 @@ function initGisCanvasLayerClass() {
                         }
                     }
                 }
-            }
+            } };
 
-            // 5. 부과 수용가 (Billing Consumers 55,699개소) - 소분류별 일괄 배치 렌더링 (zoom 16 이상)
-            if (mm.layerVisibility.billing && zoom >= 16 && mm.spatialIndexBilling) {
+            // 5. 부과 수용가 (Billing Consumers 55,699개소) - 블록 색별 일괄 배치 렌더링 (zoom 16 이상)
+            DR.billing = () => { if (mm.layerVisibility.billing && zoom >= 16 && mm.spatialIndexBilling) {
                 this._qBilling.length = 0;
                 const bList = mm.spatialIndexBilling.query(minLat, maxLat, minLng, maxLng, this._qBilling);
                 const len = bList.length;
                 if (len > 0) {
-                    const zoomScale = zoom >= 17 ? 1.25 : 1.0;
-                    const subVis = (mm.subLayerVisibility && mm.subLayerVisibility.billing) ? mm.subLayerVisibility.billing : {};
-                    const sizes = (mm.symbolSizes && mm.symbolSizes.billing) ? mm.symbolSizes.billing : {};
-
-                    const pathNormal = new Path2D();
-                    const pathBulk = new Path2D();
-                    const pathClosed = new Path2D();
-                    let hasNormal = false, hasBulk = false, hasClosed = false;
-                    // 부과량 하위 목록(블록별 켜고 끄기)·검토필요·경계 외·주소 못 찾음 색 (js/chargeReview.js tagItems)
+                    const r = ((mm.symbolSizes && mm.symbolSizes.billing && mm.symbolSizes.billing.normal) || 3.5) * (zoom >= 17 ? 1.25 : 1.0);
+                    // 색 = 블록마다 하나(인접 블록과 다른 색) + 검토필요·경계 외·주소 못 찾음 (js/chargeReview.js tagItems, 2026-12-16)
+                    const cols = mm.billingColors || ['#10B981'];
                     const blkHide = mm.billingHidden || null;
-                    const spPath = [null, null, null, null];
-
-                    const rNormal = (sizes.normal || 3.5) * zoomScale;
-                    const rBulk = (sizes.bulk || 5.0) * zoomScale;
-                    const rClosed = (sizes.closed || 3.0) * zoomScale;
-
+                    const paths = [];
                     for (let i = 0; i < len; i++) {
                         const b = bList[i];
-                        const isClosed = b.cls === '폐전';
-                        const isBulk = (b.use && b.use >= 300) || (b.dia && b.dia >= 32);
-                        const bType = isClosed ? 'closed' : (isBulk ? 'bulk' : 'normal');
-                        if (subVis[bType] === false) continue;
                         if (blkHide !== null && blkHide.has(b._bk)) continue;
                         if (stHide && stHide.has(b.id)) continue;
 
@@ -2180,56 +2328,30 @@ function initGisCanvasLayerClass() {
                         const py = (b._ny !== undefined) ? (b._ny * scale - originY) : (toLocal([b.lat, b.lng]).y);
                         if (px < minPxX || px > maxPxX || py < minPxY || py > maxPxY) continue;
 
-                        if (b._g > 0) {
-                            const pr = isBulk ? rBulk : rNormal, sp = spPath[b._g] || (spPath[b._g] = new Path2D());
-                            sp.moveTo(px + pr, py);
-                            sp.arc(px, py, pr, 0, Math.PI * 2);
-                        } else if (isClosed) {
-                            pathClosed.moveTo(px + rClosed, py);
-                            pathClosed.arc(px, py, rClosed, 0, Math.PI * 2);
-                            hasClosed = true;
-                        } else if (isBulk) {
-                            pathBulk.moveTo(px + rBulk, py);
-                            pathBulk.arc(px, py, rBulk, 0, Math.PI * 2);
-                            hasBulk = true;
-                        } else {
-                            pathNormal.moveTo(px + rNormal, py);
-                            pathNormal.arc(px, py, rNormal, 0, Math.PI * 2);
-                            hasNormal = true;
-                        }
+                        const ci = b._c || 0, p = paths[ci] || (paths[ci] = new Path2D());
+                        p.moveTo(px + r, py);
+                        p.arc(px, py, r, 0, Math.PI * 2);
                     }
-
                     ctx.lineWidth = 1.0;
                     ctx.strokeStyle = '#FFFFFF';
-
-                    if (hasNormal) {
-                        ctx.fillStyle = '#10B981';
-                        ctx.fill(pathNormal);
-                        ctx.stroke(pathNormal);
-                    }
-                    if (hasBulk) {
-                        ctx.fillStyle = '#8B5CF6';
-                        ctx.fill(pathBulk);
-                        ctx.stroke(pathBulk);
-                    }
-                    if (hasClosed) {
-                        ctx.fillStyle = '#94A3B8';
-                        ctx.fill(pathClosed);
-                        ctx.stroke(pathClosed);
-                    }
-                    for (let k = 1; k < 4; k++) {
-                        if (!spPath[k]) continue;
-                        ctx.fillStyle = k === 1 ? '#F97316' : k === 2 ? '#DC2626' : '#DB2777';
-                        ctx.fill(spPath[k]);
-                        ctx.stroke(spPath[k]);
-                    }
+                    paths.forEach((p, ci) => {
+                        ctx.fillStyle = cols[ci] || cols[0];
+                        ctx.fill(p);
+                        ctx.stroke(p);
+                    });
                 }
             }
+            // 5-b. 다량 수용가: 블록 색 점 위에 겹치는 노란 별, 따로 켜고 끔 (줌 14 이상, 목록 약 1,900개만 훑음)
+            if (mm.layerVisibility.billing && zoom >= 14 && mm.billingBulk && mm.subLayerVisibility.billing.bulk) {
+                this._drawBulkStars(ctx, { zoom, scale, originX, originY, minLat, maxLat, minLng, maxLng, stHide });
+            } };
 
-            // 5-0. 현장에서 추가한 시설물 (관로·밸브·누수지점·수용가) - 원래 레이어 켜짐 여부를 따름, 개수가 적어 0.1ms 미만
+            // 5-0. 현장에서 추가한 시설물 (관로·밸브·누수지점·수용가) - 원래 레이어 켜짐 여부·순서를 따름, 개수가 적어 0.1ms 미만
             const FE = window.FacilityEditor;
             const addedList = FE && FE.addedFeatures ? FE.addedFeatures() : null;
-            if (addedList && addedList.length) {
+            const order = mm.layerOrder;
+            const drawAdded = (key) => {
+                if (!addedList || !addedList.length) return;
                 const vis = mm.layerVisibility;
                 const addedLabelJobs = [];
                 ctx.save();
@@ -2237,6 +2359,7 @@ function initGisCanvasLayerClass() {
                 ctx.lineCap = 'round';
                 for (let i = 0; i < addedList.length; i++) {
                     const a = addedList[i];
+                    if (key ? a._vis !== key : order.includes(a._vis)) continue;
                     if (a._vis && vis[a._vis] === false) continue;
                     if (a._geom === 'line') {
                         if (zoom < 14 || !a._normCoords || a._normCoords.length < 4) continue;
@@ -2319,7 +2442,9 @@ function initGisCanvasLayerClass() {
                 if (addedLabelJobs.length) {
                     queuePipeLabels(addedLabelJobs, addedLabelJobs.length, (p) => gisPipeLabelText(p.pip_lbl), (mm.labelSizes && mm.labelSizes.pipesLm) || 10, 2.8, () => 4, 1.3);
                 }
-            }
+            };
+            for (let i = order.length - 1; i >= 0; i--) { if (DR[order[i]]) DR[order[i]](); drawAdded(order[i]); }
+            drawAdded('');   // 목록에 없는 레이어의 추가분은 맨 위
 
             // 5-0b. 조사항목(색 원) 및 조사항목으로 고르는 중인 시설(파란 테두리)
             if (window.SurveyTargets) {
@@ -2548,6 +2673,12 @@ class WaterMapManager {
             cadastral: false
         };
 
+        // 레이어 순서 (위 → 아래), 끌어서 바꾼 순서는 기기에 저장 (applyLayerOrder)
+        this.layerOrder = GLC_ORDER_DEF.slice();
+        this.blocksInCanvas = false;
+        this.facInCanvas = new Set();
+        try { const o = JSON.parse(localStorage.getItem('glc_layer_order_v1') || 'null'); if (Array.isArray(o)) this.applyLayerOrder(o, false); } catch (e) {}
+
         // 사용자 요청: 레이어 소분류 가시성 On/Off 설정 (관경별 소분류 & SA910, SA202 초기 제외)
         this.subLayerVisibility = {
             // 정수·배수지: 정수장(SA113) / 배수지(SA114)
@@ -2573,9 +2704,7 @@ class WaterMapManager {
                 OTHER: true
             },
             billing: {
-                normal: false, // 부과량 초기 제외
-                bulk: false,
-                closed: false
+                bulk: true     // 다량 수용가 별표 (일반·폐전 구분은 없앰, 블록별 켜고 끄기는 billingHidden)
             }
         };
 
@@ -3659,7 +3788,7 @@ class WaterMapManager {
             const ft = tgt._added ? window.FacilityEditor.facilityTypeOf(tgt) : (/^BIL-/.test(tgt.id) ? 'CONSUMER' : 'VALVE');
             return { item: tgt, sel: { kind: 'point', lat: tgt.lat, lng: tgt.lng, item: tgt }, facility: { ...tgt, category: tgt.cat || '', facilityType: ft } };
         }
-        if (this.layerVisibility.billing && this.map.getZoom() >= 16) {
+        if (this.layerVisibility.billing && this.map.getZoom() >= (this.subLayerVisibility.billing.bulk ? 14 : 16)) {
             const c = this.findNearestGisBilling(ll.lat, ll.lng, ptTol);
             if (c) return { item: c, sel: { kind: 'point', lat: c.lat, lng: c.lng, item: c }, facility: { ...c, category: '부과 수용가', facilityType: 'CONSUMER' } };
         }
@@ -3760,7 +3889,7 @@ class WaterMapManager {
         const bh = layerKey === 'billing' ? this.billingHidden : null;
         const test = (it) => {
             if (!it || it._deleted) return;
-            if (bh && bh.has(it._bk)) return;
+            if (bh && !this.billingShown(it)) return;
             if (it.lat !== undefined && !(it.coordinates || it.c)) {
                 if (it.lat < minLat || it.lat > maxLat || it.lng < minLng || it.lng > maxLng) return;
                 if (inPx(mp.latLngToContainerPoint([it.lat, it.lng]))) out.push(it);
@@ -3943,6 +4072,12 @@ class WaterMapManager {
         this.setGisSelection({ kind: 'point', lat: valve.lat, lng: valve.lng, item: valve });
     }
 
+    /** 지금 지도에 보이는 수용가인지: 레이어 창에서 끈 블록의 수용가는 점도 별표도 안 보임 */
+    billingShown(b) {
+        const h = this.billingHidden;
+        return !h || !h.has(b._bk);
+    }
+
     /**
      * 초고속 부과 수용가 공간 검색: 클릭 위치(lat, lng)에서 가장 가까운 수용가 검색
      */
@@ -3961,14 +4096,10 @@ class WaterMapManager {
         let nearest = null;
         let minDist = maxDistPixels;
         const len = candidates.length;
-        const subVis = (this.subLayerVisibility && this.subLayerVisibility.billing) ? this.subLayerVisibility.billing : {};
+        const far = this.map.getZoom() < 16;   // 줌 14·15 에서는 다량 수용가 별표만 보임
         for (let i = 0; i < len; i++) {
             const b = candidates[i];
-            const isClosed = b.cls === '폐전';
-            const isBulk = (b.use && b.use >= 300) || (b.dia && b.dia >= 32);
-            const bType = isClosed ? 'closed' : (isBulk ? 'bulk' : 'normal');
-            if (subVis[bType] === false) continue;
-            if (this.billingHidden && this.billingHidden.has(b._bk)) continue;
+            if ((far && !b._bulk) || !this.billingShown(b)) continue;
 
             const pt = this.map.latLngToContainerPoint([b.lat, b.lng]);
             const d = Math.hypot(pt.x - clickPt.x, pt.y - clickPt.y);
@@ -4272,6 +4403,7 @@ class WaterMapManager {
             // 구역유량계 블록유량계명 라벨 렌더링
             this.renderMeterLabels();
         }
+        this.applyLayerOrder(null, false);   // 저장된 레이어 순서를 마커에도 적용
 
         // 축척 연동 라벨 표출 실행 (zoom < 13 광역 숨김, zoom >= 13 자동 표출)
         this.updateLabelsOnZoom();
@@ -4451,9 +4583,7 @@ class WaterMapManager {
                     'valves_SA201': 'true',
                     'valves_SA220': 'true',
                     'valves_OTHER': 'true',
-                    'billing_normal': 'false',
-                    'billing_bulk': 'false',
-                    'billing_closed': 'false'
+                    'billing_bulk': 'true'
                 };
                 Object.entries(subDefaults).forEach(([k, v]) => {
                     localStorage.setItem(`gis_subvis_${k}`, v);
@@ -4536,6 +4666,8 @@ class WaterMapManager {
                 }
             });
         });
+
+        this._initLayerSort(panel.querySelector('.glc-network-section'));
 
         // 4-1. QGIS 방식 (2026-12-04): 레이어·소분류 이름을 누르면 켜고 끄지 않고 '선택'만 함 (켜고 끄기는 네모 체크박스로만)
         //      레이어 목록(.glc-network-section)은 관망관리·관망해석 창으로 옮겨 다니므로 그 요소 자체에 붙임
@@ -4834,6 +4966,137 @@ class WaterMapManager {
         });
     }
 
+    _redrawSoon() {
+        if (this._rsT) return;
+        this._rsT = requestAnimationFrame(() => { this._rsT = 0; if (this.gisCanvasLayer) this.gisCanvasLayer.redraw(); });
+    }
+
+    /**
+     * 레이어 순서 (2026-12-16 사용자 요청): 목록 위쪽 = 지도에서 위에 그림 (QGIS 와 같음). list 를 안 주면 지금 순서를 다시 적용
+     *  - 관로·밸브·수용가·누수지점은 캔버스 그리는 차례로, 블록경계·시설 마커는 그 사이에 들어가면 캔버스가 대신 그림(blocksInCanvas·facInCanvas)
+     */
+    applyLayerOrder(list, save) {
+        if (list) {
+            const l = list.filter((k, i) => GLC_ORDER_DEF.includes(k) && list.indexOf(k) === i);
+            // 새로 생긴 레이어는 기본 순서에서 바로 위 레이어 다음에 넣음
+            GLC_ORDER_DEF.forEach((k, i) => { if (!l.includes(k)) l.splice(i ? l.indexOf(GLC_ORDER_DEF[i - 1]) + 1 : 0, 0, k); });
+            this.layerOrder = l;
+        }
+        const o = this.layerOrder, FAC = ['reservoirs', 'boosters', 'meters'], was = this.blocksInCanvas;
+        this.blocksInCanvas = o[o.length - 1] !== 'blocks';
+        const top = o.findIndex(k => !FAC.includes(k));          // 이보다 위에 있는 시설 마커만 DOM 그대로
+        this.facInCanvas = new Set(FAC.filter(k => o.indexOf(k) > top));
+        const c = this.map && this.map.getContainer();
+        FAC.forEach(k => {
+            if (c) c.classList.toggle('glc-cv-' + k, this.facInCanvas.has(k));
+            const z = -20000 * FAC.filter(x => o.indexOf(x) < o.indexOf(k)).length;   // 시설 마커끼리의 위아래
+            if (this.layers && this.layers[k]) this.layers[k].eachLayer(m => { if (m.setZIndexOffset && m.options.zIndexOffset !== z) m.setZIndexOffset(z); });
+        });
+        if (was !== this.blocksInCanvas && this.layers && this.layers.blocks) this.layers.blocks.eachLayer(p => { if (p._map && p.redraw) p.redraw(); });
+        if (save) try { localStorage.setItem('glc_layer_order_v1', JSON.stringify(o)); } catch (e) {}
+        const rb = document.getElementById('btnGlcOrderReset');
+        if (rb) rb.style.display = o.every((k, i) => k === GLC_ORDER_DEF[i]) ? 'none' : '';
+        if (list && this.gisCanvasLayer) this._redrawSoon();
+    }
+
+    /** 레이어 줄 끌어서 순서 바꾸기: 왼쪽 손잡이(마우스·손가락), PC 는 레이어 줄을 그대로 끌어도 됨 */
+    _initLayerSort(sec) {
+        if (!sec || sec._sortBound) return;
+        sec._sortBound = true;
+        const keyOf = (g) => g.id.replace('grpLayer_', ''), groups = () => [...sec.querySelectorAll(':scope > .glc-layer-group')];
+        const place = () => this.layerOrder.forEach(k => { const g = document.getElementById('grpLayer_' + k); if (g) sec.appendChild(g); });
+        groups().forEach(g => {
+            const b = document.createElement('span');
+            b.className = 'glc-grip'; b.title = '끌어서 순서 바꾸기 (위에 있을수록 지도에서 위에 그려짐)';
+            b.innerHTML = '<i class="fa-solid fa-grip-vertical"></i>';
+            g.querySelector('.glc-layer-row').prepend(b);
+        });
+        const hd = sec.querySelector('.glc-section-heading');
+        if (hd) {
+            hd.insertAdjacentHTML('beforeend', ' <button type="button" id="btnGlcOrderReset" style="display:none" title="레이어 순서를 처음대로">기본 순서</button>');
+            document.getElementById('btnGlcOrderReset').onclick = () => { this.applyLayerOrder(GLC_ORDER_DEF, true); place(); };
+        }
+        place();
+        this.applyLayerOrder(null, false);
+
+        let st = null, raf = 0;
+        const scroller = () => { let e = sec; while (e && e !== document.body) { if (e.scrollHeight > e.clientHeight + 2 && /auto|scroll/.test(getComputedStyle(e).overflowY)) return e; e = e.parentElement; } return null; };
+        const begin = () => {
+            st.on = true;
+            const y0 = st.g.getBoundingClientRect().top;
+            sec.classList.add('glc-sorting');                      // 펼친 소분류는 끄는 동안 접어 둠
+            st.g.classList.add('glc-drag');
+            st.sc = scroller();
+            if (st.sc) st.sc.scrollTop += st.g.getBoundingClientRect().top - y0;
+            st.dy = Math.min(Math.max(st.y0 - st.g.getBoundingClientRect().top, 4), st.g.offsetHeight - 4);
+            loop();
+        };
+        // 끌고 있는 줄은 DOM 에서 옮기지 않고(옮기면 손가락 이벤트가 끊길 수 있음) 이웃 줄을 반대쪽으로 넘김
+        const step = () => {
+            const g = st.g;
+            g.style.transform = '';
+            for (let n = 0; n < 12; n++) {
+                const t = st.y - st.dy, r = g.getBoundingClientRect(), l = groups(), i = l.indexOf(g), p = l[i - 1], q = l[i + 1];
+                if (p && t < r.top - p.offsetHeight / 2) sec.insertBefore(p, q || null);
+                else if (q && t > r.top + q.offsetHeight / 2) sec.insertBefore(q, g);
+                else break;
+                st.moved = true;
+                this.applyLayerOrder(groups().map(keyOf), false);
+            }
+            const l = groups(), a = l[0].getBoundingClientRect().top, b = l[l.length - 1].getBoundingClientRect().bottom, r = g.getBoundingClientRect();
+            g.style.transform = `translateY(${Math.min(Math.max(st.y - st.dy, a - 6), b - r.height + 6) - r.top}px)`;
+        };
+        const loop = () => {
+            if (!st || !st.on) return;
+            const sc = st.sc;
+            if (sc) {   // 목록 위·아래 끝에 가까우면 저절로 넘어감
+                const r = sc.getBoundingClientRect(), v = st.y < r.top + 34 ? -5 : st.y > r.bottom - 34 ? 5 : 0, s0 = sc.scrollTop;
+                if (v) { sc.scrollTop += v; if (sc.scrollTop !== s0) step(); }
+            }
+            raf = requestAnimationFrame(loop);
+        };
+        const end = (cancel) => {
+            const s = st; st = null;
+            cancelAnimationFrame(raf);
+            window.removeEventListener('pointermove', move, true);
+            window.removeEventListener('pointerup', up, true);
+            window.removeEventListener('pointercancel', off, true);
+            window.removeEventListener('keydown', key, true);
+            if (!s || !s.on) return;
+            s.g.style.transform = '';
+            s.g.classList.remove('glc-drag');
+            sec.classList.remove('glc-sorting');
+            if (cancel) { this.applyLayerOrder(s.from, false); place(); }
+            else if (s.moved) this.applyLayerOrder(groups().map(keyOf), true);
+            // 끌기를 마친 클릭으로 '현재 레이어'가 바뀌지 않게
+            const eat = (e) => { e.preventDefault(); e.stopPropagation(); };
+            window.addEventListener('click', eat, true);
+            setTimeout(() => window.removeEventListener('click', eat, true), 0);
+        };
+        const move = (e) => {
+            if (!st || e.pointerId !== st.id) return;
+            st.y = e.clientY;
+            if (!st.on) { if (Math.abs(st.y - st.y0) < (st.grip ? 3 : 6)) return; begin(); }
+            e.preventDefault();
+            step();
+        };
+        const up = (e) => { if (st && e.pointerId === st.id) end(false); };
+        const off = (e) => { if (st && e.pointerId === st.id) end(true); };
+        const key = (e) => { if (e.key === 'Escape' && st && st.on) { e.preventDefault(); e.stopPropagation(); end(true); } };
+        sec.addEventListener('pointerdown', (e) => {
+            const row = e.target.closest('.glc-layer-row'), grip = e.target.closest('.glc-grip');
+            if (st || !row || e.button !== 0 || (!grip && (e.pointerType !== 'mouse' || e.target.closest('input, button')))) return;
+            st = { id: e.pointerId, g: row.closest('.glc-layer-group'), y0: e.clientY, y: e.clientY, grip: !!grip, from: this.layerOrder.slice() };
+            window.addEventListener('pointermove', move, true);
+            window.addEventListener('pointerup', up, true);
+            window.addEventListener('pointercancel', off, true);
+            window.addEventListener('keydown', key, true);
+        }, true);   // 줄 안에서 이벤트 전달을 막는 곳이 있어 먼저 받음
+        // 손잡이를 눌러도 레이어가 켜지거나 라벨 설정 창이 뜨지 않게
+        sec.addEventListener('click', (e) => { if (e.target.closest('.glc-grip')) { e.preventDefault(); e.stopPropagation(); } }, true);
+        sec.addEventListener('touchstart', (e) => { if (e.target.closest('.glc-grip')) e.stopPropagation(); }, { capture: true, passive: true });
+    }
+
     /**
      * 레이어 및 소분류 심볼 크기 / 선 굵기 실시간 적용
      */
@@ -4853,6 +5116,7 @@ class WaterMapManager {
 
         // HTML/SVG 기반 시설물 레이어 크기 즉각 반영
         if (group === 'facilities') {
+            if (redraw && this.facInCanvas.has(subtype)) this._redrawSoon();
             if (subtype === 'blocks' && this.layers.blocks) {
                 this.layers.blocks.eachLayer(l => {
                     if (l.setStyle) l.setStyle({ weight: val });
@@ -5653,6 +5917,7 @@ class WaterMapManager {
      */
     syncParentCheckboxState(group) {
         if (!this.subLayerVisibility || !this.subLayerVisibility[group]) return;
+        if (group === 'billing') return;   // 다량 수용가 별표는 부과량 레이어와 따로 켜고 끔
         const subMap = this.subLayerVisibility[group];
         const vals = Object.values(subMap);
         const allChecked = vals.every(v => v === true);
@@ -5679,7 +5944,7 @@ class WaterMapManager {
         } catch (e) {}
 
         // 상위 레이어 체크박스를 클릭했을 때 하위 소분류들도 일괄 동기화 (syncSubcategories가 true일 때만)
-        if (syncSubcategories && this.subLayerVisibility && this.subLayerVisibility[layerKey]) {
+        if (syncSubcategories && layerKey !== 'billing' && this.subLayerVisibility && this.subLayerVisibility[layerKey]) {
             Object.keys(this.subLayerVisibility[layerKey]).forEach(sub => {
                 let targetState = isVisible;
                 // 밸브를 일괄 켤 때도 SA910(13,583개), SA202(773개)는 기본 OFF 상태 유지하여 브라우저 부하 방지
@@ -6183,6 +6448,10 @@ class WaterMapManager {
                         blockName: b.name, // 블록 선택·강조 시 이 이름으로 찾음
                         blockId: b.id
                     });
+                    // 블록경계를 다른 레이어 사이에 둔 동안은 관망 캔버스가 그리므로 전용 캔버스에는 안 그림 (_drawBlocks)
+                    const self = this;
+                    poly._updatePath = function () { if (!self.blocksInCanvas) L.Polygon.prototype._updatePath.call(this); };
+                    poly.setStyle = function (s) { L.Path.prototype.setStyle.call(this, s); if (self.blocksInCanvas) self._redrawSoon(); return this; };
                     // 블록명은 블록 중앙 라벨로 표시하므로, 마우스 커서를 따라다니는 툴팁은 쓰지 않음
                     poly.on('mouseover', (e) => {
                         if (this.activeBlock !== b.name) {
@@ -6208,6 +6477,7 @@ class WaterMapManager {
 
             // 블록명 라벨 렌더링 (표출 여부는 축척 연동 updateLabelsOnZoom()에서 제어)
             this.renderBlockLabels();
+            if (this.blocksInCanvas) this._redrawSoon();
         }
     }
 

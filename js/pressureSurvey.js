@@ -712,6 +712,7 @@
                 </div>
                 <div class="pz-msg" id="pzMsg"></div>
             </div>
+            ${!r._draft && window.SurveyPhotos ? window.SurveyPhotos.html(r.id) : ''}
             <button type="button" class="btn-save-survey pz-save" id="pzSave"><i class="fa-solid fa-check"></i> 정보 저장</button>
         </div>`;
         c.querySelectorAll('#pzForm [data-k]').forEach(el => el.addEventListener('input', () => { el.dataset.touched = '1'; }));
@@ -726,6 +727,7 @@
         if ($('pzGps')) $('pzGps').onclick = () => moveToGps(r.id);
         if ($('pzOpenPa')) $('pzOpenPa').onclick = () => openInPressure([r.id]);
         $('pzSave').onclick = () => save(r);
+        if (window.SurveyPhotos) window.SurveyPhotos.bind(c);
     }
     // 지점별 측정 자료 올리기: 읽자마자 저장 → 7.수압분석에 연동
     async function uploadFile(id, f) {
@@ -787,12 +789,14 @@
     }
     async function remove(id) {
         const r = recOf(id);
-        if (!r || !confirm(`수압측정 지점 ${r.blk || ''} ${r.pno || ''}을(를) 지울까요?\n(측정 자료도 함께 지움)`)) return;
+        if (!r || !confirm(`수압측정 지점 ${r.blk || ''} ${r.pno || ''}을(를) 지울까요?\n(측정 자료·현장 사진도 함께 지움)`)) return;
         const by = localStorage.getItem('last_surveyor_name') || '';
         const now = new Date().toISOString();
         const u = {};
         u[BASE() + '/survey/pressure/' + id + '/deleted'] = { at: now, by };
         u[BASE() + '/survey/pressure_data/' + id] = null;
+        u[BASE() + '/survey/photos/' + id] = null;
+        u[BASE() + '/survey/photos_meta/' + id] = null;
         u[BASE() + '/recent/' + newKey()] = { fid: id, at: now, by, layer: '수압측정', code: `${r.blk} ${r.pno}`, summary: '[수압측정] 지점 삭제' };
         const res = await write(u);
         if (res === 'error') { alert('지우지 못했습니다.'); return; }

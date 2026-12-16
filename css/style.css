@@ -10086,6 +10086,23 @@ body.theme-navy .glc-section-heading {
     margin-bottom: 0;
 }
 
+/* 끌어서 레이어 순서 바꾸기 (map.js _initLayerSort, 2026-12-16) */
+.glc-grip { flex: 0 0 auto; width: 14px; align-self: stretch; display: flex; align-items: center; justify-content: center; color: #B6C2D1; font-size: 11px; cursor: grab; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.glc-layer-row:hover .glc-grip { color: #475569; }
+.glc-network-section .glc-layer-row { -webkit-user-select: none; user-select: none; }
+.glc-network-section .glc-layer-row { column-gap: 1px; }
+.glc-network-section .glc-layer-row .glc-layer-item { padding-left: 3px; padding-right: 2px; gap: 5px; min-width: 0; }
+@media (pointer: coarse) { .glc-grip { width: 24px; min-height: 34px; font-size: 14px; color: #94A3B8; } }
+.glc-sorting, .glc-sorting * { cursor: grabbing !important; }
+.glc-sorting .glc-sub-panel { display: none !important; }
+.glc-layer-group.glc-drag { position: relative; z-index: 5; background: #FFFFFF; border-radius: 7px; box-shadow: 0 4px 14px rgba(15, 23, 42, .28), inset 0 0 0 1.5px #2563EB; }
+.glc-layer-group.glc-drag .glc-grip { color: #2563EB; }
+body.theme-navy .glc-layer-group.glc-drag { background: #1E293B; }
+body.theme-navy .glc-grip { color: #64748B; }
+#btnGlcOrderReset { float: right; border: 1px solid #CBD5E1; border-radius: 6px; background: #FFFFFF; color: #334155; font-size: 10px; font-weight: 700; padding: 2px 7px; cursor: pointer; text-transform: none; }
+body.theme-navy #btnGlcOrderReset { background: #1E293B; border-color: #475569; color: #E2E8F0; }
+.glc-cv-reservoirs .gis-marker-reservoir, .glc-cv-boosters .gis-marker-booster, .glc-cv-meters .gis-marker-meter { opacity: 0 !important; }
+
 .glc-expand-btn {
     width: 24px;
     height: 24px;
@@ -12375,6 +12392,19 @@ body.theme-navy .glc-base-btn.active { background: #1E3A8A; border-color: #38BDF
 .survey-sel-rect.remove { border-color: #DC2626; background: rgba(220, 38, 38, 0.10); }
 .survey-sel-rect.add { border-style: solid; }
 #map.survey-selecting.survey-panning, #map.survey-selecting.survey-panning .leaflet-interactive { cursor: grab !important; }
+/* 휴대폰 선택 도구: 꾹 누른 뒤 끌면 지도 이동 (map.js gisHoldPan, 2026-12-16) */
+#map.survey-selecting { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.gis-hold-pan { position: absolute; z-index: 900; width: 0; height: 0; pointer-events: none; }
+.gis-hold-pan > i { position: absolute; left: -36px; top: -36px; width: 72px; height: 72px; border-radius: 50%; border: 4px solid rgba(37, 99, 235, .75); background: rgba(37, 99, 235, .12); transform: scale(.2); opacity: 0; animation: gisHold .42s ease-out .18s forwards; box-sizing: border-box; }
+.gis-hold-pan > span { display: none; position: absolute; left: 0; bottom: 46px; transform: translateX(-50%); white-space: nowrap; background: #1D4ED8; color: #FFFFFF; font-size: 13px; font-weight: 800; padding: 5px 11px; border-radius: 999px; box-shadow: 0 3px 10px rgba(15, 23, 42, .3); }
+.gis-hold-pan.on > i { animation: none; transform: none; opacity: 1; background: rgba(37, 99, 235, .25); }
+.gis-hold-pan.on > span { display: block; }
+@keyframes gisHold { to { transform: scale(1); opacity: 1; } }
+#svSelBar { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 870; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+#svSelBar .ssb-row { display: flex; border-radius: 999px; overflow: hidden; border: 1px solid #94A3B8; box-shadow: 0 3px 10px rgba(15, 23, 42, .25); background: #FFFFFF; }
+#svSelBar button { border: none; background: #FFFFFF; color: #334155; font-size: 13px; font-weight: 800; padding: 10px 13px; white-space: nowrap; touch-action: manipulation; }
+#svSelBar button.on { background: #2563EB; color: #FFFFFF; }
+#svSelBar small { background: rgba(15, 23, 42, .82); color: #FFFFFF; font-size: 11.5px; padding: 3px 9px; border-radius: 999px; white-space: nowrap; pointer-events: none; }
 /* 휠(가운데 단추)을 누른 채 끄는 지도 이동 (map.js _initMiddlePan, 2026-12-12) */
 .gis-mid-panning, .gis-mid-panning * { cursor: grabbing !important; }
 /* 조사항목 지정 아이콘: 선택 모드에서만 보임, 오른쪽 위에 선택 개수 */
@@ -12442,6 +12472,48 @@ body.dark-mode .sv-sel-target select { background: #1E293B; color: #E2E8F0; bord
     margin-bottom: 10px;
     background: #F8FAFC;
 }
+/* 고립 및 단계: 밸브명 크게 · 같은 작업 밸브 (2026-12-16) */
+.sv-iso { border-left-color: #C026D3; }
+.sv-iso-big { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.sv-iso-big b { flex: 1 1 auto; font-size: 40px; line-height: 1.1; font-weight: 900; letter-spacing: -0.5px; color: #86198F; }
+.sv-iso-big.none b { font-size: 20px; color: #94A3B8; }
+.sv-iso-mates { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; padding-top: 8px; border-top: 1px dashed #CBD5E1; max-height: 112px; overflow-y: auto; }
+.sv-iso-mates button { border: 1.5px solid var(--c); background: #FFFFFF; color: var(--c); border-radius: 7px; font-size: 13px; font-weight: 800; padding: 5px 9px; cursor: pointer; touch-action: manipulation; }
+.sv-iso-mates button.on { background: var(--c); color: #FFFFFF; }
+.sv-ti.iso > b { font-weight: 800; font-size: 12.5px; color: #86198F; }
+.sv-ti.iso { grid-template-columns: 8px minmax(34px, auto) minmax(0, 1fr) auto; }
+.sv-ti.iso > small { max-width: none; }
+.sv-grp-un.sv-iso-lb { border-color: #CBD5E1; background: #FFFFFF; color: #64748B; }
+.sv-grp-un.sv-iso-lb.on { border-color: #C026D3; background: #FDF4FF; color: #86198F; }
+.svm-iso { border-top: 1px dashed #CBD5E1; padding-top: 8px; display: flex; flex-direction: column; gap: 6px; }
+.svm-iso-h { display: flex; align-items: center; justify-content: space-between; }
+.svm-iso-list { max-height: 220px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+.svm-iso-list label { display: grid; grid-template-columns: minmax(0, 1fr) 104px; align-items: center; gap: 8px; font-size: 12px; }
+.svm-iso-list span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.svm-iso-list small { color: #94A3B8; }
+/* 현장 사진: 왼쪽 근경 · 오른쪽 원경 (js/surveyPhotos.js, 2026-12-16) */
+body.sv-ph-on .photo-uploader-box { display: none; }
+.sv-ph { margin-bottom: 10px; }
+.pz-panel .sv-ph { margin-top: 10px; }
+.sv-ph-h { font-size: 12px; font-weight: 800; color: #334155; margin-bottom: 5px; }
+.sv-ph-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.sv-ph-slot { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; aspect-ratio: 4 / 3; min-width: 0; border-radius: 10px; overflow: hidden; border: 1px solid #CBD5E1; background: #0F172A; color: #CBD5E1; cursor: pointer; touch-action: manipulation; }
+.sv-ph-slot.empty { border: 2px dashed #94A3B8; background: #F8FAFC; color: #64748B; }
+.sv-ph-slot.over { border-color: #2563EB; background: #EFF6FF; }
+.sv-ph-slot > i { font-size: 22px; }
+.sv-ph-slot em { font-style: normal; font-size: 12px; font-weight: 700; }
+.sv-ph-slot img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.sv-ph-slot.busy img { opacity: .55; }
+.sv-ph-cap { position: absolute; left: 6px; top: 6px; z-index: 1; background: rgba(15, 23, 42, .78); color: #FFFFFF; font-size: 12px; font-weight: 800; padding: 2px 8px; border-radius: 999px; }
+.sv-ph-slot small { position: absolute; left: 0; right: 0; bottom: 0; background: rgba(15, 23, 42, .62); color: #FFFFFF; font-size: 10.5px; padding: 2px 6px; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sv-ph-vbox { display: flex; flex-direction: column; max-width: min(1100px, 96vw); max-height: 94vh; background: #0F172A; border-radius: 12px; overflow: hidden; }
+.sv-ph-vh { display: flex; align-items: center; gap: 10px; padding: 8px 12px; color: #FFFFFF; font-size: 13px; }
+.sv-ph-vh span { flex: 1; min-width: 0; color: #CBD5E1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sv-ph-vh .svm-x { color: #FFFFFF; }
+.sv-ph-vbox > img { min-height: 0; flex: 1 1 auto; max-width: 100%; object-fit: contain; }
+.sv-ph-vf { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding: 9px 12px; }
+/* 밤 모드에서도 정보창은 밝은 바탕이라 글자색을 바꾸지 않음. 레이어 창(어두운 바탕)의 밸브명만 밝게 */
+body.theme-navy .sv-ti.iso > b { color: #F0ABFC; }
 .sv-panel-none {
     display: flex;
     align-items: center;
@@ -12452,7 +12524,8 @@ body.dark-mode .sv-sel-target select { background: #1E293B; color: #E2E8F0; bord
     padding: 7px 10px;
 }
 .sv-panel-top { display: flex; align-items: center; gap: 6px; font-size: 13px; }
-.sv-panel-top .sv-task { color: #64748B; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1 1 auto; }
+.sv-panel-top .sv-link { flex: 0 0 auto; white-space: nowrap; }
+.sv-panel-top .sv-task { border: none !important; background: none !important; padding: 0; margin: 0; box-shadow: none; color: #64748B; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1 1 auto; }
 .sv-dot { width: 12px; height: 12px; border-radius: 50%; display: inline-block; flex: 0 0 auto; }
 .sv-status-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 8px; }
 .sv-status-btn {

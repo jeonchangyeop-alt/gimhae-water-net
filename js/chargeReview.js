@@ -197,9 +197,6 @@
         const el = $('billingLayerName'); if (el) el.textContent = nm;
         const op = document.querySelector('#svSelLayer option[value="billing"]'); if (op) op.textContent = nm;
         tagItems(); mm().billingHidden = hid.size ? hid : null; renderLayerSub();
-        const c = { normal: 0, bulk: 0, closed: 0 };
-        m.gisData.billingConsumers.forEach(b => { c[b.cls === '폐전' ? 'closed' : ((b.use && b.use >= 300) || (b.dia && b.dia >= 32)) ? 'bulk' : 'normal']++; });
-        Object.keys(c).forEach(k => { const x = document.querySelector(`.glc-sub-checkbox[data-group="billing"][data-subtype="${k}"]`); const bd = x && x.closest('.glc-sub-item').querySelector('.glc-sub-badge'); if (bd) bd.textContent = c[k].toLocaleString(); });
         if (m.updateGisLayerCounts) m.updateGisLayerCounts();
         if (m.clearGisSelection) m.clearGisSelection();
         if (m.gisCanvasLayer) m.gisCanvasLayer.redraw();
@@ -217,16 +214,68 @@
     const LS_HID = 'billing_blk_hidden_v1';
     let hid = new Set(); try { hid = new Set(JSON.parse(localStorage.getItem(LS_HID) || '[]')); } catch (e) {}
     let grpCnt = new Map();
-    // 수용가마다 하위 목록 이름표(_bk)와 지도 색(_g: 0 보통, 1 검토필요, 2 경계 외, 3 시청)을 붙임
+    // 블록 색 (2026-12-16 사용자 요청: 블록마다 다른 색, 인접 블록끼리는 확실히 다르게). 검토필요·경계 외·시청의 주황·빨강·분홍과 겹치는 색은 뺌
+    const BLK_PAL = ['#16A34A', '#7C3AED', '#06B6D4', '#EAB308', '#92400E', '#1E40AF', '#A3E635', '#E879F9', '#134E4A', '#64748B', '#38BDF8', '#B8A06A'];
+    const toLab = (h) => {
+        const c = [1, 3, 5].map(i => parseInt(h.substr(i, 2), 16) / 255).map(v => (v > 0.04045 ? Math.pow((v + 0.055) / 1.055, 2.4) : v / 12.92));
+        const f = (t) => (t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116);
+        const x = f((0.4124 * c[0] + 0.3576 * c[1] + 0.1805 * c[2]) / 0.95047), y = f(0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]), z = f((0.0193 * c[0] + 0.1192 * c[1] + 0.9505 * c[2]) / 1.08883);
+        return [116 * y - 16, 500 * (x - y), 200 * (y - z)];
+    };
+    const PAL_D = (() => { const L = BLK_PAL.map(toLab); return L.map(a => L.map(b => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]))); })();
+    let blkCol = new Map();      // 블록명 → BLK_PAL 번호
+    const colorOf = (n) => (blkCol.has(n) ? BLK_PAL[blkCol.get(n)] : '');
+    // 이웃 판단 = 수용가 점이 약 150m 칸에서 같은 칸·옆 칸에 있는 블록끼리. 이웃이 많은 블록부터 이웃 색과 가장 많이 다른 색(같은 정도면 덜 쓴 색)을 줌 (약 10ms)
+    function colorBlocks(l) {
+        const S = 600, cell = new Map(), adj = new Map();
+        for (let i = 0; i < l.length; i++) {
+            const b = l[i], k = b._bk;
+            if (k[0] === '#') continue;
+            if (!adj.has(k)) adj.set(k, new Set());
+            const id = Math.floor(b.lat * S) * 100000 + Math.floor(b.lng * S * 0.815);
+            let c = cell.get(id); if (!c) cell.set(id, c = new Set());
+            c.add(k);
+        }
+        cell.forEach((c, id) => [0, 1, 99999, 100000, 100001].forEach(d => {
+            const e = cell.get(id + d); if (!e) return;
+            c.forEach(a => e.forEach(b => { if (a !== b) { adj.get(a).add(b); adj.get(b).add(a); } }));
+        }));
+        const used = BLK_PAL.map(() => 0), out = new Map();
+        [...adj.keys()].sort((a, b) => adj.get(b).size - adj.get(a).size || a.localeCompare(b, 'ko', { numeric: true })).forEach(k => {
+            const nb = [...adj.get(k)].filter(x => out.has(x)).map(x => out.get(x));
+            let best = 0, bs = -Infinity;
+            BLK_PAL.forEach((_, i) => {
+                const d = nb.length ? Math.min(...nb.map(j => PAL_D[i][j])) : 999, s = Math.min(d, 70) - used[i] * 1.5;
+                if (s > bs) { bs = s; best = i; }
+            });
+            used[best]++; out.set(k, best);
+        });
+        blkCol = out;
+        blkAdj = adj;
+    }
+    let blkAdj = new Map();
+    // 수용가마다 하위 목록 이름표(_bk)와 표시 구분(_g: 0 보통, 1 검토필요, 2 경계 외, 3 시청), 지도 색 번호(_c), 다량 수용가(_bulk)를 붙임
     function tagItems() {
-        const l = mm().gisData.billingConsumers;
+        const l = mm().gisData.billingConsumers, bulk = [];
         grpCnt = new Map();
         for (let i = 0; i < l.length; i++) {
             const it = l[i], f = it._f || 0;
             const k = f & F_HALL ? G_HALL : f & F_RV ? G_RV : (yName(it.blk) || G_OUT);
             it._bk = k; it._g = k === G_HALL ? 3 : k === G_RV ? 1 : k === G_OUT ? 2 : 0;
+            it._bulk = it.cls !== '폐전' && ((it.use && it.use >= 300) || (it.dia && it.dia >= 32)) ? 1 : 0;
+            if (it._bulk) bulk.push(it);
             grpCnt.set(k, (grpCnt.get(k) || 0) + 1);
         }
+        colorBlocks(l);
+        for (let i = 0; i < l.length; i++) { const it = l[i]; it._c = it._g ? BLK_PAL.length + it._g - 1 : (blkCol.get(it._bk) || 0); }
+        mm().billingColors = BLK_PAL.concat(SPEC.map(x => x.c));
+        mm().billingBulk = bulk;
+        paintBulkCnt();
+    }
+    // 다량 수용가 개수 = 지금 켜 둔 블록 것만 (별표도 켜 둔 블록에만 나옴)
+    function paintBulkCnt() {
+        const bd = $('cntBillingBulk'), l = mm().billingBulk || [];
+        if (bd) bd.textContent = num(hid.size ? l.reduce((t, b) => t + (hid.has(b._bk) ? 0 : 1), 0) : l.length);
     }
     /** 권역별 블록 목록 [{n:'명동권역', b:[이름…]}] (유수율분석 블록 + 자료에만 있는 이름) */
     function blkGroups(cnt) {
@@ -240,6 +289,16 @@
         mm().billingHidden = hid.size ? hid : null;
         try { localStorage.setItem(LS_HID, JSON.stringify([...hid])); } catch (e) {}
         if (mm().gisCanvasLayer) mm().gisCanvasLayer.redraw();
+    }
+    // 권역 묶음 접기·펴기 (2026-12-16 사용자 요청, 처음에는 접힘). 펼친 권역 이름을 기억
+    const LS_REG = 'billing_reg_open_v1';
+    const regOpen = new Set((() => { try { return JSON.parse(localStorage.getItem(LS_REG) || '[]'); } catch (e) { return []; } })());
+    function foldRegs(box, names, open) {
+        names.forEach(n => { if (open) regOpen.add(n); else regOpen.delete(n); });
+        try { localStorage.setItem(LS_REG, JSON.stringify([...regOpen])); } catch (e) {}
+        const gs = [...box.querySelectorAll('.bb-reg')];
+        gs.forEach(g => { const o = regOpen.has(g.dataset.n); g.classList.toggle('open', o); g.querySelector('.bb-fold').setAttribute('aria-expanded', String(o)); });
+        const a = box.querySelector('[data-foldall]'); if (a) a.textContent = gs.every(g => g.classList.contains('open')) ? '모두 접기' : '모두 펼치기';
     }
     function renderLayerSub() {
         const host = $('glcSub_billing');
@@ -255,21 +314,28 @@
                 const bl = $('chkLayer_billing'); if (c.checked && bl && !bl.checked) bl.click();      // 레이어가 꺼져 있으면 함께 켬
             });
             box.addEventListener('click', (e) => {
+                const gs = [...box.querySelectorAll('.bb-reg')], fd = e.target.closest('.bb-fold');
+                if (fd) { const g = fd.closest('.bb-reg'); foldRegs(box, [g.dataset.n], !g.classList.contains('open')); return; }
+                if (e.target.closest('[data-foldall]')) { foldRegs(box, gs.map(g => g.dataset.n), !gs.every(g => g.classList.contains('open'))); return; }
                 const b = e.target.closest('[data-go]'); if (!b) return;
                 const sp = SPEC.find(x => x.k === b.dataset.go);
                 if (sp) { if (typeof window.switchMainView === 'function') window.switchMainView('CHARGE_REVIEW'); tab = sp.tab; showN = 100; picked.clear(); render(); return; }
                 const l = blockLabels(), nm = [...l.keys()].find(x => l.get(x) === b.dataset.go && yName(x) === b.dataset.go) || [...l.keys()].find(x => l.get(x) === b.dataset.go);
                 if (nm) mm().highlightBlock(nm); else toast(`'${b.dataset.go}' 블록경계가 없습니다.`);
             });
+            // 다량 수용가 별표를 켰는데 부과량 레이어가 꺼져 있으면 함께 켬
+            const bc = $('chkBillingBulk');
+            if (bc) bc.addEventListener('change', () => { const x = $('chkLayer_billing'); if (bc.checked && x && !x.checked) x.click(); });
             // 부과량 레이어를 다시 켰는데 하위가 모두 꺼져 있으면 모두 켬
             const bl = $('chkLayer_billing');
             if (bl) bl.addEventListener('change', () => { if (bl.checked && [...box.querySelectorAll('[data-bk]')].every(x => hid.has(x.dataset.bk))) { hid.clear(); syncHid(); paintHid(); } });
         }
         const row = (k, n, c, t) => `<div class="bb-row ${grpCnt.get(k) ? '' : 'zero'}"><input type="checkbox" data-bk="${esc(k)}">${c ? `<i style="background:${c}"></i>` : ''}<button type="button" data-go="${esc(k)}" title="${esc(t)}">${esc(n)}</button><span>${num(grpCnt.get(k) || 0)}</span></div>`;
         const gs = blkGroups(grpCnt);
-        box.innerHTML = `<div class="bb-head"><label><input type="checkbox" data-all="1"> 블록별 (${num(gs.reduce((t, g) => t + g.b.length, 0))})</label><small>이름을 누르면 블록으로 이동</small></div>
-            <div class="bb-list">${gs.map(g => `<div class="bb-reg"><label class="bb-rt"><input type="checkbox" data-reg=""> ${esc(g.n)}</label>${g.b.map(b => row(b, b, '', `${b} 블록으로 이동`)).join('')}</div>`).join('')}</div>
+        box.innerHTML = `<div class="bb-head"><label><input type="checkbox" data-all="1"> 블록별 (${num(gs.reduce((t, g) => t + g.b.length, 0))})</label><button type="button" data-foldall="1">모두 펼치기</button><small>권역 = 접기·펴기, 블록 이름 = 이동</small></div>
+            <div class="bb-list">${gs.map(g => `<div class="bb-reg" data-n="${esc(g.n)}"><div class="bb-rt"><input type="checkbox" data-reg="" title="${esc(g.n)} 블록 모두 켜고 끄기"><button type="button" class="bb-fold"><i class="fa-solid fa-chevron-right"></i>${esc(g.n)}</button><span class="bb-on"></span></div><div class="bb-in">${g.b.map(b => row(b, b, colorOf(b), `${b} 블록으로 이동`)).join('')}</div></div>`).join('')}</div>
             <div class="bb-spec">${SPEC.map(x => row(x.k, x.n, x.c, x.t + ' (누르면 1.부과량검토에서 목록 보기)')).join('')}</div>`;
+        foldRegs(box, [], true);
         paintHid();
     }
     function paintHid() {
@@ -277,7 +343,12 @@
         const st = (c, l) => { const on = l.filter(x => x.checked).length; c.checked = on === l.length; c.indeterminate = on > 0 && on < l.length; };
         const all = [...box.querySelectorAll('[data-bk]')];
         all.forEach(c => { c.checked = !hid.has(c.dataset.bk); });
-        box.querySelectorAll('.bb-reg').forEach(g => st(g.querySelector('[data-reg]'), [...g.querySelectorAll('[data-bk]')]));
+        box.querySelectorAll('.bb-reg').forEach(g => {
+            const l = [...g.querySelectorAll('[data-bk]')], on = l.filter(x => x.checked).length;
+            st(g.querySelector('[data-reg]'), l);
+            g.querySelector('.bb-on').textContent = on === l.length ? `${on}블록` : `${on} / ${l.length}블록`;
+        });
+        paintBulkCnt();
         st(box.querySelector('[data-all]'), all);
     }
 
@@ -901,7 +972,7 @@
     let treeOpen = false;
     function treeHtml(c) {
         const b = (k, n, t, col) => `<button type="button" data-t="${esc(t)}" class="${tab === t ? 'on' : ''} ${c.grp.get(k) ? '' : 'zero'}">${col ? `<i style="background:${col}"></i>` : ''}${esc(n)}<b>${num(c.grp.get(k) || 0)}</b></button>`;
-        return `<details class="cr-tree" id="crTree" ${treeOpen ? 'open' : ''}><summary>블록별 목록${/^b:/.test(tab) ? ` · <b>${esc(tab.slice(2))}</b>` : ''}</summary><div class="ct-in">${blkGroups(c.grp).map(g => `<h5>${esc(g.n)}</h5><div class="ct-g">${g.b.map(x => b(x, x, 'b:' + x)).join('')}</div>`).join('')}</div><div class="ct-g ct-s">${SPEC.map(x => b(x.k, x.n, x.tab, x.c)).join('')}</div></details>`;
+        return `<details class="cr-tree" id="crTree" ${treeOpen ? 'open' : ''}><summary>블록별 목록${/^b:/.test(tab) ? ` · <b>${esc(tab.slice(2))}</b>` : ''}</summary><div class="ct-in">${blkGroups(c.grp).map(g => `<h5>${esc(g.n)}</h5><div class="ct-g">${g.b.map(x => b(x, x, 'b:' + x, colorOf(x))).join('')}</div>`).join('')}</div><div class="ct-g ct-s">${SPEC.map(x => b(x.k, x.n, x.tab, x.c)).join('')}</div></details>`;
     }
     const srcN = () => (W && isGeo({ name: W.file }) ? 'SHP' : '엑셀');
     const strip = (a) => S(a).replace(/^경상남도\s*/, '').replace(/^김해시\s*/, '');

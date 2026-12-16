@@ -4896,9 +4896,18 @@ window.setSidePanelTitle = function (item, mode) {
     el.textContent = t;
 };
 
+// 4.현장조사 화면: 정수장·배수지·가압장·유량계 상세창에도 근경·원경 사진 칸 (관로·밸브·수용가는 js/surveyTargets.js panelHtml 이 붙임, 2026-12-16)
+function addSurveyPhotoSlots(facility) {
+    const c = document.getElementById('facilityDetailContent');
+    if (!c || !window.SurveyPhotos || !window.SurveyTargets || !window.SurveyTargets.isMode() || !/^[A-Z]+-/.test(String(facility.id || ''))) return;
+    c.insertAdjacentHTML('afterbegin', window.SurveyPhotos.html(facility.id));
+    window.SurveyPhotos.bind(c);
+    document.body.classList.add('sv-ph-on');
+}
 async function onFacilitySelected(facility) {
     const fdc = document.getElementById('facilityDetailContent');
     if (fdc) fdc.dataset.owner = '';
+    document.body.classList.remove('sv-ph-on');
     window.setSidePanelTitle(facility);
     currentFacility = facility;
     currentPhotos = [];
@@ -4926,6 +4935,7 @@ async function onFacilitySelected(facility) {
     if (facility.facilityType === 'RESERVOIR' || /^RES-/.test(String(facility.id || ''))) {
         if (surveySection) surveySection.style.display = 'none';
         renderReservoirDetail(facility);
+        addSurveyPhotoSlots(facility);
         return;
     }
 
@@ -4935,6 +4945,7 @@ async function onFacilitySelected(facility) {
     }
 
     renderFacilityDetail(facility);
+    addSurveyPhotoSlots(facility);
     setupSurveyForm(facility);
     renderPhotoThumbs();
     renderFacilityList();

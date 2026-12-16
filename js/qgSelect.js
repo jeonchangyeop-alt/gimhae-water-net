@@ -81,18 +81,22 @@
     function onDown(e) {
         if (!on || spacePan) return;
         pointers.add(e.pointerId);
-        if (pointers.size > 1) { drag = null; drawBox(); return; }
+        if (pointers.size > 1) { drag = null; if (hold) hold.cancel(); drawBox(); return; }
         if (e.pointerType === 'mouse' && e.button !== 0) return;
         if (e.target && e.target.closest && e.target.closest(BLOCK_TARGET_PT)) return;
         const p = relPt(e);
         drag = { id: e.pointerId, x0: p.x, y0: p.y, x: p.x, y: p.y, moved: false, shift: e.shiftKey, sub: e.ctrlKey || e.altKey || e.metaKey };
+        if (hold) hold.down(e, () => { drag = null; drawBox(); });
     }
+    let hold = null;   // 휴대폰: 꾹 누른 뒤 끌면 지도 이동 (map.js gisHoldPan)
     let raf = 0;
     function onMove(e) {
+        if (hold && hold.move(e)) return;
         if (!drag || e.pointerId !== drag.id) return;
         const p = relPt(e);
         drag.x = p.x; drag.y = p.y;
         if (!drag.moved && Math.hypot(p.x - drag.x0, p.y - drag.y0) > (e.pointerType === 'mouse' ? 5 : 10)) {
+            if (hold) hold.cancel();
             drag.moved = true;
             try { mm().map.getContainer().setPointerCapture(e.pointerId); } catch (er) {}
         }
@@ -101,6 +105,7 @@
     let lastMs = 0;
     function onUp(e) {
         pointers.delete(e.pointerId);
+        if (hold && hold.up(e)) return;
         if (!drag || e.pointerId !== drag.id) return;
         const d = drag;
         drag = null;
@@ -176,16 +181,18 @@
         if (m.map.boxZoom) m.map.boxZoom.disable();
         if (m.map.doubleClickZoom) m.map.doubleClickZoom.disable();
         c.classList.add('survey-selecting');
+        hold = window.gisHoldPan ? window.gisHoldPan(m.map) : null;
         // 지금 고른 것이 이 레이어 것이면 그대로 이어서
         const cur = m.multiSel && m.multiSel.length ? m.multiSel : m._lastPickHit && m.gisSelection ? [m._lastPickHit] : [];
         const lk = (h) => (h.item._added ? h.item._vis : (window.gisEditLayerById(h.item.id) || {}).layer);
         sel = cur.filter(h => h && h.item && lk(h) === key);
-        say(isTouch() ? '객체를 누르거나 끌어서 사각형으로 고르세요' : '누르기·끌기로 선택 · Shift 더하기 · Ctrl 빼기 · Space/휠 끌기 = 지도 이동 · Delete 지우기 · Esc 끝', 6000);
+        say(isTouch() ? '객체를 누르거나 끌어서 사각형으로 고르세요 · 꾹 누른 뒤 끌면 지도 이동' : '누르기·끌기로 선택 · Shift 더하기 · Ctrl 빼기 · Space/휠 끌기 = 지도 이동 · Delete 지우기 · Esc 끝', 6000);
     }
     function stop(keepSel) {
         const m = mm();
         if (!on) return;
         on = false; drag = null; spacePan = false; pointers.clear();
+        if (hold) { hold.cancel(); hold = null; }
         drawBox();
         if (m && m.map) {
             const c = m.map.getContainer();
