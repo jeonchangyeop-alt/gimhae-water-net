@@ -12485,6 +12485,16 @@ body.dark-mode .sv-sel-target select { background: #1E293B; color: #E2E8F0; bord
 .sv-ti.iso > small { max-width: none; }
 .sv-grp-un.sv-iso-lb { border-color: #CBD5E1; background: #FFFFFF; color: #64748B; }
 .sv-grp-un.sv-iso-lb.on { border-color: #C026D3; background: #FDF4FF; color: #86198F; }
+/* 조사항목 항목별 켜고 끄기: 작업 카드 글자 옆 체크 칸, 범례 글자 (2026-12-16) */
+.sv-task-sub .sv-ck { display: inline-flex; align-items: center; gap: 3px; cursor: pointer; white-space: nowrap; user-select: none; -webkit-user-select: none; touch-action: manipulation; padding: 2px 0; }
+.sv-ck input { width: 12px; height: 12px; margin: 0; accent-color: #2563EB; cursor: pointer; flex: none; }
+.sv-task .sv-task-sub:has(.sv-ck) { display: grid; grid-template-columns: max-content max-content; gap: 1px 12px; }
+.sv-ck.off { opacity: .55; text-decoration: line-through; }
+@media (pointer: coarse) { .sv-task-sub .sv-ck { padding: 6px 0; font-size: 11px; letter-spacing: -0.3px; gap: 2px; } .sv-ck input { width: 14px; height: 14px; } .sv-task .sv-task-sub:has(.sv-ck) { gap: 1px 6px; } }
+.sv-hid-note { margin-top: 6px; font-size: 11.5px; color: #B45309; font-weight: 700; }
+.survey-legend .lgs { cursor: pointer; padding: 4px 0; touch-action: manipulation; }
+.survey-legend .fx { opacity: .45; text-decoration: line-through; }
+.survey-legend .sv-hid { color: #B45309; font-weight: 800; }
 /* 여러 개 한꺼번에 바꾸기 · 경계밸브 · 개폐 (2026-12-16) */
 .sv-iso-mates button, .sv-ti { -webkit-user-select: none; user-select: none; }
 .sv-iso-mates button.bv { box-shadow: 0 0 0 2px #EA580C; border-color: #FFFFFF; }
@@ -12763,6 +12773,7 @@ body.theme-navy .sv-task-name { color: #F8FAFC; }
     }
     .survey-legend b { white-space: nowrap; }
     .survey-legend .lg-name { display: none; }
+    .survey-legend:has(.sv-hid) .sv-progress { display: none; } /* 좁아서 '숨김 N'을 먼저 */
 }
 .survey-legend em { font-style: normal; }
 

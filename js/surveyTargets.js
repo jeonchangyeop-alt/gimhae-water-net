@@ -50,7 +50,8 @@
     let raw = {};
     try { raw = JSON.parse(localStorage.getItem(LS_CACHE) || '{}') || {}; } catch (e) { raw = {}; }
     let targets = new Map();          // 시설ID → 기록 (전체)
-    let visible = new Map();          // 켜 둔 작업의 조사항목만
+    let taskOn = new Map();           // 켜 둔 작업의 조사항목
+    let visible = new Map();          // 그중 켜 둔 항목(상태·경계밸브·개폐)만 = 지도에 보이는 것
     let hideIds = new Set();          // 원래 심볼을 숨길 시설ID (visible 의 시설ID)
     let isoBy = new Map();            // 시설ID → 고립 및 단계 열쇠들
     const baseOf = (id) => { const s = String(id), i = s.indexOf('~'); return i < 0 ? s : s.slice(0, i); };
@@ -73,6 +74,24 @@
         return it.off === 2 ? 'CL' : it.off === 1 ? 'OP' : '';
     }
     const opOf = (key, r) => (r && r.op) || gisOp(key);
+    // 항목별 켜고 끄기 (2026-12-16 사용자 요청): 작업 목록 카드의 '미조사 6 · 조사완료 8 · 경계밸브 4 · OP 8 …' 글자 옆 체크 칸
+    //  작업마다 따로. 끈 항목에 하나라도 해당하면 지도·목록·고르기에서 뺌(기록은 그대로)
+    //  '작업이름\n항목', 항목 = st:todo|done|fail · bv:1 경계밸브 · bv:0 일반밸브 · op:OP|CL|NA|'' (뒤 둘은 고립 및 단계만)
+    const LS_FILTER = 'survey_filter_v1';
+    let offF = new Set();
+    try { offF = new Set(JSON.parse(localStorage.getItem(LS_FILTER) || '[]')); } catch (e) {}
+    const filterOn = () => offF.size > 0;
+    const isOff = (task, k) => offF.has(task + '\n' + k);
+    const passF = (key, r) => { const t = taskOf(r); return !isOff(t, 'st:' + r.st) && (r.kind !== 'iso' || (!isOff(t, 'bv:' + (r.bv ? 1 : 0)) && !isOff(t, 'op:' + opOf(key, r)))); };
+    function saveFilter() { try { localStorage.setItem(LS_FILTER, JSON.stringify([...offF])); } catch (e) {} }
+    function setFilter(list, on) {
+        list.forEach(([t, k]) => { if (on) offF.delete(t + '\n' + k); else offF.add(t + '\n' + k); });
+        saveFilter();
+        rebuild();
+        refreshPanel();
+        setHint();
+    }
+    const dropFilter = (tasks) => { [...offF].forEach(s => { if (tasks.has(s.slice(0, s.lastIndexOf('\n')))) offF.delete(s); }); saveFilter(); };
     let isoFocus = null;              // 마지막에 누른 고립 및 단계 열쇠 (상세창에서 먼저 보여 줌)
     let shown = true;
     try { shown = localStorage.getItem(LS_SHOW) !== 'false'; } catch (e) {}
@@ -91,10 +110,13 @@
     }
     function rebuild() {
         targets = new Map(Object.entries(raw || {}).filter(([, v]) => v && ST[v.st]));
-        visible = new Map([...targets].filter(([, r]) => !hiddenTasks.has(taskOf(r))));
+        taskOn = new Map([...targets].filter(([, r]) => !hiddenTasks.has(taskOf(r))));
+        visible = filterOn() ? new Map([...taskOn].filter(([k, r]) => passF(k, r))) : taskOn;
         hideIds = new Set([...visible.keys()].map(baseOf));
         isoBy = new Map();
         targets.forEach((r, id) => { if (r.kind === 'iso') { const b = baseOf(id); if (!isoBy.has(b)) isoBy.set(b, []); isoBy.get(b).push(id); } });
+        // 작업 안에서 고른 것 가운데 안 보이게 된 것은 선택에서 뺌 (안 보이는 것을 함께 바꾸지 않게)
+        if (bulkTask !== null && filterOn()) sel.forEach((p, fid) => { if (![fid].concat(isoBy.get(fid) || []).some(k => targets.has(k) && taskOf(targets.get(k)) === bulkTask && passF(k, targets.get(k)))) sel.delete(fid); });
         updateLegend();
         renderTaskList();
         redraw();
@@ -396,7 +418,7 @@
         if (bulkTask !== null) {   // 작업 하나 안에서만 고르는 중
             const a0 = Math.min(p1.x, p2.x), a1 = Math.max(p1.x, p2.x), b0 = Math.min(p1.y, p2.y), b1 = Math.max(p1.y, p2.y), res = [];
             targets.forEach((r, k) => {
-                if (taskOf(r) !== bulkTask) return;
+                if (taskOf(r) !== bulkTask || !passF(k, r)) return;
                 const p = posOf(k, r), q = p && mp.latLngToContainerPoint([p.lat, p.lng]);
                 if (q && q.x >= a0 && q.x <= a1 && q.y >= b0 && q.y <= b1) res.push({ id: baseOf(k), lat: p.lat, lng: p.lng });
             });
@@ -582,7 +604,7 @@
         const out = [];
         sel.forEach((p, fid) => {
             (targets.has(fid) ? [fid] : []).concat(isoBy.get(fid) || []).forEach(k => {
-                if (bulkTask !== null ? taskOf(targets.get(k)) === bulkTask : visible.has(k)) out.push(k);
+                if (bulkTask !== null ? taskOf(targets.get(k)) === bulkTask && passF(k, targets.get(k)) : visible.has(k)) out.push(k);
             });
         });
         return out;
@@ -641,9 +663,9 @@
         setHint();
         redraw();
     }
-    const keysOfTask = (task) => [...targets].filter(([, r]) => taskOf(r) === task).map(([k]) => k);
+    const keysOfTask = (task) => [...targets].filter(([k, r]) => taskOf(r) === task && passF(k, r)).map(([k]) => k);
     function pickAll(task) {
-        const ks = keysOfTask(task), full = bulkTask === task && ks.every(k => sel.has(baseOf(k)));
+        const ks = keysOfTask(task), full = bulkTask === task && ks.length && ks.every(k => sel.has(baseOf(k)));
         if (bulkTask !== task) { if (selecting) stopSelect(); bulkTask = task; }
         sel.clear();
         if (!full) ks.forEach(k => { const p = posOf(k, targets.get(k)); if (p) sel.set(baseOf(k), { lat: p.lat, lng: p.lng }); });
@@ -943,6 +965,7 @@
             try { localStorage.setItem(LS_CACHE, JSON.stringify(raw)); } catch (e) {}
             // 이번에 지정한 종류만 선택에서 빼고, 지정하지 않은 종류는 선택에 남겨 둠
             picked.filter(k => k !== 'pressure').forEach(k => (isoDone.includes(k) ? valvesOf[k] : groups[k]).forEach(id => sel.delete(id)));
+            dropFilter(new Set(Object.values(updates).map(v => taskOf(v))));   // 새로 넣은 것이 안 보이지 않게
             rebuild();
             setHint();
             redraw();
@@ -1276,15 +1299,29 @@
         const el = $('surveyLegend');
         if (!el) return;
         const c = { todo: 0, done: 0, fail: 0 };
-        visible.forEach(r => { c[r.st]++; });
-        const total = visible.size;
+        taskOn.forEach(r => { c[r.st]++; });
+        const total = taskOn.size, hid = total - visible.size;
         el.style.display = mode && total ? 'flex' : 'none';
         el.classList.toggle('off', !shown);
         el.innerHTML = `<b>조사항목</b>` +
-            Object.keys(ST).map(k => `<span><i style="background:${ST[k].color}"></i><em class="lg-name">${ST[k].name}</em> ${c[k]}</span>`).join('') +
+            Object.keys(ST).map(k => `<span class="lgs ${legendOff(k) ? 'fx' : ''}" data-lgst="${k}"><i style="background:${ST[k].color}"></i><em class="lg-name">${ST[k].name}</em> ${c[k]}</span>`).join('') +
             `<span class="sv-progress">${total ? Math.round((c.done + c.fail) * 100 / total) : 0}%</span>` +
-            (shown ? '' : '<span class="sv-off">(숨김)</span>');
+            (!shown ? '<span class="sv-off">(숨김)</span>' : hid ? `<span class="sv-hid">숨김 ${hid.toLocaleString()}</span>` : '');
     }
+
+    // 범례의 상태를 누르면 켜 둔 모든 작업에서 그 상태를 켜고 끔
+    const legendTasks = () => [...new Set([...taskOn.values()].map(taskOf))];
+    const legendOff = (k) => { const ts = legendTasks(); return ts.length > 0 && ts.every(t => isOff(t, 'st:' + k)); };
+    // 작업 카드의 체크 칸 하나
+    const ckHtml = (task, k, dot, name, n) => `<label class="sv-ck ${isOff(task, k) ? 'off' : ''}" title="지도에 표시 켜고 끄기"><input type="checkbox" data-svf="${esc(k)}" data-svt="${esc(task)}" ${isOff(task, k) ? '' : 'checked'}><i style="background:${dot}"></i>${name} <b>${n.toLocaleString()}</b></label>`;
+    document.addEventListener('change', (e) => { const c = e.target; if (c.matches && c.matches('[data-svf]')) setFilter([[c.dataset.svt, c.dataset.svf]], c.checked); });
+    document.addEventListener('click', (e) => {
+        const b = e.target.closest && e.target.closest('[data-svfall], [data-lgst]');
+        if (!b) return;
+        if (b.dataset.svfall !== undefined) { dropFilter(new Set([b.dataset.svfall])); rebuild(); refreshPanel(); setHint(); return; }
+        const k = b.dataset.lgst;
+        setFilter(legendTasks().map(t => [t, 'st:' + k]), legendOff(k));
+    });
 
     // ───────────────────────── 상세창 (facilityEditor 에서 호출) ─────────────────────────
     function supports(f) {
@@ -1304,13 +1341,14 @@
     }
     const statusRow = (key, rec) => `<div class="sv-status-row">${Object.keys(ST).map(k => `<button type="button" class="sv-status-btn ${rec.st === k ? 'on' : ''}" data-key="${esc(key)}" data-st="${k}" style="--c:${ST[k].color}">${ST[k].name}</button>`).join('')}</div>
             <div class="sv-panel-meta">${esc(ST[rec.st].name)} · ${esc(formatTime(rec.at))} · ${esc(rec.by || '-')}${rec.memo ? ' · ' + esc(rec.memo) : ''}</div>`;
+    const hidNote = (n, task) => (n > 0 ? `<div class="sv-hid-note">꺼 둔 항목 ${n.toLocaleString()}개 숨김 <button type="button" class="sv-link" data-svfall="${esc(task)}">모두 켜기</button></div>` : '');
     const opTag = (k, r) => { const v = opOf(k, r); return v ? `<u class="sv-op ${r.op ? 'ok' : ''}" style="--o:${OP_COLOR[v]}" title="${OP_NAME[v]} (${r.op ? '현장 확인' : '관망도 값'})">${OP_TAG[v]}</u>` : ''; };
     // 고립 및 단계: 밸브명을 맨 위에 크게 + 같은 작업 밸브로 바로 이동
     function isoHtml(f) {
         const keys = (isoBy.get(String(f.id)) || []).slice().sort((a, b) => (b === isoFocus) - (a === isoFocus));
         return keys.map(key => {
             const rec = targets.get(key), task = taskOf(rec), nm = isoName(rec);
-            const mates = [...targets].filter(([, r]) => r.kind === 'iso' && taskOf(r) === task).sort((a, b) => natCmp(isoName(a[1]), isoName(b[1])));
+            const all = [...targets].filter(([, r]) => r.kind === 'iso' && taskOf(r) === task), mates = all.filter(([k, r]) => k === key || passF(k, r)).sort((a, b) => natCmp(isoName(a[1]), isoName(b[1])));
             return `<div class="sv-panel sv-iso">
             <div class="sv-panel-top"><span class="sv-kind-badge" style="--kc:${KIND.iso.color}">${KIND.iso.name}</span><span class="sv-task">${esc(task)}</span>
                 <button type="button" class="sv-link" data-isorm="${esc(key)}">목록에서 빼기</button></div>
@@ -1321,7 +1359,7 @@
             <div class="sv-iso-op"><button type="button" class="sv-iso-bv ${rec.bv ? 'on' : ''}" data-isobvset="${esc(key)}"><i class="fa-solid fa-draw-polygon"></i> 경계밸브${rec.bv ? ' ✓' : ' 지정'}</button>
                 <span class="sv-op-seg">${['OP', 'CL', 'NA'].map(v => `<button type="button" data-isoop="${esc(key)}" data-v="${v}" class="${opOf(key, rec) === v ? (rec.op ? 'on' : 'gis') : ''}" style="--c:${OP_COLOR[v]}">${v === 'NA' ? '확인불가' : OP_NAME[v]}</button>`).join('')}</span></div>
             <div class="sv-panel-meta">${rec.op ? `${rec.op === 'NA' ? '개폐 확인불가' : '개폐 현장 확인'} ${esc(formatTime(rec.opAt))} · ${esc(rec.opBy || '-')}${gisOp(key) && gisOp(key) !== rec.op ? ` · <b style="color:#B45309">관망도는 ${OP_NAME[gisOp(key)]}</b>` : ''} <button type="button" class="sv-link" data-isoop="${esc(key)}" data-v="">확인 지우기</button>` : gisOp(key) ? `개폐 ${OP_NAME[gisOp(key)]}은 관망도 값 (현장 확인 전)` : '개폐 확인 전 (관망도에 값 없음)'}</div>
-            ${mates.length > 1 ? `${pickTools(task)}<div class="sv-iso-mates" title="누르면 그 밸브로 이동 · Shift 를 누른 채 누르면 범위, Ctrl 은 하나씩 고르기">${mates.map(([k, r]) => `<button type="button" data-isogo="${esc(k)}" class="${k === key ? 'on' : ''} ${r.bv ? 'bv' : ''}" style="--c:${r.st === 'todo' ? KIND.iso.color : ST[r.st].color}">${esc(isoName(r) || '이름?')}${opTag(k, r)}</button>`).join('')}</div><div class="sv-iso-bulk" data-task="${esc(task)}"></div>` : ''}
+            ${all.length > 1 ? `${pickTools(task)}${hidNote(all.length - mates.length, task)}<div class="sv-iso-mates" title="누르면 그 밸브로 이동 · Shift 를 누른 채 누르면 범위, Ctrl 은 하나씩 고르기">${mates.map(([k, r]) => `<button type="button" data-isogo="${esc(k)}" class="${k === key ? 'on' : ''} ${r.bv ? 'bv' : ''}" style="--c:${r.st === 'todo' ? KIND.iso.color : ST[r.st].color}">${esc(isoName(r) || '이름?')}${opTag(k, r)}</button>`).join('')}</div><div class="sv-iso-bulk" data-task="${esc(task)}"></div>` : ''}
         </div>`;
         }).join('');
     }
@@ -1466,8 +1504,8 @@
     }
     function taskItemsHtml(g) {
         const order = { todo: 0, fail: 1, done: 2 };
-        const ids = g.ids.slice().sort(g.kind === 'iso' ? (a, b) => natCmp(isoName(targets.get(a)), isoName(targets.get(b))) : (a, b) => (order[(targets.get(a) || {}).st] || 0) - (order[(targets.get(b) || {}).st] || 0));
-        return `${pickTools(g.name)}<div class="sv-ti-list" title="누르면 이동 · Shift 를 누른 채 누르면 범위, Ctrl 은 하나씩 고르기">${ids.slice(0, ITEM_MAX).map(id => {
+        const ids = g.ids.filter(k => passF(k, targets.get(k) || {})).sort(g.kind === 'iso' ? (a, b) => natCmp(isoName(targets.get(a)), isoName(targets.get(b))) : (a, b) => (order[(targets.get(a) || {}).st] || 0) - (order[(targets.get(b) || {}).st] || 0));
+        return `${pickTools(g.name)}${hidNote(g.ids.length - ids.length, g.name)}<div class="sv-ti-list" title="누르면 이동 · Shift 를 누른 채 누르면 범위, Ctrl 은 하나씩 고르기">${ids.slice(0, ITEM_MAX).map(id => {
             const r = targets.get(id) || {};
             const lb = itemLabel(baseOf(id));
             const st = ST[r.st] || ST.todo, pc = window.SurveyPhotos ? window.SurveyPhotos.count(id) : 0;
@@ -1477,9 +1515,11 @@
         }).join('')}${ids.length > ITEM_MAX ? `<div class="sv-ti-more">외 ${ids.length - ITEM_MAX}개 (지도에서 확인)</div>` : ''}</div>`;
     }
     function isoCount(g) {
-        const c = { bv: 0, OP: 0, CL: 0, NA: 0 };
-        g.ids.forEach(id => { const r = targets.get(id), v = opOf(id, r); if (r.bv) c.bv++; if (v) c[v]++; });
-        return `<span><i style="background:${BV_COLOR}"></i>경계밸브 <b>${c.bv}</b></span><span><b style="color:${OP_COLOR.OP}">OP ${c.OP}</b></span><span><b style="color:${OP_COLOR.CL}">CL ${c.CL}</b></span>${c.NA ? `<span><b>개폐 확인불가 ${c.NA}</b></span>` : ''}`;
+        const c = { 'bv:1': 0, 'bv:0': 0, 'op:OP': 0, 'op:CL': 0, 'op:NA': 0, 'op:': 0 };
+        g.ids.forEach(id => { const r = targets.get(id); c['bv:' + (r.bv ? 1 : 0)]++; c['op:' + opOf(id, r)]++; });
+        const ck = (k, dot, name) => ckHtml(g.name, k, dot, name, c[k]), more = (k) => c[k] || isOff(g.name, k);
+        return ck('bv:1', BV_COLOR, '경계밸브') + ck('bv:0', '#7C3AED', '일반밸브') + ck('op:OP', OP_COLOR.OP, 'OP') + ck('op:CL', OP_COLOR.CL, 'CL')
+            + (more('op:NA') ? ck('op:NA', OP_COLOR.NA, '확인불가') : '') + (more('op:') ? ck('op:', '#CBD5E1', '개폐 값 없음') : '');
     }
     function renderTaskList() {
         const box = $('svTaskList');
@@ -1515,7 +1555,7 @@
                 </div>
                 <div class="sv-task-name" data-act="open" data-i="${i}" title="${esc(g.name)} · 누르면 ${openTasks.has(g.key) ? '목록 닫기' : (g.pz ? '측정지점 목록(자료 올리기)' : '조사 대상 목록')}"><i class="fa-solid fa-chevron-${openTasks.has(g.key) ? 'down' : 'right'} sv-task-caret"></i><span>${esc(g.name)}</span>${ds ? `<small class="sv-task-date">${ds}</small>` : ''}</div>
                 <div class="sv-task-sub">
-                    ${PST ? Object.keys(PST).map(k => `<span><i style="background:${PST[k].c}"></i>${PST[k].n} <b>${g[k]}</b></span>`).join('') : Object.keys(ST).map(k => `<span><i style="background:${ST[k].color}"></i>${ST[k].name} <b>${g[k]}</b></span>`).join('')}
+                    ${PST ? Object.keys(PST).map(k => `<span><i style="background:${PST[k].c}"></i>${PST[k].n} <b>${g[k]}</b></span>`).join('') : Object.keys(ST).map(k => ckHtml(g.name, 'st:' + k, ST[k].color, ST[k].name, g[k])).join('')}
                     ${g.kind === 'iso' ? isoCount(g) : ''}
                 </div>
                 <div class="sv-task-bar"><span style="width:${pct}%"></span><em>${pct}%</em></div>
@@ -1629,6 +1669,7 @@
         if (window.NetManage && window.NetManage.syncNetPanel) window.NetManage.syncNetPanel();
         const title = document.querySelector('#gisLayerControlPanel .glc-title');
         if (title) title.textContent = on ? '현장조사 작업' : 'GIS 관망 레이어';
+        if (on && filterOn()) rebuild();   // 개폐 값(관망도)이 그새 바뀌었을 수 있음
         updateLegend();
         renderTaskList();
         syncSelLayer();
