@@ -663,13 +663,12 @@
             if (sv) container.insertAdjacentHTML('afterbegin', sv);
             window.SurveyTargets.bindPanel(f);
         }
-        // 소화전(SA119): 지형 표고 (data/hydrant_elev.json, 수치표고모델 90m)
-        if (f.cde === 'SA119' && window.mapManager && window.mapManager.ensureHydrantElev) {
-            window.mapManager.ensureHydrantElev().then(tbl => {
-                const el = tbl && tbl[f.id];
+        // 소화전(SA119)·부과 수용가: V-World 지형 표고 (map.js facilityElev). 주소 못 찾아 김해시청에 모아 둔 수용가(_g 3)는 뺌
+        if ((f.cde === 'SA119' || (layer.kind === 'consumer' && f._g !== 3)) && f.lat && window.mapManager && window.mapManager.facilityElev) {
+            window.mapManager.facilityElev(f).then(el => {
                 const box = document.querySelector('#facilityDetailContent .fe-grid');
                 if (el === undefined || !box || box.querySelector('.fe-hyd-elev') || selected !== f) return;
-                box.insertAdjacentHTML('beforeend', `<div class="fe-item fe-hyd-elev"><span class="fe-label">표고</span><span class="fe-val">EL. ${Number.isInteger(el) ? el : el.toFixed(1)} m <small class="fe-sub">지형 표고 · 수치표고모델 90m</small></span></div>`);
+                box.insertAdjacentHTML('beforeend', `<div class="fe-item fe-hyd-elev"><span class="fe-label">표고</span><span class="fe-val">EL. ${el.toFixed(1)} m <small class="fe-sub">지반 표고 · V-World</small></span></div>`);
             });
         }
         // 감압밸브(SA204): 원본 전단·후단·설정 수압 (data/prv_press.json)

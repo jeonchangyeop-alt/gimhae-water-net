@@ -259,7 +259,7 @@
     // ───────────────────────── 내역 창 ─────────────────────────
     // range: {from, to, dates, onBack} 이면 공급량 분석의 기간 내역
     function openModal(block, label, range) {
-        const blocks = range ? (range.blocks || window.SUPPLY_BLOCKS_94 || []) : ((typeof getAllYieldReportBlocks === 'function') ? getAllYieldReportBlocks() : []);
+        const blocks = range ? (range.blocks || window.SUPPLY_BLOCKS_94 || []) : ((typeof getAllYieldReportBlocks === 'function') ? getAllYieldReportBlocks(true) : []);
         block = block || (typeof currentYieldSelectedBlock !== 'undefined' ? currentYieldSelectedBlock : blocks[0]);
         const ms = auditMonths();
         const rms = months();
@@ -484,7 +484,7 @@
         ['leak', '누수 의심 (사용)']
     ];
     function collectFixes() {
-        const blocks = (typeof getAllYieldReportBlocks === 'function') ? getAllYieldReportBlocks() : (window.SUPPLY_BLOCKS_94 || []);
+        const blocks = (typeof getAllYieldReportBlocks === 'function') ? getAllYieldReportBlocks(true) : (window.SUPPLY_BLOCKS_94 || []);
         const ms = auditMonths();
         if (!ms.length) return { items: [], from: '', to: '' };
         const sd = (window.GlobalWaterData && window.GlobalWaterData.supplyData) || {};

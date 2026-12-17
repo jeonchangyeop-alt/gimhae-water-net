@@ -35,7 +35,7 @@ function warmYieldSeries() {
     const idle = window.requestIdleCallback ? (f) => window.requestIdleCallback(f, { timeout: 3000 }) : (f) => setTimeout(() => f({ timeRemaining: () => 6 }), 60);
     _warmTimer = setTimeout(() => {
         let names = [];
-        try { names = getAllYieldReportBlocks().slice(); } catch (e) { return; }
+        try { names = getAllYieldReportBlocks(true); } catch (e) { return; }
         const step = (dl) => {
             const t = performance.now();
             do { const b = names.shift(); if (b) { try { getYieldBlockSeries(b); } catch (e) {} } } while (names.length && dl.timeRemaining() > 4 && performance.now() - t < 12);
@@ -896,7 +896,7 @@ function computeYieldAnomalies(monthKey) {
     const lowYields = [];
 
     const blockList = (typeof getAllYieldReportBlocks === 'function') 
-        ? getAllYieldReportBlocks() 
+        ? getAllYieldReportBlocks(true) 
         : getOverviewAllBlocks();
 
     let targetIdx = YIELD_REPORT_MONTHS.length - 1; // 기본 2026-09
@@ -1392,6 +1392,7 @@ function jumpToYieldBlock(blockName) {
     switchDashboardTab('dash-yield');
     setTimeout(() => {
         currentYieldSelectedBlock = blockName;
+        if (!getVisibleYieldBlocks().includes(blockName)) { setYieldRegion('all'); setYieldSearch(''); }   // 걸러져 안 보이면 풀기
         renderDashboardYield();
     }, 100);
 }
@@ -3832,12 +3833,51 @@ function computeDynamicYieldSeries(blockName) {
 /**
  * 리포트에 표시할 전체 블록 목록 (92개 소블록 목표유수율 기준)
  */
-function getAllYieldReportBlocks() {
+function getAllYieldReportBlocks(all) {   // all = 권역 선택과 상관없이 전체
     let blocks = YIELD_BLOCKS_92.slice();
-    if (currentYieldRegionFilter && currentYieldRegionFilter !== 'all') {
+    if (!all && currentYieldRegionFilter && currentYieldRegionFilter !== 'all') {
         blocks = blocks.filter(b => getBlockRegion(b) === currentYieldRegionFilter);
     }
     return blocks;
+}
+
+// ── 유수율 리포트 표 거르기: 권역 + 블록 검색 (2026-12-17 사용자 요청) ──
+//  표는 전체 블록을 한 번만 그리고, 해당하지 않는 줄을 숨김 → 바꿀 때마다 바로 보임
+let currentYieldSearch = { q: '', exact: false };   // exact = 오른쪽 '분석 블록'에서 고른 그 블록만
+function getVisibleYieldBlocks() {
+    const n0 = (s) => String(s).replace(/\s+/g, '').toLowerCase();
+    const q = n0(currentYieldSearch.q), list = getAllYieldReportBlocks();
+    return q ? list.filter(b => (currentYieldSearch.exact ? n0(b) === q : n0(b).includes(q))) : list;
+}
+function setYieldSearch(q, exact) {
+    currentYieldSearch = { q: String(q || '').trim(), exact: !!exact };
+    const box = document.getElementById('yieldBlockSearchInput'), x = document.getElementById('yieldBlockSearchClear');
+    if (box && box.value.trim() !== currentYieldSearch.q) box.value = currentYieldSearch.q;
+    if (x) x.hidden = !currentYieldSearch.q;
+}
+function setYieldRegion(region) {
+    currentYieldRegionFilter = region || 'all';
+    document.querySelectorAll('#yieldRegionFilterGroup .target-filter-pill').forEach(p => p.classList.toggle('active', (p.dataset.region || 'all') === currentYieldRegionFilter));
+}
+// 표에 해당 블록 줄만 보이기. follow = 보던 블록이 숨겨지면 보이는 첫 블록을 오른쪽에 분석
+function applyYieldFilter(follow) {
+    const body = document.getElementById('yieldMatrixBody');
+    if (!body) return;
+    const list = getVisibleYieldBlocks(), show = new Set(list);
+    for (const tr of body.rows) { const b = tr.getAttribute('data-block'); if (b) tr.hidden = !show.has(b); }
+    let empty = body.querySelector('.yield-empty-row');
+    if (!list.length) {
+        if (!empty) { empty = body.insertRow(0); empty.className = 'yield-empty-row'; empty.insertCell(0).colSpan = 40; }
+        empty.cells[0].textContent = `'${currentYieldSearch.q}' 블록이 ${currentYieldRegionFilter === 'all' ? '' : currentYieldRegionFilter + '에 '}없습니다.`;
+    } else if (empty) empty.remove();
+    const badge = document.getElementById('yieldTableSummaryBadge');
+    if (badge) badge.textContent = `조회: ${currentYieldEndIdx - currentYieldStartIdx + 1}개월 / ${list.length}개 소블록`;
+    if (follow) {
+        const vp = document.getElementById('yieldTableViewport');
+        if (vp) vp.scrollTop = 0;
+        if (list.length && !show.has(currentYieldSelectedBlock)) selectYieldBlock(list[0]);
+        else renderYieldRightPanel(currentYieldSelectedBlock);
+    }
 }
 
 /**
@@ -3891,6 +3931,8 @@ function initYieldReportControls() {
             currentYieldStartIdx = 0;
             currentYieldEndIdx = 17;
             currentYieldSelectedBlock = '구산1';
+            setYieldRegion('all');
+            setYieldSearch('');
             if (startSel) startSel.value = '0';
             if (endSel) endSel.value = '17';
             const viewport = document.getElementById('yieldTableViewport');
@@ -3913,8 +3955,24 @@ function initYieldReportControls() {
     const selectTarget = document.getElementById('selectYieldTargetBlock');
     if (selectTarget) {
         selectTarget.addEventListener('change', (e) => {
+            setYieldSearch(e.target.value, true);   // 표도 고른 블록만 (검색칸 ✕ 로 전체 보기)
+            applyYieldFilter(false);
             selectYieldBlock(e.target.value);
         });
+    }
+
+    // 블록 검색: 치는 대로 표를 거르고, 오른쪽 분석은 잠깐 뒤에 따라감
+    const searchBox = document.getElementById('yieldBlockSearchInput');
+    if (searchBox) {
+        let t = 0;
+        searchBox.addEventListener('input', () => {
+            setYieldSearch(searchBox.value);
+            applyYieldFilter(false);
+            clearTimeout(t);
+            t = setTimeout(() => applyYieldFilter(true), 250);
+        });
+        const clear = document.getElementById('yieldBlockSearchClear');
+        if (clear) clear.addEventListener('click', () => { setYieldSearch(''); applyYieldFilter(true); searchBox.focus(); });
     }
 
     // 공급량 분석 바로가기
@@ -3959,6 +4017,7 @@ function renderYieldMatrixTable() {
     getYieldBlockSeries(currentYieldSelectedBlock);   // 자료가 바뀌었으면 여기서 _yieldSeriesCache 가 새로 만들어짐
     if (bodyEl._data === _yieldSeriesCache && bodyEl._range === `${currentYieldStartIdx}~${currentYieldEndIdx}` && bodyEl.rows.length > 1) {
         bodyEl.querySelectorAll('tr').forEach(tr => tr.classList.toggle('active-block-row', tr.getAttribute('data-block') === currentYieldSelectedBlock));
+        applyYieldFilter(false);
         return;
     }
     bodyEl._data = _yieldSeriesCache;
@@ -3974,8 +4033,8 @@ function renderYieldMatrixTable() {
     headHtml += '</tr>';
     headEl.innerHTML = headHtml;
 
-    // 2. 바디 생성 (각 블록당 4행)
-    const blocks = getAllYieldReportBlocks();
+    // 2. 바디 생성 (각 블록당 4행) - 전체 블록을 그리고 applyYieldFilter 가 해당 줄만 보임
+    const blocks = getAllYieldReportBlocks(true);
     let bodyHtml = '';
 
     blocks.forEach(bName => {
@@ -4036,11 +4095,7 @@ function renderYieldMatrixTable() {
     // 공급량 보정 표시 (제외한 날이 있는 칸에 주황 삼각형, 누르면 내역) - js/supplyAudit.js
     if (window.SupplyAudit) setTimeout(() => window.SupplyAudit.decorateMatrix(), 0);
 
-    // 요약 뱃지 갱신
-    const badge = document.getElementById('yieldTableSummaryBadge');
-    if (badge) {
-        badge.textContent = `조회: ${visibleMonths.length}개월 / ${blocks.length}개 소블록`;
-    }
+    applyYieldFilter(false);   // 권역·검색 반영, 요약 뱃지
 }
 
 /**
@@ -4068,7 +4123,8 @@ function renderYieldRightPanel(blockName) {
     // 1. 블록 드롭다운 옵션 동기화
     const blockSelect = document.getElementById('selectYieldTargetBlock');
     if (blockSelect) {
-        if (blockSelect.options.length !== blocks.length) {
+        if (blockSelect._list !== blocks.join('|')) {
+            blockSelect._list = blocks.join('|');
             blockSelect.innerHTML = blocks.map(b => `<option value="${b}">[${getBlockRegion(b)}] ${b}</option>`).join('');
         }
         blockSelect.value = blockName;
@@ -4582,7 +4638,8 @@ function exportYieldMatrixToExcel() {
     }
 
     const visibleMonths = YIELD_REPORT_MONTHS.slice(currentYieldStartIdx, currentYieldEndIdx + 1);
-    const blocks = getAllYieldReportBlocks();
+    const blocks = getVisibleYieldBlocks();   // 표에 보이는 블록만
+    if (!blocks.length) { alert('표에 보이는 블록이 없습니다.'); return; }
 
     const data = [];
     // 헤더 행
@@ -4613,7 +4670,8 @@ function exportYieldMatrixToExcel() {
 
     const firstM = visibleMonths[0].key.replace('-', '');
     const lastM = visibleMonths[visibleMonths.length - 1].key.replace('-', '');
-    XLSX.writeFile(wb, `김해시_유수율_분석리포트_${firstM}_${lastM}.xlsx`);
+    const part = [currentYieldRegionFilter !== 'all' ? currentYieldRegionFilter : '', currentYieldSearch.q.replace(/[\\/:*?"<>|]/g, '')].filter(Boolean).join('_');
+    XLSX.writeFile(wb, `김해시_유수율_분석리포트_${part ? part + '_' : ''}${firstM}_${lastM}.xlsx`);
 }
 
 /**
@@ -6294,14 +6352,9 @@ function initUIEvents() {
     const yieldPills = document.querySelectorAll('#yieldRegionFilterGroup .target-filter-pill');
     yieldPills.forEach(pill => {
         pill.addEventListener('click', () => {
-            yieldPills.forEach(p => p.classList.remove('active'));
-            pill.classList.add('active');
-            currentYieldRegionFilter = pill.dataset.region || 'all';
-            renderYieldMatrixTable();
-            if (typeof renderYieldRightPanel === 'function') {
-                const curBlock = currentYieldSelectedBlock || '구산1';
-                renderYieldRightPanel(curBlock);
-            }
+            setYieldRegion(pill.dataset.region);
+            if (currentYieldSearch.exact) setYieldSearch('');   // '분석 블록'에서 고른 한 블록 보기는 풀고 권역 전체를 보임
+            applyYieldFilter(true);
         });
     });
 

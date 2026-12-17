@@ -850,7 +850,8 @@ function gisPreprojectCoords(coords) {
  */
 function gisPipeLabelText(lbl) {
     if (!lbl) return '';
-    const s = String(lbl);
+    let s = String(lbl);
+    if (/\.\d{4}/.test(s)) s = s.replace(/\d+\.\d{4,}/g, x => String(+(+x).toFixed(2)));   // 심도 0.8000000011920929 같은 원본 소수 꼬리를 정리
     const parts = s.split('/');
     return parts.length > 5 ? parts.slice(0, 5).join('/') : s;
 }
@@ -1796,6 +1797,75 @@ function initGisCanvasLayerClass() {
             }
         },
 
+        // 지도를 덮은 창의 폭·높이 [위, 오른쪽, 아래, 왼쪽] px (관로 라벨을 보이는 곳에 두려고)
+        _labelInset: function (size) {
+            const R = this._map.getContainer().getBoundingClientRect(), o = [6, 6, 6, 6];
+            ['gisLayerControlPanel', 'sidePanel', 'nmNetPanel', 'crPanel', 'nmReport'].forEach(id => {
+                const el = document.getElementById(id);
+                if (!el || el.classList.contains('collapsed') || !el.offsetWidth) return;
+                const r = el.getBoundingClientRect();
+                const x0 = Math.max(r.left, R.left) - R.left, x1 = Math.min(r.right, R.right) - R.left, y0 = Math.max(r.top, R.top) - R.top, y1 = Math.min(r.bottom, R.bottom) - R.top;
+                if (x1 - x0 < 20 || y1 - y0 < 20) return;
+                if (x1 - x0 > R.width * 0.8) { if (y1 > R.height - 30) o[2] = Math.max(o[2], R.height - y0 + 6); }
+                else if (y1 - y0 > R.height * 0.5) { if (x0 < 30) o[3] = Math.max(o[3], x1 + 6); else if (x1 > R.width - 30) o[1] = Math.max(o[1], R.width - x0 + 6); }
+            });
+            if (size.x - o[1] - o[3] < 110) { o[1] = 6; o[3] = 6; }      // 거의 다 덮였으면 예전처럼 화면 전체 기준
+            if (size.y - o[0] - o[2] < 90) o[2] = 6;
+            return o;
+        },
+
+        // 표고 라벨 'EL.83.2' (소화전·부과 수용가, 2026-12-17). list = [x, y, 시설, …], occ = 이미 놓은 라벨 자리(화면 방향 좌표)
+        //  - 지도를 돌려도 글자는 똑바로. 소화전은 모두 그리고, 수용가는 겹치면 왼쪽·위·아래로 비키다 자리가 없으면 뺌
+        _drawElevLabels: function (ctx, list, o) {
+            const mm = this.mm, cs = Math.cos(o.bearing), sn = Math.sin(o.bearing), CW = 48, CH = 16, h = o.fs + 2, t0 = performance.now();
+            const wc = this._elevW || (this._elevW = new Map());
+            ctx.save();
+            ctx.font = `700 ${o.fs}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
+            ctx.textAlign = 'left';
+            ctx.textBaseline = 'middle';
+            ctx.lineJoin = 'round';
+            ctx.lineWidth = 3;
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.95)';
+            ctx.fillStyle = o.color;
+            const hit = (x, y, w) => {
+                for (let gx = Math.floor(x / CW); gx <= Math.floor((x + w) / CW); gx++) for (let gy = Math.floor((y - h / 2) / CH); gy <= Math.floor((y + h / 2) / CH); gy++) {
+                    const c = o.occ.get(gx * 100003 + gy);
+                    if (c) for (const q of c) if (x < q[0] + q[2] + 2 && x + w + 2 > q[0] && Math.abs(y - q[1]) < h) return true;
+                }
+                return false;
+            };
+            const put = (x, y, w) => {
+                const b = [x, y, w];
+                for (let gx = Math.floor(x / CW); gx <= Math.floor((x + w) / CW); gx++) for (let gy = Math.floor((y - h / 2) / CH); gy <= Math.floor((y + h / 2) / CH); gy++) {
+                    const k = gx * 100003 + gy, c = o.occ.get(k);
+                    if (c) c.push(b); else o.occ.set(k, [b]);
+                }
+            };
+            let drawn = 0;
+            for (let k = 0; k < list.length && drawn < 600 && performance.now() - t0 < 25; k += 3) {
+                const x = list[k], y = list[k + 1], el = mm.elevOf(list[k + 2]);
+                if (el === undefined) { mm.needElev(list[k + 2]); continue; }
+                if (el === null) continue;
+                const t = 'EL.' + el.toFixed(1), g = o.gap, wk = o.fs + t;
+                let w = wc.get(wk);
+                if (w === undefined) { w = ctx.measureText(t).width; if (wc.size > 4000) wc.clear(); wc.set(wk, w); }
+                const sx = x * cs - y * sn, sy = x * sn + y * cs;
+                let p = [g, o.up];
+                if (!o.all) { p = [[g, 0], [-g - w, 0], [-w / 2, -g - h / 2], [-w / 2, g + h / 2]].find(q => !hit(sx + q[0], sy + q[1], w)); if (!p) continue; }
+                put(sx + p[0], sy + p[1], w);
+                if (o.bearing) {
+                    ctx.save();
+                    ctx.translate(x, y);
+                    ctx.rotate(-o.bearing);
+                    ctx.strokeText(t, p[0], p[1]);
+                    ctx.fillText(t, p[0], p[1]);
+                    ctx.restore();
+                } else { ctx.strokeText(t, x + p[0], y + p[1]); ctx.fillText(t, x + p[0], y + p[1]); }
+                drawn++;
+            }
+            ctx.restore();
+        },
+
         _render: function (frameW, frameH, dpr = 1) {
             const ctx = this._ctx;
             // 확대 단계별 관로 굵기 배율: 15 이하 1 → 16 1.35 → 17 1.7 → 18 2.1 → 19 이상 2.6
@@ -1859,9 +1929,10 @@ function initGisCanvasLayerClass() {
 
             // ── 관로 라벨 위치 계산용: 실제 화면(뷰포트)에 보이는 영역을 캔버스 좌표 다각형으로 변환 ──
             // (회전 시에도 정확하도록 화면 네 모서리를 레이어 좌표로 바꿔 사용, 가장자리 6px 안쪽)
+            // 왼쪽 레이어 창·오른쪽(휴대폰은 아래) 정보창이 덮은 곳은 빼고, 실제로 보이는 쪽에 라벨을 둠 (2026-12-17)
             const viewSize = map.getSize();
-            const vInset = 6;
-            const viewPoly = [[vInset, vInset], [viewSize.x - vInset, vInset], [viewSize.x - vInset, viewSize.y - vInset], [vInset, viewSize.y - vInset]]
+            const vi = mm.labelVisibility && (mm.labelVisibility.pipesLm || mm.labelVisibility.pipesLm2 || mm.labelVisibility.servicePipes) ? this._labelInset(viewSize) : [6, 6, 6, 6];
+            const viewPoly = [[vi[3], vi[0]], [viewSize.x - vi[1], vi[0]], [viewSize.x - vi[1], viewSize.y - vi[2]], [vi[3], viewSize.y - vi[2]]]
                 .map(p => { const lp = map.containerPointToLayerPoint(p); return [lp.x - tl.x, lp.y - tl.y]; });
             let vpMinX = Infinity, vpMinY = Infinity, vpMaxX = -Infinity, vpMaxY = -Infinity, vpArea = 0;
             for (let k = 0; k < 4; k++) {
@@ -1893,42 +1964,57 @@ function initGisCanvasLayerClass() {
             };
             // 관로 라벨 기준점: 화면에 보이는 구간 중 가장 긴 선분의 '보이는 부분' 가운데
             // (확대해서 관로 중심이 화면 밖이어도 보이는 관로에는 라벨이 표시되도록)
+            //  - 꺾인 관로(2026-12-17): 곧은 토막 하나가 짧아도, 이어진 토막이 거의 곧으면(벗어남 7px 안) 묶어서 한 구간으로 봄
+            //    줌 17 미만은 하지 않고, 17~18 은 화면에 라벨 길이만큼(90px) 보이는 관로만 (속도)
+            const BEND = 7, RUN = zoom >= 17 ? 230 : 0, RUN_MIN = zoom >= 19 ? 0 : 90;
             const pipeLabelAnchor = (item, minLen) => {
-                let best = null, bestLen = minLen;
-                const consider = (x0, y0, x1, y1) => {
-                    const c = clipToView(x0, y0, x1, y1);
-                    if (!c) return;
-                    const dx = x1 - x0, dy = y1 - y0;
-                    const segLen = Math.sqrt(dx * dx + dy * dy);
-                    const visLen = segLen * (c[1] - c[0]);
-                    if (visLen < bestLen) return;
-                    const tm = (c[0] + c[1]) * 0.5;
-                    bestLen = visLen;
-                    best = {
-                        x: x0 + dx * tm, y: y0 + dy * tm, angle: Math.atan2(dy, dx), len: visLen,
-                        // 보이는 구간 양끝 (겹칠 때 다른 위치로 옮겨 배치하는 데 사용)
-                        sx: x0 + dx * c[0], sy: y0 + dy * c[0], ex2: x0 + dx * c[1], ey2: y0 + dy * c[1]
-                    };
-                };
-                const nc = item._normCoords;
-                if (nc && nc.length >= 4) {
-                    let px = nc[0] * scale - originX, py = nc[1] * scale - originY;
-                    for (let j = 2; j < nc.length; j += 2) {
-                        const qx = nc[j] * scale - originX, qy = nc[j + 1] * scale - originY;
-                        consider(px, py, qx, qy);
-                        px = qx; py = qy;
+                const nc = item._normCoords || gisPreprojectCoords(item.coordinates || item.c);
+                if (!nc || nc.length < 4) return null;
+                const n = nc.length / 2, X = (k) => nc[k * 2] * scale - originX, Y = (k) => nc[k * 2 + 1] * scale - originY;
+                let bi = -1, bl = 0, bc = null, tot = 0, px = X(0), py = Y(0);
+                for (let j = 1; j < n; j++) {
+                    const qx = X(j), qy = Y(j), c = clipToView(px, py, qx, qy);
+                    if (c) {
+                        const v = Math.hypot(qx - px, qy - py) * (c[1] - c[0]);
+                        tot += v;
+                        if (v > bl) { bl = v; bi = j; bc = c; }
                     }
-                } else {
-                    const coords = item.coordinates || item.c;
-                    if (!coords || coords.length < 2) return null;
-                    let p = toLocal(coords[0]);
-                    for (let j = 1; j < coords.length; j++) {
-                        const q = toLocal(coords[j]);
-                        consider(p.x, p.y, q.x, q.y);
-                        p = q;
-                    }
+                    px = qx; py = qy;
                 }
-                return best;
+                if (bi < 0 || tot < minLen || (bl < minLen && (!RUN || tot < RUN_MIN))) return null;
+                const x0 = X(bi - 1), y0 = Y(bi - 1), dx0 = X(bi) - x0, dy0 = Y(bi) - y0;
+                let sx = x0 + dx0 * bc[0], sy = y0 + dy0 * bc[0], ex = x0 + dx0 * bc[1], ey = y0 + dy0 * bc[1], dev = 0;
+                if (n > 2 && bl < RUN && tot > bl + 8 && tot >= RUN_MIN) {
+                    // 가장 긴 토막에서 양쪽으로 늘려 감 (꺾인 점이 이은 선에서 BEND 넘게 벗어나면 멈춤)
+                    const mids = [];
+                    const devOf = (ax, ay, bx, by, add) => {
+                        const ux = bx - ax, uy = by - ay, L = Math.hypot(ux, uy) || 1;
+                        let d = Math.abs((add[0] - ax) * uy - (add[1] - ay) * ux) / L;
+                        for (const m of mids) d = Math.max(d, Math.abs((m[0] - ax) * uy - (m[1] - ay) * ux) / L);
+                        return d;
+                    };
+                    let l = bc[0] < 1e-9 ? bi - 1 : 0, r = bc[1] > 1 - 1e-9 ? bi : n - 1, len = bl;
+                    while (len < RUN && (l > 0 || r < n - 1)) {
+                        let moved = false;
+                        if (l > 0) {
+                            const ax = X(l - 1), ay = Y(l - 1), c = clipToView(ax, ay, sx, sy);
+                            const nx = c ? ax + (sx - ax) * c[0] : 0, ny = c ? ay + (sy - ay) * c[0] : 0;
+                            const d = c && c[1] > 1 - 1e-6 ? devOf(nx, ny, ex, ey, [sx, sy]) : 99, nl = Math.hypot(ex - nx, ey - ny);
+                            if (d <= BEND && nl > len) { mids.push([sx, sy]); sx = nx; sy = ny; dev = d; len = nl; l = c[0] < 1e-9 ? l - 1 : 0; moved = true; } else l = 0;
+                        }
+                        if (r < n - 1 && len < RUN) {
+                            const bx = X(r + 1), by = Y(r + 1), c = clipToView(ex, ey, bx, by);
+                            const nx = c ? ex + (bx - ex) * c[1] : 0, ny = c ? ey + (by - ey) * c[1] : 0;
+                            const d = c && c[0] < 1e-6 ? devOf(sx, sy, nx, ny, [ex, ey]) : 99, nl = Math.hypot(nx - sx, ny - sy);
+                            if (d <= BEND && nl > len) { mids.push([ex, ey]); ex = nx; ey = ny; dev = d; len = nl; r = c[1] > 1 - 1e-9 ? r + 1 : n - 1; moved = true; } else r = n - 1;
+                        }
+                        if (!moved) break;
+                    }
+                    bl = len;
+                }
+                if (bl < minLen) return null;
+                // sx~ey2 = 보이는 구간 양끝(겹칠 때 다른 위치로 옮겨 배치), vis = 화면에 보이는 전체 길이, dev = 꺾인 만큼 라벨을 더 띄움
+                return { angle: Math.atan2(ey - sy, ex - sx), len: bl, vis: tot, dev, sx, sy, ex2: ex, ey2: ey };
             };
             // 줌이 클수록 짧게 보이는 구간에도 라벨 허용
             const labelMinLen = zoom >= 19 ? 24 : (zoom >= 18 ? 40 : 50);
@@ -1953,7 +2039,7 @@ function initGisCanvasLayerClass() {
             // 조사항목 표시 중이면 해당 시설의 원래 심볼은 숨기고 색 원으로 그림 (surveyTargets.js)
             const stHide = window.SurveyTargets ? window.SurveyTargets.hiddenSet() : null;
             // 레이어마다 그리는 함수를 모아 두고, 레이어 창 순서(mm.layerOrder, 위 → 아래)의 아래쪽부터 부름 (2026-12-16 사용자 요청: 끌어서 순서 바꾸기)
-            const DR = {};
+            const DR = {}, elevOcc = new Map();
             // 블록경계가 맨 아래가 아닐 때만 여기서 그림 (맨 아래면 예전처럼 블록 전용 캔버스가 그림)
             DR.blocks = () => { if (mm.blocksInCanvas) this._drawBlocks(ctx, { scale, originX, originY, minLat, maxLat, minLng, maxLng, minSegDistSq }); };
             ['reservoirs', 'boosters', 'meters'].forEach(k => { DR[k] = () => { if (mm.facInCanvas.has(k)) this._drawFacs(ctx, k, { toLocal, bearingRad, minLat, maxLat, minLng, maxLng }); }; });
@@ -2302,9 +2388,8 @@ function initGisCanvasLayerClass() {
                     } else {
                         // zoom >= 16: 오프스크린 GPU 텍스처 블릿 기반 정밀 SA 심볼 렌더링
                         // (모바일 회전 시 심볼은 그릴 때 회전각만큼 반대로 돌려 똑바로 유지, _blitValve)
-                        // 밸브 라벨 (줌 17 이상): 소화전 표고 → [x, y, 글자, 색, 간격] 5칸씩
-                        const hydElev = (zoom >= 17 && mm.hydrantElevLabel && mm.hydrantElev) ? mm.hydrantElev : null;
-                        const vLabels = hydElev ? [] : null;
+                        // 소화전 표고 라벨 (줌 17 이상): [x, y, 소화전] 3칸씩
+                        const vLabels = (zoom >= 17 && mm.hydrantElevLabel && mm.hydrantElev) ? [] : null;
                         for (let i = 0; i < len; i++) {
                             const v = vList[i];
                             const cde = v.cde || 'OTHER';
@@ -2315,10 +2400,7 @@ function initGisCanvasLayerClass() {
                             const px = (v._nx !== undefined) ? (v._nx * scale - originX) : (toLocal([v.lat, v.lng]).x);
                             const py = (v._ny !== undefined) ? (v._ny * scale - originY) : (toLocal([v.lat, v.lng]).y);
                             if (px < minPxX || px > maxPxX || py < minPxY || py > maxPxY) continue;
-                            if (vLabels && cde === 'SA119') {
-                                const el = hydElev[v.id];
-                                if (el !== undefined) vLabels.push(px, py, 'EL.' + (Number.isInteger(el) ? el : el.toFixed(1)), '#B91C1C', 1.25);
-                            }
+                            if (vLabels && cde === 'SA119') vLabels.push(px, py, v);
 
                             const baseR = sizes[subKey] !== undefined ? sizes[subKey] : 5.0;
                             const r = baseR * zoomScale;
@@ -2327,34 +2409,7 @@ function initGisCanvasLayerClass() {
                             this._blitValve(ctx, (v.cde || 'SA200') + (isCl ? '#CL' : ''), r, dpr, px, py, bearingRad);
                         }
                         // 밸브 라벨: 심볼 오른쪽 위 (지도 회전 중에도 글자는 똑바로)
-                        if (vLabels && vLabels.length) {
-                            const fs = zoom >= 19 ? 12 : 11;
-                            const unit = 5.0 * zoomScale;
-                            ctx.save();
-                            ctx.font = `700 ${fs}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
-                            ctx.textAlign = 'left';
-                            ctx.textBaseline = 'middle';
-                            ctx.lineJoin = 'round';
-                            ctx.lineWidth = 3;
-                            ctx.strokeStyle = 'rgba(255, 255, 255, 0.95)';
-                            for (let k = 0; k < vLabels.length; k += 5) {
-                                const t = vLabels[k + 2];
-                                const off = unit * vLabels[k + 4] + 3;
-                                ctx.fillStyle = vLabels[k + 3];
-                                if (bearingRad) {
-                                    ctx.save();
-                                    ctx.translate(vLabels[k], vLabels[k + 1]);
-                                    ctx.rotate(-bearingRad);
-                                    ctx.strokeText(t, off, -unit * 0.75);
-                                    ctx.fillText(t, off, -unit * 0.75);
-                                    ctx.restore();
-                                } else {
-                                    ctx.strokeText(t, vLabels[k] + off, vLabels[k + 1] - unit * 0.75);
-                                    ctx.fillText(t, vLabels[k] + off, vLabels[k + 1] - unit * 0.75);
-                                }
-                            }
-                            ctx.restore();
-                        }
+                        if (vLabels && vLabels.length) this._drawElevLabels(ctx, vLabels, { color: '#B91C1C', fs: zoom >= 19 ? 12 : 11, gap: 5.0 * zoomScale * 1.25 + 3, up: -5.0 * zoomScale * 0.75, bearing: bearingRad, occ: elevOcc, all: true });
                     }
                 }
             } };
@@ -2370,6 +2425,8 @@ function initGisCanvasLayerClass() {
                     const cols = mm.billingColors || ['#10B981'];
                     const blkHide = mm.billingHidden || null;
                     const paths = [];
+                    // 표고 라벨 (줌 18 이상, 김해시청에 모아 둔 '주소 못 찾음'은 실제 위치가 아니라 뺌)
+                    const eLabels = (zoom >= 18 && mm.billingElevLabel && mm.consumerElev) ? [] : null;
                     for (let i = 0; i < len; i++) {
                         const b = bList[i];
                         if (blkHide !== null && blkHide.has(b._bk)) continue;
@@ -2382,6 +2439,7 @@ function initGisCanvasLayerClass() {
                         const ci = b._c || 0, p = paths[ci] || (paths[ci] = new Path2D());
                         p.moveTo(px + r, py);
                         p.arc(px, py, r, 0, Math.PI * 2);
+                        if (eLabels !== null && b._g !== 3) eLabels.push(px, py, b);
                     }
                     ctx.lineWidth = 1.0;
                     ctx.strokeStyle = '#FFFFFF';
@@ -2390,6 +2448,7 @@ function initGisCanvasLayerClass() {
                         ctx.fill(p);
                         ctx.stroke(p);
                     });
+                    if (eLabels && eLabels.length) this._drawElevLabels(ctx, eLabels, { color: '#065F46', fs: zoom >= 20 ? 12 : 11, gap: r + 3, up: 0, bearing: bearingRad, occ: elevOcc, all: false });
                 }
             }
             // 5-b. 다량 수용가: 블록 색 점 위에 겹치는 노란 별, 따로 켜고 끔 (줌 14 이상, 목록 약 1,900개만 훑음)
@@ -2465,6 +2524,7 @@ function initGisCanvasLayerClass() {
                             }
                         } else if (a.t === 'valve') {
                             this._blitValve(ctx, (a.cde || 'SA200') + (a._editCl ? '#CL' : ''), 5.0 * zs, dpr, px, py, bearingRad);
+                            if (zoom >= 17 && mm.hydrantElevLabel && a.cde === 'SA119') this._drawElevLabels(ctx, [px, py, a], { color: '#B91C1C', fs: zoom >= 19 ? 12 : 11, gap: 12, up: -5, bearing: bearingRad, occ: elevOcc, all: true });
                         } else if (a.t === 'leak') {
                             const r = 5.5 * zs;
                             ctx.beginPath();
@@ -2621,13 +2681,14 @@ function initGisCanvasLayerClass() {
                     wc.set(wKey, w);
                 }
                 // 넓은 축척에서는 라벨이 관로를 크게 벗어나지 않도록 보이는 길이 조건
-                if (job.a.len < w * fitRatio) continue;
+                //  (꺾인 관로는 곧은 구간이 조금 짧아도, 화면에 보이는 전체 길이가 라벨보다 길면 붙임)
+                if (job.a.len < w * fitRatio && !(zoom >= 17 && job.a.vis >= w * 1.1 && job.a.len >= w * 0.45)) continue;
 
                 const ang = uprightAngle(job.a.angle);
                 const c = Math.cos(ang), s = Math.sin(ang);
                 const h = job.size + 2;
-                const oyUp = -(job.offset + h / 2);  // 관로 위쪽
-                const oyDown = job.offset + h / 2;   // 관로 아래쪽 (위가 막혔을 때)
+                const oyUp = -(job.offset + job.a.dev + h / 2);  // 관로 위쪽
+                const oyDown = job.offset + job.a.dev + h / 2;   // 관로 아래쪽 (위가 막혔을 때)
                 const hw = w / 2 + gap / 2, hh = h / 2 + gap / 4;
                 const ex = Math.abs(c) * hw + Math.abs(s) * hh;
                 const ey = Math.abs(s) * hw + Math.abs(c) * hh;
@@ -2808,6 +2869,7 @@ class WaterMapManager {
             boosters: false,
             meters: false,
             pipesLm: false,
+            pipesLm2: false,
             servicePipes: false
         };
         this.labelSizes = {
@@ -2816,6 +2878,7 @@ class WaterMapManager {
             boosters: 10,
             meters: 9,
             pipesLm: 9,
+            pipesLm2: 9,
             servicePipes: 8
         };
         this._activeModalLayer = null;
@@ -2825,7 +2888,7 @@ class WaterMapManager {
             if (savedBlocks !== null) {
                 this.labelVisibility.blocks = (savedBlocks === 'true');
             }
-            ['reservoirs', 'boosters', 'meters', 'pipesLm', 'servicePipes'].forEach(k => {
+            ['reservoirs', 'boosters', 'meters', 'pipesLm', 'pipesLm2', 'servicePipes'].forEach(k => {
                 const s = localStorage.getItem(`gis_label_vis_${k}`);
                 if (s !== null) this.labelVisibility[k] = (s === 'true');
             });
@@ -3301,6 +3364,16 @@ class WaterMapManager {
         const chkHyd = document.getElementById('chkHydrantElev');
         if (chkHyd) chkHyd.addEventListener('change', () => this.setHydrantElevLabel(chkHyd.checked));
         try { if (localStorage.getItem('hydrant_elev_label_v1') === 'true') this.setHydrantElevLabel(true); } catch (e) {}
+        // 부과 수용가 표고 라벨 (레이어 창 부과량 아래 체크)
+        const chkBe = document.getElementById('chkBillingElev');
+        if (chkBe) chkBe.addEventListener('change', () => this.setBillingElevLabel(chkBe.checked, true));
+        try { if (localStorage.getItem('billing_elev_label_v1') === 'true') this.setBillingElevLabel(true); } catch (e) {}
+        // 정보창·레이어 창을 열고 닫으면 관로 라벨을 보이는 쪽으로 다시 놓음
+        let insT = 0;
+        const reLabel = () => { clearTimeout(insT); insT = setTimeout(() => { const v = this.labelVisibility; if (this.gisCanvasLayer && this.map.getZoom() >= 16 && (v.pipesLm || v.pipesLm2 || v.servicePipes)) this.gisCanvasLayer.redraw(); }, 380); };
+        document.addEventListener('glc-drawer-change', reLabel);
+        const spEl = document.getElementById('sidePanel');
+        if (spEl && window.MutationObserver) new MutationObserver(reLabel).observe(spEl, { attributes: true, attributeFilter: ['class'] });
 
         // 1. 지도 좌클릭: 컨텍스트 메뉴 닫기 및 시설물 원클릭 선택 / 로드뷰 모드 연동
         this.map.on('click', (e) => {
@@ -3760,13 +3833,86 @@ class WaterMapManager {
     /**
      * 지도 클릭 위치에 선택할 시설물이 있는지 (줌 16 이상에서만 블록보다 시설물 우선)
      */
+    // ── 시설 표고 (2026-12-17 사용자 요청: 소화전·부과 수용가, V-World 지형값) ──
+    //  자료 = data/hydrant_elev.json · data/consumer_elev.json (원본 위치에서 미리 계산, 만드는 법은 build_facility_elev.js)
+    //  옮긴 시설·새 수용가·현장 추가 소화전은 그때 V-World 에 물어 기기에 적어 둠 (elev_cache_v1)
+    elevOf(it) {
+        const key = it.lat * 1000 + it.lng;
+        if (it._elp === key) return it._el;
+        let v;
+        const id = String(it.id), p0 = this._pos0;
+        const same = (a, b) => Math.abs(a - it.lat) < 2e-6 && Math.abs(b - it.lng) < 2e-6;
+        if (p0 && this.hydrantElev && id.startsWith('VLV-')) { const q = p0.hyd.get(id); if (q && same(q[0], q[1])) v = this.hydrantElev[id]; }
+        else if (p0 && this.consumerElev && id.startsWith('BIL-')) { const i = +id.slice(4) - 1; if (i * 2 < p0.bil.length && same(p0.bil[i * 2], p0.bil[i * 2 + 1])) { v = this.consumerElev[i]; if (v === null) v = undefined; } }
+        if (v === undefined) v = this._elevLocal().get(it.lat.toFixed(5) + ',' + it.lng.toFixed(5));
+        if (v !== undefined) { it._elp = key; it._el = v; }
+        return v;
+    }
+    _elevLocal() {
+        if (!this._elLoc) { try { this._elLoc = new Map(JSON.parse(localStorage.getItem('elev_cache_v1') || '[]')); } catch (e) { this._elLoc = new Map(); } }
+        return this._elLoc;
+    }
+    // 자료에 없는 위치: V-World 에 물어봄(어림값은 쓰지 않음). 그리면서 모은 것은 잠깐 뒤 한꺼번에
+    needElev(it) {
+        const k = it.lat.toFixed(5) + ',' + it.lng.toFixed(5), f = this._elFail || (this._elFail = new Set()), q = this._elQ || (this._elQ = new Map());
+        if (f.has(k) || q.size >= 300) return;
+        q.set(k, [it.lat, it.lng]);
+        if (!this._elT && !this._elRun) this._elT = setTimeout(() => { this._elT = 0; this._runElev(); }, 300);
+    }
+    async _runElev() {
+        if (this._elRun) return;
+        this._elRun = true;
+        const q = [...this._elQ];
+        this._elQ.clear();
+        for (const [k, p] of q) if ((await this.elevAt(p[0], p[1])) === undefined) this._elFail.add(k);
+        this._elRun = false;
+        if (this.gisCanvasLayer) this.gisCanvasLayer.redraw();
+    }
+    async elevAt(lat, lng) {
+        const loc = this._elevLocal(), k = lat.toFixed(5) + ',' + lng.toFixed(5);
+        if (loc.has(k)) return loc.get(k);
+        let r = null;
+        try { r = window.ElevPick ? await window.ElevPick.at(lat, lng) : null; } catch (e) {}
+        if (!r || !r.vw) return undefined;
+        const v = Math.round(r.v * 10) / 10;
+        loc.set(k, v);
+        if (loc.size > 4000) loc.delete(loc.keys().next().value);
+        clearTimeout(this._elSave);
+        this._elSave = setTimeout(() => { try { localStorage.setItem('elev_cache_v1', JSON.stringify([...loc])); } catch (e) {} }, 500);
+        return v;
+    }
+    // 상세창용: 이 시설의 표고 (없으면 undefined)
+    async facilityElev(it) {
+        await (String(it.id).startsWith('BIL-') ? this.ensureConsumerElev() : this.ensureHydrantElev());
+        const v = this.elevOf(it);
+        return v !== undefined ? v : this.elevAt(it.lat, it.lng);
+    }
+    async ensureConsumerElev() {
+        if (!this._bilElevP) {
+            this._bilElevP = fetch('data/consumer_elev.json?v=20261217A').then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }).then(j => {
+                let s = 0;      // 앞 수용가와의 차이(0.1m 단위)를 이어 더함, null = 값 없음
+                this.consumerElev = j.d.map(x => (x === null ? null : (s += x) / 10));
+            }).catch(e => { console.warn('[수용가 표고] 자료를 불러오지 못했습니다', e); this._bilElevP = null; });
+        }
+        return this._bilElevP;
+    }
+    async setBillingElevLabel(on, byUser) {
+        this.billingElevLabel = !!on;
+        try { localStorage.setItem('billing_elev_label_v1', String(this.billingElevLabel)); } catch (e) {}
+        const chk = document.getElementById('chkBillingElev');
+        if (chk) chk.checked = this.billingElevLabel;
+        if (this.billingElevLabel) await this.ensureConsumerElev();
+        if (byUser && this.billingElevLabel && this.layerVisibility && !this.layerVisibility.billing) this.toggleGisLayer('billing', true);
+        if (this.gisCanvasLayer) this.gisCanvasLayer.redraw();
+    }
+
     /**
-     * 소화전 표고 라벨 켜기/끄기 (자료: data/hydrant_elev.json, build_hydrant_elev.py 로 만듦)
+     * 소화전 표고 라벨 켜기/끄기 (자료: data/hydrant_elev.json)
      */
     async ensureHydrantElev() {
         if (this.hydrantElev) return this.hydrantElev;
         if (!this._hydElevPromise) {
-            this._hydElevPromise = fetch('data/hydrant_elev.json?v=20261202H').then(r => r.json()).then(j => {
+            this._hydElevPromise = fetch('data/hydrant_elev.json?v=20261217A').then(r => r.json()).then(j => {
                 this.hydrantElev = j.e || {};
                 this.hydrantElevInfo = { src: j.src, at: j.at, n: j.n };
                 return this.hydrantElev;
@@ -4493,6 +4639,13 @@ class WaterMapManager {
         this.spatialIndexValves = new GisSpatialGrid(0.006);
         this.spatialIndexBilling = new GisSpatialGrid(0.006);
 
+        // 표고 자료는 원본 위치의 값이므로, 나중에 옮긴 시설을 알아보게 원래 위치를 적어 둠 (elevOf)
+        if (!this._pos0) {
+            const bl = gisData.billingConsumers || [], a = new Float64Array(bl.length * 2), hy = new Map();
+            for (let i = 0; i < bl.length; i++) { a[i * 2] = bl[i].lat; a[i * 2 + 1] = bl[i].lng; }
+            (gisData.valves || []).forEach(v => { if (v.cde === 'SA119') hy.set(v.id, [v.lat, v.lng]); });
+            this._pos0 = { bil: a, hyd: hy };
+        }
         if (gisData.pipesLm) {
             const list = gisData.pipesLm;
             const len = list.length;
@@ -5482,7 +5635,7 @@ class WaterMapManager {
         this.updateLabelsOnZoom();
 
         // 2. 캔버스 기반 관로 라벨
-        if (layerKey === 'pipesLm' || layerKey === 'servicePipes') {
+        if (layerKey === 'pipesLm' || layerKey === 'pipesLm2' || layerKey === 'servicePipes') {
             if (this.gisCanvasLayer) this.gisCanvasLayer.redraw();
         }
 

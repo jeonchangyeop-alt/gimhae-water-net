@@ -10,10 +10,12 @@
  * - 시설을 누르면 상세창 위쪽에서 상태(미조사/조사완료/조사불가)를 바꾸고, 이력에 남김
  * - 고립 및 단계(kind 'iso', 2026-12-16): 밸브마다 밸브명(V11·V02·예비1 …)을 붙여 지도 라벨·상세창 위 큰 글씨로 보여 줌.
  *   같은 밸브가 다른 조사나 여러 시험에 함께 들어갈 수 있어 열쇠를 '시설ID~구분'으로 씀 (baseOf 로 시설ID 를 얻음)
- *   경계밸브(bv)·개폐(op 'OP'|'CL'|'NA'(확인불가), 없으면 관망도 값)도 작업마다 따로 기록하고 지도에 표시. 관망도 개폐 상태는 바꾸지 않음
- * - 여러 개 한꺼번에(2026-12-16): 상세창 밸브 단추·작업 목록 줄을 Shift·Ctrl 로 고르거나 지도에서 사각형으로 골라 상태·경계밸브·개폐를 함께 바꿈 (patchMany)
+ *   조사 상태(미조사·완료·불가)는 쓰지 않고(2026-12-17 사용자 요청) 구분(rl: 'bv' 경계밸브 · 'sv' 단계밸브 · 'pr' 수압측정 · 'dr' 퇴수위치)과
+ *   개폐(op 'OP'|'CL'|'NA'(확인불가), 없으면 관망도 값)를 작업마다 따로 기록하고 지도에 표시. 관망도 개폐 상태는 바꾸지 않음
+ *   예전 기록은 bv:1 = 경계밸브. 저장할 때 bv 도 함께 맞춤. st 는 기록에 'todo' 로만 남고 화면에 쓰지 않음
+ * - 여러 개 한꺼번에(2026-12-16): 상세창 밸브 단추·작업 목록 줄을 Shift·Ctrl 로 고르거나 지도에서 사각형으로 골라 상태(고립 및 단계는 구분·개폐)를 함께 바꿈 (patchMany)
  * - 휴대폰 선택 중 지도 이동: 꾹 누른 뒤 끌기(map.js gisHoldPan), 두 손가락, 위쪽 [고르기|지도 이동] 단추
- * 저장: {facilityEdits|facilityEdits_dev}/survey/targets/{시설ID 또는 시설ID~구분} = { st, task, at, by, layer, lat, lng, memo?, kind, name?, bv?, op?, opAt?, opBy? }
+ * 저장: {facilityEdits|facilityEdits_dev}/survey/targets/{시설ID 또는 시설ID~구분} = { st, task, at, by, layer, lat, lng, memo?, kind, name?, rl?, bv?, op?, opAt?, opBy? }
  */
 (function () {
     'use strict';
@@ -66,6 +68,16 @@
     let isoSize = 100;                // 밸브명 라벨 크기(%)
     try { isoSize = Math.min(300, Math.max(50, +localStorage.getItem(LS_ISO_SIZE) || 100)); } catch (e) {}
     const BV_COLOR = '#EA580C', OP_COLOR = { OP: '#1D4ED8', CL: '#DC2626', NA: '#475569' }, OP_NAME = { OP: 'OP 열림', CL: 'CL 닫힘', NA: '개폐 확인불가' }, OP_TAG = { OP: 'OP', CL: 'CL', NA: '확인불가' };
+    // 고립 및 단계의 구분 (2026-12-17 사용자 요청): 한 작업에서 시설 하나에 하나씩. tag = 지도·목록 꼬리표, p = 이름 자동 채우기 앞글자
+    const ROLE = {
+        bv: { name: '경계밸브', tag: '경계', color: BV_COLOR, p: 'V' },
+        sv: { name: '단계밸브', tag: '단계', color: '#7C3AED', p: 'V' },
+        pr: { name: '수압측정', tag: '수압', color: '#2563EB', p: 'P' },
+        dr: { name: '퇴수위치', tag: '퇴수', color: '#0891B2', p: 'D' }
+    };
+    const roleOf = (r) => (r && (ROLE[r.rl] ? r.rl : r.bv ? 'bv' : '')) || '';
+    const roleColor = (r) => { const k = roleOf(r); return k ? ROLE[k].color : KIND.iso.color; };
+    const roleName = (r) => { const k = roleOf(r); return k ? ROLE[k].name : '구분 없음'; };
     // 관망도(현장 수정 포함)의 개폐: 'OP' | 'CL' | ''
     function gisOp(id) {
         const it = itemById(id);
@@ -73,21 +85,25 @@
         if (it._editCl !== undefined) return it._editCl ? 'CL' : 'OP';
         return it.off === 2 ? 'CL' : it.off === 1 ? 'OP' : '';
     }
-    const opOf = (key, r) => (r && r.op) || gisOp(key);
-    // 항목별 보기 (2026-12-16 사용자 요청, 켠 것끼리 교집합): 작업 카드에 두 묶음 = 조사 상태 / 경계밸브·일반밸브·OP·CL
-    //  켠 것만 보임. 아무것도 안 켠 종류(st 상태 · bv 경계/일반 · op 개폐)는 따지지 않음, 같은 종류 안에서는 켠 것 중 하나면 됨
-    //  예: 경계밸브 → 경계밸브만 / 미조사 + 경계밸브 → 미조사인 경계밸브 / 경계밸브 + OP → OP 인 경계밸브
-    //  작업마다 따로, 저장 '작업이름\n항목' (항목 = st:todo|done|fail · bv:1|0 · op:OP|CL|NA|''), bv·op 는 고립 및 단계만
-    const LS_FILTER = 'survey_filter_v2';
+    const opOf = (key, r) => (r && r.op) || (roleOf(r) === 'pr' ? '' : gisOp(key));   // 수압측정 자리는 관망도 개폐를 따지지 않음
+    // 항목별 보기 (2026-12-16 사용자 요청, 켠 것끼리 교집합): 작업 카드 = 조사 상태 / 고립 및 단계는 구분(경계·단계·수압·퇴수)과 개폐
+    //  켠 것만 보임. 아무것도 안 켠 종류(st 상태 · rl 구분 · op 개폐)는 따지지 않음, 같은 종류 안에서는 켠 것 중 하나면 됨
+    //  예: 경계밸브 → 경계밸브만 / 경계밸브 + 단계밸브 → 둘 중 하나 / 경계밸브 + OP → OP 인 경계밸브
+    //  작업마다 따로, 저장 '작업이름\n항목' (항목 = st:todo|done|fail · rl:bv|sv|pr|dr|'' · op:OP|CL|NA|'')
+    const LS_FILTER = 'survey_filter_v3';
     let onF = new Set();
-    try { onF = new Set(JSON.parse(localStorage.getItem(LS_FILTER) || '[]')); localStorage.removeItem('survey_filter_v1'); } catch (e) {}
+    try {
+        const v3 = localStorage.getItem(LS_FILTER), v2 = localStorage.getItem('survey_filter_v2');
+        onF = new Set(JSON.parse(v3 || v2 || '[]').map(x => x.replace(/\nbv:1$/, '\nrl:bv')).filter(x => !/\nbv:/.test(x)));
+        localStorage.removeItem('survey_filter_v2');
+    } catch (e) {}
     const filterOn = () => onF.size > 0;
     const isOn = (task, k) => onF.has(task + '\n' + k);
-    const F_KEYS = { st: ['todo', 'done', 'fail'], bv: ['1', '0'], op: ['OP', 'CL', 'NA', ''] };
+    const F_KEYS = { st: ['todo', 'done', 'fail'], rl: ['bv', 'sv', 'pr', 'dr', ''], op: ['OP', 'CL', 'NA', ''] };
     const groupOn = (task, g) => F_KEYS[g].some(v => isOn(task, g + ':' + v));      // 이 종류에서 켠 것이 있나
     const taskFiltered = (task) => filterOn() && Object.keys(F_KEYS).some(g => groupOn(task, g));
     const passG = (task, g, v) => isOn(task, g + ':' + v) || !groupOn(task, g);
-    const passF = (key, r) => { if (!onF.size) return true; const t = taskOf(r); return passG(t, 'st', r.st) && (r.kind !== 'iso' || (passG(t, 'bv', r.bv ? 1 : 0) && passG(t, 'op', opOf(key, r)))); };
+    const passF = (key, r) => { if (!onF.size) return true; const t = taskOf(r); return r.kind === 'iso' ? passG(t, 'rl', roleOf(r)) && passG(t, 'op', opOf(key, r)) : passG(t, 'st', r.st); };
     function saveFilter() { try { if (onF.size) localStorage.setItem(LS_FILTER, JSON.stringify([...onF])); else localStorage.removeItem(LS_FILTER); } catch (e) {} }
     function setFilter(list, on) {
         list.forEach(([t, k]) => { if (on) onF.add(t + '\n' + k); else onF.delete(t + '\n' + k); });
@@ -116,6 +132,7 @@
     function rebuild() {
         targets = new Map(Object.entries(raw || {}).filter(([, v]) => v && ST[v.st]));
         taskOn = new Map([...targets].filter(([, r]) => !hiddenTasks.has(taskOf(r))));
+        if (onF.size) targets.forEach(r => { if (r.kind === 'iso') F_KEYS.st.forEach(v => onF.delete(taskOf(r) + '\nst:' + v)); });   // 고립 및 단계는 조사 상태로 거르지 않음
         visible = filterOn() ? new Map([...taskOn].filter(([k, r]) => passF(k, r))) : taskOn;
         hideIds = new Set([...visible.keys()].map(baseOf));
         isoBy = new Map();
@@ -214,17 +231,17 @@
         };
         const inView = (p) => p.lat >= o.minLat && p.lat <= o.maxLat && p.lng >= o.minLng && p.lng <= o.maxLng;
         ctx.save();
-        // 1) 조사항목: 색 채운 원
+        // 1) 조사항목: 색 채운 원 (고립 및 단계는 구분별 표시)
         if (mode && shown && visible.size && o.zoom >= 13) {
             const r = (o.zoom >= 15 ? 5.5 : 3.5) * zs;
             const paths = { todo: new Path2D(), done: new Path2D(), fail: new Path2D() };
             let any = false;
-            const bvs = [];
+            const marks = [];
             visible.forEach((rec, id) => {
                 const p = posOf(id, rec);
                 if (!p || !inView(p)) return;
                 const [x, y] = toPx(p);
-                if (rec.bv) { bvs.push([x, y, ST[rec.st].color]); return; }
+                if (rec.kind === 'iso') { marks.push([x, y, roleOf(rec)]); return; }
                 paths[rec.st].moveTo(x + r, y);
                 paths[rec.st].arc(x, y, r, 0, Math.PI * 2);
                 any = true;
@@ -238,17 +255,21 @@
                     ctx.stroke(paths[k]);
                 });
             }
-            // 경계밸브: 주황 테두리 원 안에 조사 상태 색 ⋈ (지도를 돌려도 똑바로)
+            // 고립 및 단계: 경계밸브 주황 ⋈ · 단계밸브 보라 ⋈ · 수압측정 파란 P · 퇴수위치 청록 ▼ · 구분 없음 자홍 점 (지도를 돌려도 똑바로)
             const mp = map(), ang = mp && mp._rotate ? (mp._bearing || 0) : 0, R = r + 5, w = R * 0.62, h = R * 0.5;
-            bvs.forEach(([x, y, c]) => {
+            marks.forEach(([x, y, k]) => {
+                const col = k ? ROLE[k].color : KIND.iso.color, valve = k === 'bv' || k === 'sv';
                 ctx.save();
                 ctx.translate(x, y);
                 if (ang) ctx.rotate(-ang);
-                ctx.beginPath(); ctx.arc(0, 0, R, 0, Math.PI * 2);
-                ctx.fillStyle = '#FFFFFF'; ctx.fill();
-                ctx.lineWidth = 3; ctx.strokeStyle = BV_COLOR; ctx.stroke();
-                ctx.beginPath(); ctx.moveTo(-w, -h); ctx.lineTo(w, h); ctx.lineTo(w, -h); ctx.lineTo(-w, h); ctx.closePath();
-                ctx.fillStyle = c; ctx.fill();
+                ctx.beginPath(); ctx.arc(0, 0, k ? R : r, 0, Math.PI * 2);
+                ctx.fillStyle = valve ? '#FFFFFF' : col; ctx.fill();
+                ctx.lineWidth = valve ? 3 : 2; ctx.strokeStyle = valve ? col : '#FFFFFF'; ctx.stroke();
+                ctx.fillStyle = valve ? col : '#FFFFFF';
+                ctx.beginPath();
+                if (valve) { ctx.moveTo(-w, -h); ctx.lineTo(w, h); ctx.lineTo(w, -h); ctx.lineTo(-w, h); ctx.closePath(); ctx.fill(); }
+                else if (k === 'dr') { ctx.moveTo(-w, -h * 0.8); ctx.lineTo(w, -h * 0.8); ctx.lineTo(0, h * 1.35); ctx.closePath(); ctx.fill(); }
+                else if (k === 'pr') { ctx.font = `800 ${R * 1.35}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('P', 0, R * 0.08); }
                 ctx.restore();
             });
         }
@@ -259,7 +280,7 @@
             const path = new Path2D();
             sel.forEach((p, fid) => {
                 if (!inView(p)) return;
-                const r = (isoBy.get(fid) || []).some(k => visible.has(k) && visible.get(k).bv) ? 5.5 * zs + 10 : 9 * zs;   // 경계밸브 원보다 바깥에
+                const r = (isoBy.get(fid) || []).some(k => visible.has(k) && roleOf(visible.get(k))) ? 5.5 * zs + 10 : 9 * zs;   // 구분 표시 원보다 바깥에
                 const [x, y] = toPx(p);
                 path.moveTo(x + r, y);
                 path.arc(x, y, r, 0, Math.PI * 2);
@@ -284,7 +305,7 @@
         const ctx = o.labelCtx();
         ctx.save();
         ctx.font = tagFont;
-        ['경계', 'OP', 'CL', '확인불가'].forEach(t => { tagW[t] = ctx.measureText(t).width + ts * 0.6; });
+        [...Object.values(ROLE).map(x => x.tag), 'OP', 'CL', '확인불가'].forEach(t => { tagW[t] = ctx.measureText(t).width + ts * 0.6; });
         ctx.font = font;
         ctx.textBaseline = 'middle';
         ctx.textAlign = 'center';
@@ -297,16 +318,16 @@
         const placed = [], jobs = [];
         list.forEach(([k, r, p]) => {
             const [x, y] = toPx(p), X = x * cs - y * sn, Y = x * sn + y * cs;   // 화면 방향 좌표
-            const t = isoName(r) || '?', op = OP_TAG[opOf(k, r)], tw = ctx.measureText(t).width, pre = r.bv ? tagW['경계'] + 4 : 0, w = tw + 12 + pre + (op ? tagW[op] + 4 : 0);
+            const t = isoName(r) || '?', op = OP_TAG[opOf(k, r)], tw = ctx.measureText(t).width, rk = roleOf(r), pre = rk ? tagW[ROLE[rk].tag] + 4 : 0, w = tw + 12 + pre + (op ? tagW[op] + 4 : 0);
             const cand = [[gap, -h / 2], [-gap - w, -h / 2], [-w / 2, -gap - h], [-w / 2, gap], [gap, gap], [gap, -gap - h], [-gap - w, gap], [-gap - w, -gap - h]];
             // 몰린 곳: 한두 줄 더 떨어진 자리까지 찾고 밸브와 선으로 이음
             for (let n = 1; n <= 3; n++) [-1, 1].forEach(s => [gap + 8, -gap - 8 - w].forEach(dx => cand.push([dx, -h / 2 + s * (n * (h + 4) + gap)])));
             let free = cand.find(([dx, dy]) => !placed.some(q => X + dx < q[0] + q[2] + 2 && X + dx + w + 2 > q[0] && Y + dy < q[1] + q[3] + 2 && Y + dy + h + 2 > q[1])) || cand[0];
-            const far = cand.indexOf(free) >= 8, mv = r.bv ? 4 : 0;   // 경계밸브 표시는 원이 커서 조금 더 비킴
+            const far = cand.indexOf(free) >= 8, mv = rk ? 4 : 0;   // 구분 표시는 원이 커서 조금 더 비킴
             free = [free[0] + (free[0] >= 0 ? mv : free[0] + w <= 0 ? -mv : 0), free[1] + (free[1] >= 0 ? mv : free[1] + h <= 0 ? -mv : 0)];
             placed.push([X + free[0], Y + free[1], w, h]);
             isoRects.push({ k, p, dx: free[0], dy: free[1], w, h });
-            const c = r.st === 'todo' ? KIND.iso.color : ST[r.st].color, foc = k === isoFocus;
+            const c = roleColor(r), foc = k === isoFocus;
             if (far) {   // 이음선은 라벨보다 먼저 (다른 라벨을 가리지 않게)
                 ctx.save();
                 ctx.translate(x, y);
@@ -321,15 +342,15 @@
             if (ang) ctx.rotate(-ang);
             ctx.beginPath();
             if (ctx.roundRect) ctx.roundRect(free[0], free[1], w, h, 5); else ctx.rect(free[0], free[1], w, h);
-            ctx.fillStyle = foc ? '#FEF08A' : r.st === 'todo' ? 'rgba(255,255,255,.96)' : c;
+            ctx.fillStyle = foc ? '#FEF08A' : 'rgba(255,255,255,.96)';
             ctx.fill();
             ctx.lineWidth = foc ? 3 : 2;
-            ctx.strokeStyle = r.st === 'todo' || foc ? c : '#FFFFFF';
+            ctx.strokeStyle = c;
             ctx.stroke();
-            ctx.fillStyle = foc || r.st === 'todo' ? (isoName(r) ? '#111827' : '#94A3B8') : '#FFFFFF';
+            ctx.fillStyle = isoName(r) ? '#111827' : '#94A3B8';
             const cy = free[1] + h / 2 + 0.5, th = ts + 5;
             ctx.fillText(t, free[0] + 6 + pre + tw / 2, cy);
-            // 꼬리표: 경계(주황) · 개폐(현장에서 확인한 값은 색 채움, 관망도 값은 테두리만)
+            // 꼬리표: 구분(경계·단계·수압·퇴수) · 개폐(현장에서 확인한 값은 색 채움, 관망도 값은 테두리만)
             const tag = (x, s, col, solid) => {
                 ctx.beginPath();
                 if (ctx.roundRect) ctx.roundRect(x, cy - th / 2, tagW[s], th, 3); else ctx.rect(x, cy - th / 2, tagW[s], th);
@@ -340,7 +361,7 @@
             };
             if (pre || op) {
                 ctx.font = tagFont;
-                if (pre) tag(free[0] + 5, '경계', BV_COLOR, true);
+                if (pre) tag(free[0] + 5, ROLE[rk].tag, c, true);
                 if (op) tag(free[0] + w - 5 - tagW[op], op, OP_COLOR[opOf(k, r)], !!r.op);
                 ctx.font = font;
             }
@@ -625,8 +646,8 @@
         const iso = keys.filter(k => targets.get(k).kind === 'iso').length, skip = sel.size - new Set(keysOfSel().map(baseOf)).size;
         return `<div class="sv-bulk"><div class="svb-h"><b>${keys.length.toLocaleString()}개 고름</b>${skip > 0 ? `<small>조사항목 아닌 ${skip.toLocaleString()}개는 빼고</small>` : ''}<button type="button" class="sv-link" data-bulk="clear">선택 해제</button></div>
             ${ts.length > 1 ? `<select class="svm-input" data-bulktask title="바꿀 작업"><option value="">켜 둔 작업 모두 (${ts.length}개 작업)</option>${ts.map(t => `<option value="${esc(t)}" ${t === bulkFilter ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>` : ''}
-            <div class="svb-r">${Object.keys(ST).map(k => `<button type="button" data-bulk="st:${k}" style="--c:${ST[k].color}">${ST[k].name}</button>`).join('')}</div>
-            ${iso ? `<div class="svb-r"><button type="button" data-bulk="bv:1" style="--c:${BV_COLOR}">경계밸브 지정</button><button type="button" data-bulk="bv:" style="--c:#64748B">경계 해제</button><button type="button" data-bulk="op:OP" style="--c:${OP_COLOR.OP}">OP</button><button type="button" data-bulk="op:CL" style="--c:${OP_COLOR.CL}">CL</button><button type="button" data-bulk="op:NA" style="--c:${OP_COLOR.NA}">개폐 확인불가</button></div>` : ''}</div>`;
+            ${iso < keys.length ? `<div class="svb-r">${Object.keys(ST).map(k => `<button type="button" data-bulk="st:${k}" style="--c:${ST[k].color}">${ST[k].name}</button>`).join('')}</div>` : ''}
+            ${iso ? `<div class="svb-r">${Object.keys(ROLE).map(k => `<button type="button" data-bulk="rl:${k}" style="--c:${ROLE[k].color}">${ROLE[k].name}</button>`).join('')}<button type="button" data-bulk="rl:" style="--c:#64748B">구분 해제</button></div><div class="svb-r"><button type="button" data-bulk="op:OP" style="--c:${OP_COLOR.OP}">OP</button><button type="button" data-bulk="op:CL" style="--c:${OP_COLOR.CL}">CL</button><button type="button" data-bulk="op:NA" style="--c:${OP_COLOR.NA}">개폐 확인불가</button></div>` : ''}</div>`;
     }
     const panelSlot = () => { const s = document.querySelector('#facilityDetailContent .sv-iso-bulk'), sp = $('sidePanel'); return s && sp && !sp.classList.contains('collapsed') ? s : null; };
     function syncBulk() {
@@ -703,20 +724,20 @@
     document.addEventListener('mousedown', (e) => { if ((e.shiftKey || e.ctrlKey) && e.target.closest && e.target.closest('[data-isogo], .sv-ti[data-fid]')) e.preventDefault(); });
     async function bulkApply(cmd) {
         const i = cmd.indexOf(':'), k = cmd.slice(0, i), v = cmd.slice(i + 1), { keys } = bulkKeys();
-        const patch = k === 'st' ? { st: v } : k === 'bv' ? { bv: !!v } : { op: v };
+        const patch = k === 'st' ? { st: v } : k === 'rl' ? { rl: v } : { op: v };
         const todo = changing(keys, patch), what = patchName(patch);
         if (!todo.length) { alert(`고른 항목이 이미 모두 '${what}' 입니다.`); return; }
         if (todo.length > 1 && !confirm(`${todo.length.toLocaleString()}개를 '${what}'(으)로 바꿀까요?${todo.length < keys.length ? `\n(고른 ${keys.length.toLocaleString()}개 중 나머지는 이미 같거나 해당 없음)` : ''}`)) return;
         await patchMany(todo, patch, '');
     }
-    const patchName = (p) => (p.st ? ST[p.st].name : 'bv' in p ? (p.bv ? '경계밸브' : '경계밸브 해제') : p.op ? OP_NAME[p.op] : '개폐 확인 지움');
+    const patchName = (p) => (p.st ? ST[p.st].name : 'rl' in p ? (p.rl ? ROLE[p.rl].name : '구분 해제') : p.op ? OP_NAME[p.op] : '개폐 확인 지움');
     const changing = (keys, p) => keys.filter(k => {
         const r = targets.get(k);
         if (!r) return false;
-        if (p.st) return r.st !== p.st;
-        return r.kind === 'iso' && ('bv' in p ? !!r.bv !== p.bv : (r.op || '') !== p.op);
+        if (p.st) return r.kind !== 'iso' && r.st !== p.st;
+        return r.kind === 'iso' && ('rl' in p ? roleOf(r) !== p.rl : (r.op || '') !== p.op);
     });
-    // 조사 상태·경계밸브·개폐를 저장 (1개든 여러 개든). 바뀌는 칸만 써서, 함께 조사하는 사람이 고친 다른 칸을 덮지 않음
+    // 조사 상태·구분·개폐를 저장 (1개든 여러 개든). 바뀌는 칸만 써서, 함께 조사하는 사람이 고친 다른 칸을 덮지 않음
     async function patchMany(keys, patch, memo) {
         keys = changing(keys, patch);
         if (!keys.length) return 'none';
@@ -727,7 +748,7 @@
         keys.forEach(key => {
             const rec = targets.get(key), fid = baseOf(key), hk = newKey(fid), nm = isoName(rec), set = {};
             if (patch.st) Object.assign(set, { st: patch.st, at: now, by, memo: memo || null });
-            else if ('bv' in patch) set.bv = patch.bv ? 1 : null;
+            else if ('rl' in patch) Object.assign(set, { rl: patch.rl || null, bv: patch.rl === 'bv' ? 1 : null });
             else Object.assign(set, patch.op ? { op: patch.op, opAt: now, opBy: by } : { op: null, opAt: null, opBy: null });
             const n = next[key] = Object.assign({}, rec);
             Object.keys(set).forEach(f => { updates[`${PATH}/${key}/${f}`] = set[f]; if (set[f] === null) delete n[f]; else n[f] = set[f]; });
@@ -843,6 +864,9 @@
     }
 
     const ISO_ROWS = 80;
+    const roleOpts = (v) => `<option value="" ${v === '' ? 'selected' : ''}>구분 없음</option>` + Object.keys(ROLE).map(k => `<option value="${k}" ${k === v ? 'selected' : ''}>${ROLE[k].name}</option>`).join('');
+    const roleGuess = (id) => { const it = itemById(id) || {}; return kindOf(id) === 'consumer' ? 'pr' : it.cde === 'SA202' ? 'dr' : ''; };
+    const roleBrief = (t) => Object.keys(ROLE).map(k => [ROLE[k].tag, t.ids.filter(id => roleOf(targets.get(id)) === k).length]).filter(x => x[1]).map(x => x.join(' ')).join(' · ') || '구분 없음';
     // 조사항목 지정 창: 선택한 시설을 조사 종류별로 나눠 각각 작업으로 만듦
     function assign() {
         const pIds = PS() ? PS().selIds() : [];
@@ -850,9 +874,9 @@
         const ids = [...sel.keys()];
         const already = ids.filter(id => targets.has(id));
         const pos = new Map(sel);   // 창이 열린 뒤 선택이 바뀌어도 위치를 잃지 않게
-        // 밸브는 이미 다른 조사에 들어 있어도 '고립 및 단계'에 넣을 수 있음 (열쇠를 따로 씀)
+        // 밸브·수용가는 이미 다른 조사에 들어 있어도 '고립 및 단계'에 넣을 수 있음 (열쇠를 따로 씀). 수용가는 수압측정 자리로 씀
         const valvesOf = {};
-        ids.forEach(id => { const k = kindOf(id); if (k === 'valve' || k === 'prv') (valvesOf[k] = valvesOf[k] || []).push(id); });
+        ids.forEach(id => { const k = kindOf(id); if (k === 'valve' || k === 'prv' || k === 'consumer') (valvesOf[k] = valvesOf[k] || []).push(id); });
         const groups = {};
         ids.filter(id => !targets.has(id)).forEach(id => { (groups[kindOf(id)] = groups[kindOf(id)] || []).push(id); });
         if (pIds.length) groups.pressure = pIds;
@@ -861,7 +885,7 @@
         const fresh = Object.keys(KIND).filter(k => groups[k] && groups[k].length);
         const kinds = Object.keys(KIND).filter(k => fresh.includes(k) || valvesOf[k]);
         kinds.forEach(k => { groups[k] = groups[k] || []; });
-        const isoOnly = (k) => !groups[k].length;      // 모두 이미 조사항목인 밸브 묶음 → 고립 및 단계로만 넣을 수 있음
+        const isoOnly = (k) => !groups[k].length;      // 모두 이미 조사항목인 묶음 → 고립 및 단계로만 넣을 수 있음
         if (!kinds.length) {
             // 모두 이미 조사항목 → 조사항목에서 해제할지 물음 (예전 [항목 해제] 버튼 대신)
             if (confirm(`선택한 시설 ${ids.length}개는 모두 이미 조사항목입니다.\n조사항목에서 해제할까요?`)) {
@@ -872,7 +896,7 @@
         // 기존 작업 중 같은 종류(밸브 묶음은 밸브조사·경계밸브조사)인 것: 누락분을 기존 작업에 더할 수 있게 함
         const allTasks = tasks();
         const compat = (k) => allTasks.filter(t => (valvesOf[k] && t.kind === 'iso') || (!isoOnly(k) && (k === 'valve' ? (t.kind === 'valve' || t.kind === 'boundary') : t.kind === k)));
-        const KOPT = { valve: ['valve', 'boundary', 'iso'], prv: ['prv', 'iso'] };
+        const KOPT = { valve: ['valve', 'boundary', 'iso'], prv: ['prv', 'iso'], consumer: ['consumer', 'iso'] };
         const kopts = (k) => (KOPT[k] || []).filter(o => o === 'iso' || !isoOnly(k));
         const box = openModal('조사항목 지정', `
             <div class="svm-note">선택한 ${ids.length ? `시설 ${ids.length}개` : ''}${ids.length && pIds.length ? ' · ' : ''}${pIds.length ? `수압측정 지점 ${pIds.length}개` : ''}를 조사 종류별로 나눠 새 작업을 만들거나 기존 작업에 더합니다.${already.length ? `<br><b>이미 조사항목인 ${already.length}개</b>는 그대로 둡니다.` : ''}${pInTask.length ? `<br>수압측정 지점 중 <b>다른 작업에 든 ${pInTask.length}개</b>는 옮기지 않고 같은 자리의 <b>새 측정</b>으로 만듭니다(지난 측정 자료는 그대로).` : ''}</div>
@@ -887,18 +911,18 @@
                     <label class="svm-dest-opt"><input type="radio" name="svmDest_${k}" value="new" checked> 새 작업</label>
                     <div class="svm-dest-body" data-destbody="${k}:new">
                         ${valvesOf[k] ? `<select class="svm-input svm-kind-sel" data-kindsel="${k}">${kopts(k).map(o => `<option value="${o}">${KIND[o].name}</option>`).join('')}</select>
-                        <div class="svm-hint" data-bhint="${k}">블록 경계 제수변 조사라면 '경계밸브조사'를 고르세요. 경계 밸브만 고르려면 조건 선택의 '블록 경계까지 거리'를 쓰면 됩니다.</div>` : ''}
+                        <div class="svm-hint" data-bhint="${k}" style="display:none">블록 경계 제수변 조사라면 '경계밸브조사'를 고르세요. 경계 밸브만 고르려면 조건 선택의 '블록 경계까지 거리'를 쓰면 됩니다.</div>` : ''}
                         <input type="text" class="svm-input" data-task="${k}" value="${esc(k === 'pressure' ? PS().defaultTaskName(groups[k]) : defaultTaskName(isoOnly(k) ? 'iso' : k, isoOnly(k) ? valvesOf[k] : groups[k]))}" placeholder="${k === 'pressure' ? '예: 삼방동 수압저하 수압측정' : '작업 이름'}">
                     </div>
                     <label class="svm-dest-opt ${ex.length ? '' : 'disabled'}"><input type="radio" name="svmDest_${k}" value="old" ${ex.length ? '' : 'disabled'}> 기존 작업에 추가${ex.length ? '' : ' <small>(같은 종류 작업 없음)</small>'}</label>
                     ${ex.length ? `<div class="svm-dest-body" data-destbody="${k}:old" style="display:none">
-                        <select class="svm-input" data-oldtask="${k}">${ex.map((t, i) => `<option value="${i}">${esc(t.name)} · ${KIND[t.kind].name} ${t.ids.length}개 (${t.pz ? `측정 완료 ${t.done}` : `미조사 ${t.todo}`})</option>`).join('')}</select>
+                        <select class="svm-input" data-oldtask="${k}">${ex.map((t, i) => `<option value="${i}">${esc(t.name)} · ${KIND[t.kind].name} ${t.ids.length}개 (${t.pz ? `측정 완료 ${t.done}` : t.kind === 'iso' ? roleBrief(t) : `미조사 ${t.todo}`})</option>`).join('')}</select>
                     </div>` : ''}
                 </div>
                 ${valvesOf[k] ? `<div class="svm-iso" data-iso="${k}" style="display:none">
-                    <div class="svm-iso-h"><b>밸브명</b><button type="button" class="sv-mini" data-isofill="${k}">빈칸 V01부터 채우기</button><label class="svm-iso-all"><input type="checkbox" data-isobvall="${k}"> 모두 경계밸브</label></div>
-                    <div class="svm-iso-list">${valvesOf[k].slice(0, ISO_ROWS).map((id, i) => { const lb = itemLabel(id), it = itemById(id) || {}; return `<div class="svm-iso-row"><span>${i + 1}. ${esc(lb.t)}${it.dia && !String(lb.t).includes(String(it.dia)) ? ` Ø${esc(it.dia)}` : ''} <small>${esc(lb.s)}</small></span><input type="text" class="svm-input" maxlength="12" data-isoname="${esc(id)}" placeholder="V11 · 예비1"><label class="svm-iso-bv" title="경계밸브로 지정"><input type="checkbox" data-isobv="${esc(id)}"> 경계</label></div>`; }).join('')}</div>
-                    <div class="svm-hint">비워 두어도 됩니다. 지정한 뒤 지도에서 밸브를 눌러 하나씩 넣거나 고칠 수 있습니다.</div>
+                    <div class="svm-iso-h"><b>이름 · 구분</b><button type="button" class="sv-mini" data-isofill="${k}" title="밸브 V01·V02 …, 수압측정 P01 …, 퇴수위치 D01 …">빈칸 이름 채우기</button><label class="svm-iso-all">모두 <select class="svm-input" data-isorlall="${k}"><option value="-">따로따로</option>${roleOpts(null)}</select></label></div>
+                    <div class="svm-iso-list">${valvesOf[k].slice(0, ISO_ROWS).map((id, i) => { const lb = itemLabel(id), it = itemById(id) || {}; return `<div class="svm-iso-row"><span>${i + 1}. ${esc(lb.t)}${it.dia && !String(lb.t).includes(String(it.dia)) ? ` Ø${esc(it.dia)}` : ''} <small>${esc(lb.s)}</small></span><input type="text" class="svm-input" maxlength="12" data-isoname="${esc(id)}" placeholder="V11 · 예비1"><select class="svm-input" data-isorl="${esc(id)}" title="구분">${roleOpts(roleGuess(id))}</select></div>`; }).join('')}</div>
+                    <div class="svm-hint">비워 두어도 됩니다. 지정한 뒤 지도에서 눌러 하나씩 넣거나 고칠 수 있습니다. 퇴수밸브는 퇴수위치, 수용가는 수압측정으로 미리 골라 둡니다.</div>
                 </div>` : ''}
             </div>`;
             }).join('')}
@@ -946,15 +970,16 @@
                         }
                         const rec = { st: 'todo', kind, task, at: now, by, layer: layerName(id), lat: Math.round(p.lat * 1e7) / 1e7, lng: Math.round(p.lng * 1e7) / 1e7 };
                         if (nm) { rec.name = nm; named++; }
-                        const bc = box.querySelector(`input[data-isobv="${id}"]`) || box.querySelector(`input[data-isobvall="${k}"]`);
-                        if (bc && bc.checked) rec.bv = 1;
+                        const rs = box.querySelector(`select[data-isorl="${id}"]`), ra = box.querySelector(`select[data-isorlall="${k}"]`);
+                        const rl = rs ? rs.value : ra && ra.value !== '-' ? ra.value : roleGuess(id);   // 목록에 안 나온(80개 넘는) 것은 '모두' 값
+                        if (rl) { rec.rl = rl; if (rl === 'bv') rec.bv = 1; }
                         const key = id + '~' + Date.now().toString(36) + i.toString(36);
                         updates[PATH + '/' + key] = rec;
                         raw[key] = rec;
                         add++;
                     });
                     isoDone.push(k);
-                    summary.push(`${task} 밸브 ${add}개 추가 · 밸브명 ${named}개${add < valvesOf[k].length ? ` (이미 들어 있던 밸브 ${valvesOf[k].length - add}개)` : ''}`);
+                    summary.push(`${task} ${k === 'consumer' ? '수용가' : '밸브'} ${add}개 추가 · 이름 ${named}개${add < valvesOf[k].length ? ` (이미 들어 있던 것 ${valvesOf[k].length - add}개)` : ''}`);
                     hiddenTasks.delete(task);
                     return;
                 }
@@ -986,15 +1011,23 @@
             const iso = dest === 'old' ? !!os && compat(k)[+os.value].kind === 'iso' : !!ks && ks.value === 'iso';
             box.querySelector(`[data-iso="${k}"]`).style.display = iso ? '' : 'none';
             box.querySelector(`[data-cnt="${k}"]`).textContent = (iso ? valvesOf[k] : groups[k]).length + '개';
-            const bh = box.querySelector(`[data-bhint="${k}"]`); if (bh) bh.style.display = iso || k === 'prv' ? 'none' : '';
+            const bh = box.querySelector(`[data-bhint="${k}"]`); if (bh) bh.style.display = iso || k !== 'valve' ? 'none' : '';
         });
         box.addEventListener('change', () => setTimeout(syncIso, 0));
         box.querySelectorAll('[data-isofill]').forEach(b => b.addEventListener('click', () => {
-            const ins = [...b.closest('.svm-iso').querySelectorAll('[data-isoname]')], used = new Set(ins.map(x => x.value.trim().toUpperCase()).filter(Boolean));
-            let n = 1;
-            ins.forEach(x => { if (x.value.trim()) return; let t; do { t = 'V' + String(n++).padStart(2, '0'); } while (used.has(t)); x.value = t; });
+            const ins = [...b.closest('.svm-iso').querySelectorAll('[data-isoname]')], used = new Set([...box.querySelectorAll('[data-isoname]')].map(x => x.value.trim().toUpperCase()).filter(Boolean)), n = {};
+            // 기존 작업에 더하는 중이면 그 작업에서 이미 쓴 이름은 건너뜀
+            const k = b.dataset.isofill, old = (box.querySelector(`input[name="svmDest_${k}"]:checked`) || {}).value === 'old' && box.querySelector(`select[data-oldtask="${k}"]`);
+            if (old) compat(k)[+old.value].ids.forEach(id => used.add(isoName(targets.get(id)).toUpperCase()));
+            ins.forEach(x => {
+                if (x.value.trim()) return;
+                const rs = x.closest('.svm-iso-row').querySelector('[data-isorl]'), p = (ROLE[rs && rs.value] || ROLE.bv).p;
+                let t; do { n[p] = (n[p] || 0) + 1; t = p + String(n[p]).padStart(2, '0'); } while (used.has(t));
+                used.add(t);
+                x.value = t;
+            });
         }));
-        box.querySelectorAll('[data-isobvall]').forEach(a => a.addEventListener('change', () => a.closest('.svm-iso').querySelectorAll('[data-isobv]').forEach(x => { x.checked = a.checked; })));
+        box.querySelectorAll('[data-isorlall]').forEach(a => a.addEventListener('change', () => { if (a.value !== '-') a.closest('.svm-iso').querySelectorAll('[data-isorl]').forEach(x => { x.value = a.value; }); }));
         syncIso();
         box.querySelectorAll('input[type=radio][name^="svmDest_"]').forEach(r => r.addEventListener('change', () => {
             const k = r.name.slice(8);
@@ -1235,7 +1268,7 @@
         const inp = card && card.querySelector(`input[data-task="${ks.dataset.kindsel}"]`);
         if (!inp) return;
         // '경계밸브조사' 안에 '밸브조사'가 들어 있어 긴 이름부터 찾음
-        const from = [KIND.boundary.name, KIND.prv.name, KIND.iso.name, KIND.valve.name].find(n => inp.value.includes(n));
+        const from = [KIND.boundary.name, KIND.prv.name, KIND.iso.name, KIND.valve.name, KIND.consumer.name].find(n => inp.value.includes(n));
         if (from) inp.value = inp.value.replace(from, KIND[ks.value].name);
     });
 
@@ -1303,24 +1336,28 @@
     function updateLegend() {
         const el = $('surveyLegend');
         if (!el) return;
-        const c = { todo: 0, done: 0, fail: 0 };
-        taskOn.forEach(r => { c[r.st]++; });
+        // 조사 상태(미조사·완료·불가)는 고립 및 단계를 뺀 작업, 고립 및 단계는 구분별 개수
+        const c = { todo: 0, done: 0, fail: 0 }, q = { bv: 0, sv: 0, pr: 0, dr: 0 };
+        let nSt = 0, nIso = 0;
+        taskOn.forEach(r => { if (r.kind === 'iso') { nIso++; const k = roleOf(r); if (k) q[k]++; } else { nSt++; c[r.st]++; } });
         const total = taskOn.size, hid = total - visible.size;
         el.style.display = mode && total ? 'flex' : 'none';
         el.classList.toggle('off', !shown);
+        el.classList.toggle('iso', nIso > 0);
+        const sp = (k, col, name, n, cls) => `<span class="lgs ${legendOn(k) ? 'on' : legendDim(k) ? 'fx' : ''}" data-lgst="${k}"><i style="background:${col}"></i><em class="${cls}">${name}</em> ${n}</span>`;
         el.innerHTML = `<b>조사항목</b>` +
-            Object.keys(ST).map(k => `<span class="lgs ${legendOn(k) ? 'on' : legendDim(k) ? 'fx' : ''}" data-lgst="${k}"><i style="background:${ST[k].color}"></i><em class="lg-name">${ST[k].name}</em> ${c[k]}</span>`).join('') +
-            `<span class="sv-progress">${total ? Math.round((c.done + c.fail) * 100 / total) : 0}%</span>` +
+            (nSt ? Object.keys(ST).map(k => sp('st:' + k, ST[k].color, ST[k].name, c[k], 'lg-name')).join('') + `<span class="sv-progress">${Math.round((c.done + c.fail) * 100 / nSt)}%</span>` : '') +
+            (nIso ? Object.keys(ROLE).map(k => sp('rl:' + k, ROLE[k].color, ROLE[k].name, q[k], 'lg-rl')).join('') : '') +
             (!shown ? '<span class="sv-off">(숨김)</span>' : hid ? `<span class="sv-hid">숨김 ${hid.toLocaleString()}</span>` : '');
     }
 
-    // 범례의 상태를 누르면 켜 둔 모든 작업에서 그 상태만 보기 (다시 누르면 풂)
-    const legendTasks = () => [...new Set([...taskOn.values()].map(taskOf))];
-    const legendOn = (k) => { const ts = legendTasks(); return ts.length > 0 && ts.every(t => isOn(t, 'st:' + k)); };
-    const legendDim = (k) => { const ts = legendTasks(); return ts.length > 0 && ts.every(t => groupOn(t, 'st') && !isOn(t, 'st:' + k)); };
+    // 범례의 상태(또는 고립 및 단계의 구분)를 누르면 켜 둔 해당 작업 모두에서 그것만 보기 (다시 누르면 풂)
+    const legendTasks = (k) => { const iso = k.startsWith('rl:'); return [...new Set([...taskOn.values()].filter(r => (r.kind === 'iso') === iso).map(taskOf))]; };
+    const legendOn = (k) => { const ts = legendTasks(k); return ts.length > 0 && ts.every(t => isOn(t, k)); };
+    const legendDim = (k) => { const ts = legendTasks(k); return ts.length > 0 && ts.every(t => groupOn(t, k.slice(0, 2)) && !isOn(t, k)); };
     // 작업 카드의 체크 칸 하나
     const ckHtml = (task, k, dot, name, n) => { const on = isOn(task, k); return `<label class="sv-ck ${on ? 'on' : groupOn(task, k.slice(0, 2)) ? 'off' : ''}" title="켜면 이것만 보기 (다른 줄에서 켠 것과 함께 맞는 것만)"><input type="checkbox" data-svf="${esc(k)}" data-svt="${esc(task)}" ${on ? 'checked' : ''}><i style="background:${dot}"></i>${name} <b>${n.toLocaleString()}</b></label>`; };
-    const F_NAME = { 'st:todo': '미조사', 'st:done': '조사완료', 'st:fail': '조사불가', 'bv:1': '경계밸브', 'bv:0': '일반밸브', 'op:OP': 'OP', 'op:CL': 'CL', 'op:NA': '확인불가', 'op:': '개폐 값 없음' };
+    const F_NAME = { 'st:todo': '미조사', 'st:done': '조사완료', 'st:fail': '조사불가', 'rl:bv': '경계밸브', 'rl:sv': '단계밸브', 'rl:pr': '수압측정', 'rl:dr': '퇴수위치', 'rl:': '구분 없음', 'op:OP': 'OP', 'op:CL': 'CL', 'op:NA': '확인불가', 'op:': '개폐 값 없음' };
     // '미조사 · 경계밸브 · OP 만 보기 4개 [전체 보기]'
     const filterNote = (g) => {
         if (!taskFiltered(g.name)) return '';
@@ -1334,7 +1371,7 @@
         if (!b) return;
         if (b.dataset.svfall !== undefined) { dropFilter(new Set([b.dataset.svfall])); rebuild(); refreshPanel(); setHint(); return; }
         const k = b.dataset.lgst;
-        setFilter(legendTasks().map(t => [t, 'st:' + k]), !legendOn(k));
+        setFilter(legendTasks(k).map(t => [t, k]), !legendOn(k));
     });
 
     // ───────────────────────── 상세창 (facilityEditor 에서 호출) ─────────────────────────
@@ -1369,11 +1406,11 @@
             <div class="sv-iso-big ${nm ? '' : 'none'}"><b>${esc(nm || '밸브명 없음')}</b>
                 <button type="button" class="sv-mini" data-isoedit="${esc(key)}"><i class="fa-solid fa-pen"></i> ${nm ? '이름 고치기' : '이름 넣기'}</button>
                 <button type="button" class="sv-mini" data-isonav="${esc(key)}"><i class="fa-solid fa-diamond-turn-right"></i> 길찾기</button></div>
-            ${statusRow(key, rec)}
-            <div class="sv-iso-op"><button type="button" class="sv-iso-bv ${rec.bv ? 'on' : ''}" data-isobvset="${esc(key)}"><i class="fa-solid fa-draw-polygon"></i> 경계밸브${rec.bv ? ' ✓' : ' 지정'}</button>
+            <div class="sv-role-row" title="누르면 지정, 다시 누르면 풂">${Object.keys(ROLE).map(v => `<button type="button" data-isorole="${esc(key)}" data-v="${v}" class="${roleOf(rec) === v ? 'on' : ''}" style="--c:${ROLE[v].color}">${ROLE[v].name}</button>`).join('')}</div>
+            <div class="sv-iso-op">
                 <span class="sv-op-seg">${['OP', 'CL', 'NA'].map(v => `<button type="button" data-isoop="${esc(key)}" data-v="${v}" class="${opOf(key, rec) === v ? (rec.op ? 'on' : 'gis') : ''}" style="--c:${OP_COLOR[v]}">${v === 'NA' ? '확인불가' : OP_NAME[v]}</button>`).join('')}</span></div>
-            <div class="sv-panel-meta">${rec.op ? `${rec.op === 'NA' ? '개폐 확인불가' : '개폐 현장 확인'} ${esc(formatTime(rec.opAt))} · ${esc(rec.opBy || '-')}${gisOp(key) && gisOp(key) !== rec.op ? ` · <b style="color:#B45309">관망도는 ${OP_NAME[gisOp(key)]}</b>` : ''} <button type="button" class="sv-link" data-isoop="${esc(key)}" data-v="">확인 지우기</button>` : gisOp(key) ? `개폐 ${OP_NAME[gisOp(key)]}은 관망도 값 (현장 확인 전)` : '개폐 확인 전 (관망도에 값 없음)'}</div>
-            ${all.length > 1 ? `${pickTools(task)}${hidNote(all.length - mates.length, task)}<div class="sv-iso-mates" title="누르면 그 밸브로 이동 · Shift 를 누른 채 누르면 범위, Ctrl 은 하나씩 고르기">${mates.map(([k, r]) => `<button type="button" data-isogo="${esc(k)}" class="${k === key ? 'on' : ''} ${r.bv ? 'bv' : ''}" style="--c:${r.st === 'todo' ? KIND.iso.color : ST[r.st].color}">${esc(isoName(r) || '이름?')}${opTag(k, r)}</button>`).join('')}</div><div class="sv-iso-bulk" data-task="${esc(task)}"></div>` : ''}
+            <div class="sv-panel-meta">${rec.op ? `${rec.op === 'NA' ? '개폐 확인불가' : '개폐 현장 확인'} ${esc(formatTime(rec.opAt))} · ${esc(rec.opBy || '-')}${gisOp(key) && gisOp(key) !== rec.op ? ` · <b style="color:#B45309">관망도는 ${OP_NAME[gisOp(key)]}</b>` : ''} <button type="button" class="sv-link" data-isoop="${esc(key)}" data-v="">확인 지우기</button>` : roleOf(rec) === 'pr' ? '' : gisOp(key) ? `개폐 ${OP_NAME[gisOp(key)]}은 관망도 값 (현장 확인 전)` : '개폐 확인 전 (관망도에 값 없음)'}</div>
+            ${all.length > 1 ? `${pickTools(task)}${hidNote(all.length - mates.length, task)}<div class="sv-iso-mates" title="누르면 그 밸브로 이동 · Shift 를 누른 채 누르면 범위, Ctrl 은 하나씩 고르기">${mates.map(([k, r]) => `<button type="button" data-isogo="${esc(k)}" class="${k === key ? 'on' : ''}" style="--c:${roleColor(r)}" title="${roleName(r)}">${esc(isoName(r) || '이름?')}${roleOf(r) ? `<u class="sv-op ok" style="--o:${roleColor(r)}">${ROLE[roleOf(r)].tag}</u>` : ''}${opTag(k, r)}</button>`).join('')}</div><div class="sv-iso-bulk" data-task="${esc(task)}"></div>` : ''}
         </div>`;
         }).join('');
     }
@@ -1398,12 +1435,12 @@
         if (!panelItem) return;
         const root = document.querySelector('#facilityDetailContent .sv-wrap');
         if (root && window.SurveyPhotos) window.SurveyPhotos.bind(root);
-        if (root) root.querySelectorAll('[data-isorm], [data-isoedit], [data-isonav], [data-isogo], [data-isobvset], [data-isoop]').forEach(b => { b.onclick = (e) => {
+        if (root) root.querySelectorAll('[data-isorm], [data-isoedit], [data-isonav], [data-isogo], [data-isorole], [data-isoop]').forEach(b => { b.onclick = (e) => {
             const d = b.dataset;
             if (d.isorm) unassign([d.isorm]).then(ok => { if (ok) refreshPanel(); });
             else if (d.isoedit) renameIso(d.isoedit);
             else if (d.isonav) { const r = targets.get(d.isonav), p = r && posOf(d.isonav, r); if (p && window.NavGo) window.NavGo.open(p.lat, p.lng, isoName(r) || '밸브'); }
-            else if (d.isobvset) patchMany([d.isobvset], { bv: !(targets.get(d.isobvset) || {}).bv }, '');
+            else if (d.isorole) patchMany([d.isorole], { rl: roleOf(targets.get(d.isorole)) === d.v ? '' : d.v }, '');
             else if (d.isoop) patchMany([d.isoop], { op: d.v }, '');
             else pickClick(d.isogo, [...b.parentElement.querySelectorAll('[data-isogo]')].map(x => x.dataset.isogo), e);
         }; });
@@ -1453,7 +1490,7 @@
     async function renameIso(key) {
         const rec = targets.get(key);
         if (!rec) return;
-        const v = prompt('밸브명을 입력해 주세요. (예: V11, V02, 예비1)', isoName(rec));
+        const v = prompt('이름을 입력해 주세요. (예: V11, V02, 예비1, P01)', isoName(rec));
         if (v === null) return;
         const nm = v.trim().slice(0, 12);
         if (nm === isoName(rec)) return;
@@ -1522,18 +1559,19 @@
         return `${pickTools(g.name)}${hidNote(g.ids.length - ids.length, g.name)}<div class="sv-ti-list" title="누르면 이동 · Shift 를 누른 채 누르면 범위, Ctrl 은 하나씩 고르기">${ids.slice(0, ITEM_MAX).map(id => {
             const r = targets.get(id) || {};
             const lb = itemLabel(baseOf(id));
-            const st = ST[r.st] || ST.todo, pc = window.SurveyPhotos ? window.SurveyPhotos.count(id) : 0;
+            const st = r.kind === 'iso' ? { name: roleName(r), color: roleOf(r) ? roleColor(r) : '#94A3B8' } : ST[r.st] || ST.todo, pc = window.SurveyPhotos ? window.SurveyPhotos.count(id) : 0;
             if (r.kind === 'iso') { lb.s = `${lb.t} ${lb.s}`; lb.t = isoName(r) || '이름?'; }
             if (pc) lb.s += ` 📷${pc}`;
-            return `<div class="sv-ti ${r.kind === 'iso' ? 'iso' : ''}" data-fid="${esc(id)}" title="${esc(lb.t + ' ' + lb.s + ' · ' + st.name)}"><i style="background:${st.color}"></i><b>${esc(lb.t)}</b><small>${r.bv ? '<u class="sv-op ok" style="--o:' + BV_COLOR + '">경계</u> ' : ''}${r.kind === 'iso' ? opTag(id, r) : ''} ${esc(lb.s)}</small><em style="color:${st.color}">${st.name}</em></div>`;
+            return `<div class="sv-ti ${r.kind === 'iso' ? 'iso' : ''}" data-fid="${esc(id)}" title="${esc(lb.t + ' ' + lb.s + ' · ' + st.name)}"><i style="background:${st.color}"></i><b>${esc(lb.t)}</b><small>${r.kind === 'iso' ? opTag(id, r) : ''} ${esc(lb.s)}</small><em style="color:${st.color}">${st.name}</em></div>`;
         }).join('')}${ids.length > ITEM_MAX ? `<div class="sv-ti-more">외 ${ids.length - ITEM_MAX}개 (지도에서 확인)</div>` : ''}</div>`;
     }
     function isoCount(g) {
-        const c = { 'bv:1': 0, 'bv:0': 0, 'op:OP': 0, 'op:CL': 0, 'op:NA': 0, 'op:': 0 };
-        g.ids.forEach(id => { const r = targets.get(id); c['bv:' + (r.bv ? 1 : 0)]++; c['op:' + opOf(id, r)]++; });
+        const c = { 'rl:': 0, 'op:OP': 0, 'op:CL': 0, 'op:NA': 0, 'op:': 0 };
+        Object.keys(ROLE).forEach(k => { c['rl:' + k] = 0; });
+        g.ids.forEach(id => { const r = targets.get(id); c['rl:' + roleOf(r)]++; c['op:' + opOf(id, r)]++; });
         const ck = (k, dot, name) => ckHtml(g.name, k, dot, name, c[k]), more = (k) => c[k] || isOn(g.name, k);
-        return ck('bv:1', BV_COLOR, '경계밸브') + ck('bv:0', '#7C3AED', '일반밸브') + ck('op:OP', OP_COLOR.OP, 'OP') + ck('op:CL', OP_COLOR.CL, 'CL')
-            + (more('op:NA') ? ck('op:NA', OP_COLOR.NA, '확인불가') : '') + (more('op:') ? ck('op:', '#CBD5E1', '개폐 값 없음') : '');
+        return `<div class="sv-task-sub ck">${Object.keys(ROLE).map(k => ck('rl:' + k, ROLE[k].color, ROLE[k].name)).join('')}${more('rl:') ? ck('rl:', KIND.iso.color, '구분 없음') : ''}</div>
+                <div class="sv-task-sub ck two">${ck('op:OP', OP_COLOR.OP, 'OP')}${ck('op:CL', OP_COLOR.CL, 'CL')}${more('op:NA') ? ck('op:NA', OP_COLOR.NA, '확인불가') : ''}${more('op:') ? ck('op:', '#CBD5E1', '개폐 값 없음') : ''}</div>`;
     }
     function renderTaskList() {
         const box = $('svTaskList');
@@ -1568,12 +1606,11 @@
                     <button type="button" class="sv-task-btn danger" data-act="del" data-i="${i}" title="${g.pz ? '작업 해제 (측정 지점·자료는 작업 미지정으로 남음)' : '이 작업의 조사항목 모두 해제'}"><i class="fa-solid fa-trash-can"></i></button>
                 </div>
                 <div class="sv-task-name" data-act="open" data-i="${i}" title="${esc(g.name)} · 누르면 ${openTasks.has(g.key) ? '목록 닫기' : (g.pz ? '측정지점 목록(자료 올리기)' : '조사 대상 목록')}"><i class="fa-solid fa-chevron-${openTasks.has(g.key) ? 'down' : 'right'} sv-task-caret"></i><span>${esc(g.name)}</span>${ds ? `<small class="sv-task-date">${ds}</small>` : ''}</div>
-                <div class="sv-task-sub ${PST ? '' : 'ck'}">
+                ${g.kind === 'iso' ? isoCount(g) : `<div class="sv-task-sub ${PST ? '' : 'ck'}">
                     ${PST ? Object.keys(PST).map(k => `<span><i style="background:${PST[k].c}"></i>${PST[k].n} <b>${g[k]}</b></span>`).join('') : Object.keys(ST).map(k => ckHtml(g.name, 'st:' + k, ST[k].color, ST[k].name, g[k])).join('')}
-                </div>
-                ${g.kind === 'iso' ? `<div class="sv-task-sub ck two">${isoCount(g)}</div>` : ''}
+                </div>`}
                 ${PST ? '' : filterNote(g)}
-                <div class="sv-task-bar"><span style="width:${pct}%"></span><em>${pct}%</em></div>
+                ${g.kind === 'iso' ? '' : `<div class="sv-task-bar"><span style="width:${pct}%"></span><em>${pct}%</em></div>`}
                 ${openTasks.has(g.key) ? (g.pz ? `<div class="sv-task-pz">${PS().itemsHtml(g.ids, { task: true })}</div>` : taskItemsHtml(g)) : ''}
             </div>`;
         };

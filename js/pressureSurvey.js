@@ -3,7 +3,7 @@
  *
  * - 현장조사 레이어 창 '선택 대상'에서 [수압측정]을 고르면(setActive) 지도를 누를 때마다 그 자리에 측정 지점(절점)이 생기고
  *   바로 저장됨(밸브·소화전·수용가를 누르면 그 시설에 붙음). 블록명·측정지점(P1, P2 … 블록마다 다음 번호)·주소(카카오)·
- *   표고(소화전은 표고 자료, 아니면 open-meteo 90m)·계통(계통도에서 위 배수지/정수장)·계통표고(그 배수지 H.W.L)가 자동.
+ *   표고(V-World 지형값, 안 되면 open-meteo 90m)·계통(계통도에서 위 배수지/정수장)·계통표고(그 배수지 H.W.L)가 자동.
  * - 옮기기(현장에 소화전이 없거나 고장일 때): 수압측정을 고른 상태에서 지점을 끌기 / 정보창 [위치 옮기기](지도에서 새 자리 누르기) /
  *   [내 위치로](GPS). 옮기면 블록·주소·표고·계통을 다시 채우고 옮긴 기록(moves)을 남김.
  * - [측정 자료 올리기](정보창 또는 목록 줄의 ⬆): 수압계 엑셀·CSV 를 7.수압분석 프로그램의 읽기·기종 판별·1분 정리(결측 보정)로
@@ -110,8 +110,13 @@
     }
     async function elevAt(lat, lng, ref) {
         const m = mm();
-        if (ref && ref.id && m.ensureHydrantElev) {
-            try { const tbl = await m.ensureHydrantElev(); if (tbl && tbl[ref.id] !== undefined) return { v: tbl[ref.id], src: '소화전 표고 자료(90m)' }; } catch (e) {}
+        // V-World 지형값 (2026-12-17): 소화전은 미리 계산한 자료, 그 밖은 그 자리 값. 처음 한 번은 지형을 받느라 약 5초
+        if (m.elevAt) {
+            try {
+                if (ref && ref.id) { const tbl = await m.ensureHydrantElev(); if (tbl && tbl[ref.id] !== undefined) return { v: tbl[ref.id], src: 'V-World 지형(소화전)' }; }
+                const v = await Promise.race([m.elevAt(lat, lng), new Promise(r => setTimeout(r, 15000))]);
+                if (v !== undefined) return { v, src: 'V-World 지형' };
+            } catch (e) {}
         }
         try {
             const r = await fetch(`https://api.open-meteo.com/v1/elevation?latitude=${lat.toFixed(6)}&longitude=${lng.toFixed(6)}`);

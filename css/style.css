@@ -12502,7 +12502,6 @@ body.dark-mode .sv-sel-target select { background: #1E293B; color: #E2E8F0; bord
 .survey-legend .sv-hid { color: #B45309; font-weight: 800; }
 /* 여러 개 한꺼번에 바꾸기 · 경계밸브 · 개폐 (2026-12-16) */
 .sv-iso-mates button, .sv-ti { -webkit-user-select: none; user-select: none; }
-.sv-iso-mates button.bv { box-shadow: 0 0 0 2px #EA580C; border-color: #FFFFFF; }
 .sv-iso-mates button.pk { outline: 3px solid #2563EB; outline-offset: 1px; background: #DBEAFE; color: #1E3A8A; }
 .sv-iso-mates { padding: 8px 4px 4px; max-height: 168px; }
 .sv-iso-mates .sv-op { margin-left: 5px; }
@@ -12514,8 +12513,9 @@ body.dark-mode .sv-sel-target select { background: #1E293B; color: #E2E8F0; bord
 .sv-mini.on { background: #2563EB; border-color: #2563EB; color: #FFFFFF; }
 .sv-iso-op { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .sv-iso-op button { border: 1.5px solid #CBD5E1; background: #FFFFFF; color: #475569; border-radius: 8px; font-size: 13px; font-weight: 800; padding: 8px 10px; cursor: pointer; touch-action: manipulation; white-space: nowrap; }
-.sv-iso-bv { flex: 1 1 auto; }
-.sv-iso-op button.sv-iso-bv.on { background: #EA580C; border-color: #EA580C; color: #FFFFFF; }
+.sv-role-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; margin-top: 8px; }
+.sv-role-row button { border: 1.5px solid var(--c); background: #FFFFFF; color: var(--c); border-radius: 8px; font-size: 13px; font-weight: 800; padding: 10px 2px; cursor: pointer; touch-action: manipulation; white-space: nowrap; }
+.sv-role-row button.on { background: var(--c); color: #FFFFFF; }
 .sv-op-seg { flex: 1 1 auto; display: flex; gap: 5px; }
 .sv-op-seg button { flex: 1 1 0; }
 .sv-iso-op .sv-op-seg button.on { background: var(--c); border-color: var(--c); color: #FFFFFF; }
@@ -12535,12 +12535,15 @@ body.dark-mode .sv-sel-target select { background: #1E293B; color: #E2E8F0; bord
 .sv-iso-size input { flex: 1 1 0; min-width: 40px; }
 .sv-iso-size b { min-width: 34px; text-align: right; font-size: 11px; }
 body.theme-navy .sv-iso-size { color: #CBD5E1; }
-.svm-iso-all, .svm-iso-bv { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; white-space: nowrap; }
+
+.svm-iso-all { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; white-space: nowrap; }
 .svm-iso { border-top: 1px dashed #CBD5E1; padding-top: 8px; display: flex; flex-direction: column; gap: 6px; }
 .svm-iso-h { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
 .svm-iso-h b { margin-right: auto; }
 .svm-iso-list { max-height: 220px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
-.svm-iso-row { display: grid; grid-template-columns: minmax(0, 1fr) 96px auto; align-items: center; gap: 8px; font-size: 12px; }
+.svm-iso-row { display: grid; grid-template-columns: minmax(0, 1fr) 84px 96px; align-items: center; gap: 6px; font-size: 12px; }
+.svm-iso-row .svm-input { padding-left: 6px; padding-right: 4px; min-width: 0; }
+.svm-iso-all select { width: 96px; padding: 4px; }
 .svm-iso-list span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .svm-iso-list small { color: #94A3B8; }
 /* 현장 사진: 왼쪽 근경 · 오른쪽 원경 (js/surveyPhotos.js, 2026-12-16) */
@@ -12779,6 +12782,8 @@ body.theme-navy .sv-task-name { color: #F8FAFC; }
     }
     .survey-legend b { white-space: nowrap; }
     .survey-legend .lg-name { display: none; }
+    .survey-legend.iso { flex-wrap: wrap; border-radius: 12px; gap: 0 8px; }   /* 고립 및 단계: 구분 이름이 보여야 하므로 두 줄까지 */
+    .survey-legend.iso b { display: none; }
     .survey-legend:has(.sv-hid) .sv-progress { display: none; } /* 좁아서 '숨김 N'을 먼저 */
 }
 .survey-legend em { font-style: normal; }
@@ -14282,3 +14287,12 @@ body.theme-navy .pz-tv { color: #F8FAFC; }
 .gis-loading-tip { position: absolute; left: 50%; bottom: 26px; transform: translateX(-50%); z-index: 900; padding: 8px 14px; border-radius: 999px; background: rgba(15, 23, 42, 0.86); color: #FFFFFF; font-size: 13px; font-weight: 700; white-space: nowrap; pointer-events: none; }
 .gis-loading-tip.err { pointer-events: auto; background: #B91C1C; }
 .gis-loading-tip button { margin-left: 8px; padding: 4px 10px; border: 0; border-radius: 6px; font-weight: 700; cursor: pointer; }
+
+/* 유수율 리포트 블록 검색 (2026-12-17) */
+.yield-search-box { margin-left: 8px; }
+.yield-search-box input { width: 150px; padding-right: 26px !important; }
+.yield-search-box button { position: absolute; right: 2px; top: 50%; transform: translateY(-50%); width: 22px; height: 22px; border: 0; border-radius: 6px; background: none; color: #DC2626; cursor: pointer; }
+.yield-search-box button i { position: static; color: inherit; font-size: 13px; }
+.yield-empty-row td { padding: 28px 12px; text-align: center; color: #64748B; font-size: 13px; }
+/* 부과 수용가 표고 라벨 켜기 */
+.glc-bel-label { display: flex; align-items: center; gap: 5px; margin: 2px 0 6px 8px; }
