@@ -34,7 +34,7 @@
         ]);
     </script>
     <!-- 커스텀 스타일 -->
-    <link rel="stylesheet" href="css/style.css?v=20261217B">
+    <link rel="stylesheet" href="css/style.css?v=20261217C">
     <link rel="stylesheet" href="css/chargeReview.css?v=20261216B">
 </head>
 <body>
@@ -188,6 +188,9 @@
                     </button>
                     <button class="dash-tab-btn" data-tab="dash-modern">
                         <i class="fa-solid fa-city"></i> 5. 현대화관리
+                    </button>
+                    <button class="dash-tab-btn" data-tab="dash-leak">
+                        <i class="fa-solid fa-droplet-slash"></i> 6. 누수관리
                     </button>
                 </div>
 
@@ -1018,6 +1021,44 @@
                         <div id="mmTables" class="mm-tables"></div>
                         <div class="yield-table-footer"><span><i class="fa-solid fa-circle-info" style="color:#0284C7;"></i> 진영총괄: 진영3-7 자료가 있는 달은 진영3~7 + 구역외(진영3-7 − 소블록 합, 같은 날끼리 빼서 평균), 없는 달은 진영3~7 합. 통합유수율 = 부과량 합 ÷ 공급량 합 × 100.
                             월 값은 유수율 리포트와 같이 공급량·야간최소는 검침 기간(전월 16일~당월 15일) 일평균입니다. <b>*</b> = 그 달 자료가 없는 소블록이 있음. 칸에 마우스를 올리면 자료 일수가 보입니다.</span></div>
+                    </div>
+                </section>
+
+                <!-- 6. 누수관리: 탐사·수리 내역과 절감량 (js/leakManage.js, Water Manager '7.누수관리'를 옮김) -->
+                <section id="sectionDashLeak" class="dash-section" style="display:none;">
+                    <div class="yield-report-card">
+                        <div class="yield-header-bar">
+                            <div class="yhb-top-row">
+                                <div class="yhb-title-group">
+                                    <h3><i class="fa-solid fa-droplet-slash" style="color:#0891B2;"></i> 누수관리 및 절감량 현황</h3>
+                                    <p>누수 탐사 적출 내역, 수리 현황 및 익일 야간최소유량 감소 기반 절감량을 분석합니다.</p>
+                                </div>
+                                <button type="button" id="lkmExport" class="btn-yield-action success"><i class="fa-solid fa-file-excel"></i> 누수관리 엑셀 내보내기</button>
+                            </div>
+                        </div>
+                        <div class="lkm-cards">
+                            <button type="button" class="lkm-card" data-lkm="all" title="전체 목록 보기"><span>총 적출건수</span><b id="lkmTotal">0건</b><small>전체 탐사 건수</small></button>
+                            <button type="button" class="lkm-card" data-lkm="repaired" style="--k:#16A34A" title="수리완료 목록 보기"><span>누수수리 건수</span><b id="lkmRepaired">0건</b><small id="lkmRate">수리 완료율 0%</small></button>
+                            <button type="button" class="lkm-card" data-lkm="unrepaired" style="--k:#DC2626" title="미수리 목록 보기"><span>미수리 건수</span><b id="lkmUnrepaired">0건</b><small>수리 조치 필요</small></button>
+                            <button type="button" class="lkm-card" data-lkm="false" style="--k:#9333EA" title="오탐 목록 보기"><span>오탐 건수</span><b id="lkmFalse">0건</b><small>탐사 오탐 판정</small></button>
+                            <div class="lkm-card main" style="--k:#0891B2"><span>총 절감량</span><b><em id="lkmSave">0.00</em> <i>m³/h</i></b><small id="lkmDaily">일일 환산: 0 m³/일</small></div>
+                        </div>
+                        <div class="lkm-bar">
+                            <label>상태 필터:</label>
+                            <span class="lkm-seg"><button type="button" data-lkm="all">전체</button><button type="button" data-lkm="repaired">수리완료</button><button type="button" data-lkm="unrepaired">미수리</button><button type="button" data-lkm="false">오탐</button></span>
+                            <label for="lkmBlock">블록 선택:</label>
+                            <select id="lkmBlock" class="yield-select-sm"><option value="all">전체 블록</option></select>
+                            <input type="search" id="lkmSearch" placeholder="위치, 탐사자, 내용 검색..." autocomplete="off">
+                            <span id="lkmCount" class="lkm-count">0건</span>
+                        </div>
+                        <div class="yield-table-viewport lkm-view">
+                            <div id="lkmEmpty" class="lkm-none">누수수리 데이터가 없습니다.<br>관리자 모드의 기초자료에서 누수수리 엑셀 파일을 먼저 올려 주세요.</div>
+                            <table id="lkmTable" class="yield-matrix-table lkm-table" hidden>
+                                <thead><tr><th>번호</th><th class="th-block">구역(블록)</th><th>상태</th><th>수리일자</th><th class="lkm-sv">절감량<br>(m³/h)</th><th>수리일 야간<br>(m³/h)</th><th>익일 야간<br>(m³/h)</th><th>탐사일시</th><th>누수위치</th><th>탐사자</th><th>관종/관경</th><th>부위/원인</th><th>수리내용</th><th>수리업체</th><th>비고</th></tr></thead>
+                                <tbody id="lkmBody"></tbody>
+                            </table>
+                        </div>
+                        <div class="yield-table-footer"><span><i class="fa-solid fa-circle-info" style="color:#0284C7;"></i> <b>절감량 산정 기준:</b> [수리일 야간최소유량] − [익일 야간최소유량] (동일 블록 동일 수리일자는 통합 절감량 적용 / 익일 야간최소 미감소 또는 증가 시 건당 0.5톤[동일일 다건 시 건수×0.5톤] 기본값 적용). 줄을 누르면 공급량 분석의 유량 차트로 이동합니다.</span></div>
                     </div>
                 </section>
 
@@ -3298,6 +3339,7 @@
 <script src="js/layerApply.js?v=20261212B"></script>
 <script src="js/origExport.js?v=20261215D"></script>
 <script src="js/modernManage.js?v=20261202G"></script>
+<script src="js/leakManage.js?v=20261217A"></script>
 <script src="js/supplyAudit.js?v=20261217A"></script>
 <script src="js/supplyReview.js?v=20261216A"></script>
 <script src="js/mnfWatch.js?v=20261203E"></script>
@@ -3307,7 +3349,7 @@
 <script src="js/navGo.js?v=20261211A"></script>
 <script src="js/elevPick.js?v=20261216B"></script>
 <script src="js/chargeReview.js?v=20261216C"></script>
-<script src="js/app.js?v=20261217A"></script>
+<script src="js/app.js?v=20261217C"></script>
 
 <script>
     // 카카오톡 인앱 브라우저 감지 시 안내 및 크롬 전환

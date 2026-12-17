@@ -381,6 +381,10 @@ function switchDashboardTab(tabId) {
         const sec = document.getElementById('sectionDashModern');
         if (sec) sec.style.display = 'block';
         if (window.ModernManage) window.ModernManage.render();
+    } else if (tabId === 'dash-leak') {
+        const sec = document.getElementById('sectionDashLeak');
+        if (sec) sec.style.display = 'block';
+        if (window.LeakManage) window.LeakManage.render();
     } else if (tabId === 'dash-target') {
         document.getElementById('sectionDashTarget').style.display = 'block';
         if (typeof initTargetYieldManager === 'function') {
