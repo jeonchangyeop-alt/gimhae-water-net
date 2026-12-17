@@ -6,7 +6,7 @@
  *      · 5.관망관리 ▸ 누수관리(지도에 찍는 기록)와는 다른 자료
  *  - 절감량 = 수리일 야간최소 − 익일 야간최소 (getNetFlow nightMin, 0 초과 1만 미만만 씀)
  *      · 같은 블록·같은 수리일은 한 번만 계산(통합)
- *      · 줄지 않았거나 늘었으면, 또는 차이가 500 m³/h 이상(계측 이상)이면 건당 0.5 m³/h
+ *      · 줄지 않았거나 늘었으면, 또는 차이가 500 m³/h 이상(계측 이상)이면 건당 DEF_SAVE(0.2) m³/h (원본은 0.5, 2026-12-17 사용자 요청으로 바꿈)
  *      · 두 날 중 하루라도 야간최소가 없으면 '미측정'(합계에 안 들어감)
  */
 (function () {
@@ -15,6 +15,7 @@
     const $ = (id) => document.getElementById(id);
     const esc = (v) => String(v === undefined || v === null ? '' : v).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
     const EXCELJS_URL = 'https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js';
+    const DEF_SAVE = 0.2;   // 야간최소가 줄지 않았을 때 건당 기본 절감량 (m³/h)
     const state = { status: 'all', block: 'all', q: '' };
     const recordsOf = () => (window.GlobalWaterData && window.GlobalWaterData.leakRecords) || [];
     const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -42,7 +43,7 @@
             if (ev.nmf0 === null || ev.nmf1 === null) return;
             const diff = Number((ev.nmf0 - ev.nmf1).toFixed(2));
             ev.isEstimated = !(diff > 0 && diff < 500);
-            ev.savings = ev.isEstimated ? Number((ev.count * 0.5).toFixed(2)) : diff;
+            ev.savings = ev.isEstimated ? Number((ev.count * DEF_SAVE).toFixed(2)) : diff;
             total += ev.savings;
             calculated++;
         });
@@ -80,7 +81,7 @@
         const v = ev.savings.toFixed(2);
         return `<b class="lkm-save">+${v}</b>` +
             (ev.count > 1 ? `<span class="lkm-badge combined" title="같은 날 ${esc(ev.block)} ${ev.count}건 수리 통합">${ev.count}건통합</span>` : '') +
-            (ev.isEstimated ? `<span class="lkm-badge est" title="야간최소유량 미감소 또는 증가로 기본 절감량 적용 (${ev.count}건 × 0.5t = +${v}m³/h)">기본0.5t</span>` : '');
+            (ev.isEstimated ? `<span class="lkm-badge est" title="야간최소유량 미감소 또는 증가로 기본 절감량 적용 (${ev.count}건 × ${DEF_SAVE}t = +${v}m³/h)">기본${DEF_SAVE}t</span>` : '');
     }
     const nmf = (v) => (typeof v === 'number' ? v.toFixed(1) : '-');
     function rowHtml(r, eventMap) {
