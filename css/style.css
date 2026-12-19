@@ -14411,3 +14411,4 @@ body.theme-navy .col-grip:hover::after, body.theme-navy .col-grip.on::after { ba
     .supply-filter-toolbar .search-mini-box { margin-left: 0; }
     .supply-zone-header { flex-wrap: wrap; }
 }
+@media (min-width: 769px) { #gisLayerControlPanel .glc-header { padding-left: 9px; padding-right: 7px; gap: 4px; } #gisLayerControlPanel .glc-header-btns { gap: 4px; } }
