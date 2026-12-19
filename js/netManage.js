@@ -2893,6 +2893,19 @@
         const mapEl = $('map');
         return (mapEl && mapEl.parentElement) || document.body;
     }
+    // 조서·대장 창 자리 (4.현장조사 조서 창 js/surveyReport.js 와 함께 씀)
+    function reportEl() {
+        let el = $('nmReport');
+        if (!el) {
+            el = document.createElement('div');
+            el.id = 'nmReport';
+            el.className = 'nm-report-dock';
+            reportHost().appendChild(el);
+            if (window.L) { L.DomEvent.disableClickPropagation(el); L.DomEvent.disableScrollPropagation(el); }
+            try { const g = JSON.parse(localStorage.getItem(LS_REP_GEO) || 'null'); if (g && g.w > 200) applyGeo(el, g); } catch (e) {}
+        }
+        return el;
+    }
     function openReport(type, k, y) {
         k = k || activeLayer || kind || 'leak';
         const isAging = k === 'aging';
@@ -2910,15 +2923,7 @@
         if (!reportState || reportState.k !== k || (reportState.type !== type && !isUs)) reportSel = null;
         // filter = 조서에서 고른 항목만 대장에 / picked = 조서에서 체크한 항목 / range = 대장 출력 번호
         reportState = { type, k, y, one: keepOne || null, filter: same ? reportState.filter : null, picked: same && reportState.picked ? reportState.picked : new Set(), range: same ? reportState.range || '' : '' };
-        let el = $('nmReport');
-        if (!el) {
-            el = document.createElement('div');
-            el.id = 'nmReport';
-            el.className = 'nm-report-dock';
-            reportHost().appendChild(el);
-            if (window.L) { L.DomEvent.disableClickPropagation(el); L.DomEvent.disableScrollPropagation(el); }
-            try { const g = JSON.parse(localStorage.getItem(LS_REP_GEO) || 'null'); if (g && g.w > 200) applyGeo(el, g); } catch (e) {}
-        }
+        const el = reportEl();
         el.classList.remove('min');
         const title = `${layerName(k)} ${type === 'tally' ? '블록별 누계' : type === 'summary' ? '총괄조서' : '대장'}${y !== 'all' ? ` (${y}년)` : ''}${isLk && lkCondLabel() ? ` [${lkCondLabel()}]` : ''}`;
         const lkRaw = isLk ? lkList(y, true) : null;
@@ -4024,6 +4029,12 @@
 
     window.NetManage = {
         KINDS,
+        // 4.현장조사 조서·대장 창(js/surveyReport.js)이 같은 창·인쇄·위치도를 씀
+        ui: {
+            open: () => { reportState = null; reportSel = null; const el = reportEl(); el.classList.remove('min'); el.style.display = 'flex'; return el; },
+            ready: (el) => { initWindow(el); if (el.dataset.geo === '1') applyGeo(el, readGeo(el)); },
+            close: closeReport, print: printDoc, combine: combinePrint, parseRange, fitVisible, flash, snapshot: gisSnapshot, blkName: normBlkName, runPool
+        },
         hasRecord: (id) => !!recById(id),
         openRecord: (id) => openRecord(id, true),
         setView,

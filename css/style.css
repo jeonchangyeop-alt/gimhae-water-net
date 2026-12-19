@@ -14412,3 +14412,51 @@ body.theme-navy .col-grip:hover::after, body.theme-navy .col-grip.on::after { ba
     .supply-zone-header { flex-wrap: wrap; }
 }
 @media (min-width: 769px) { #gisLayerControlPanel .glc-header { padding-left: 9px; padding-right: 7px; gap: 4px; } #gisLayerControlPanel .glc-header-btns { gap: 4px; } }
+
+/* ── 현장조사: 수용가조사 입력 칸(js/consumerSurvey.js) · 조서·대장 아이콘과 창(js/surveyReport.js) (2026-12-19) ── */
+.sv-rep { display: flex; gap: 5px; margin-top: 5px; }
+.sv-rep button { flex: 1 1 0; display: inline-flex; align-items: center; justify-content: center; gap: 5px; padding: 4px 6px; border: 1px solid #BFDBFE; border-radius: 7px; background: #EFF6FF; color: #1D4ED8; font-size: 11.5px; font-weight: 700; white-space: nowrap; cursor: pointer; }
+.sv-rep button:hover { background: #2563EB; border-color: #2563EB; color: #FFFFFF; }
+.sv-ti-rep { border: none; background: transparent; color: #2563EB; font-size: 11px; padding: 2px 2px 2px 6px; cursor: pointer; }
+.cs-form { margin: 8px 0; padding: 10px 12px; border: 1px solid #BAE6FD; border-radius: 12px; background: #F8FCFF; }
+.cs-h { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13.5px; color: #0C4A6E; }
+.cs-h span { font-size: 11px; font-weight: 600; color: #64748B; white-space: nowrap; }
+.cs-h span.dr { color: #C2410C; }
+.cs-sec { background: #FFFFFF; margin-top: 8px; }
+.cs-sec > summary { cursor: pointer; margin: 0; color: #0369A1; }
+.cs-sec[open] > summary { margin-bottom: 7px; }
+.cs-fd { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.cs-fd.wide { grid-column: 1 / -1; }
+.cs-l { font-size: 11.5px; font-weight: 700; color: #475569; }
+.cs-l small { font-weight: 500; color: #94A3B8; }
+.cs-fd .svm-input { width: 100%; min-width: 0; box-sizing: border-box; }
+.cs-seg { display: flex; gap: 4px; }
+.cs-seg button { flex: 1 1 0; min-height: 34px; padding: 4px 2px; border: 1px solid #CBD5E1; border-radius: 7px; background: #FFFFFF; color: #475569; font-size: 12px; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.cs-seg button.on { background: #2563EB; border-color: #2563EB; color: #FFFFFF; }
+.cs-seg button.on.w { background: #DC2626; border-color: #DC2626; }
+.cs-cmp { font-size: 10.5px; color: #64748B; overflow-wrap: anywhere; }
+.cs-cmp.ne { color: #C2410C; font-weight: 700; }
+.cs-cmp .sv-link { font-size: 10.5px; padding: 0 2px; }
+.cs-btns { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; }
+.cs-btns .svm-btn { flex: 1 1 0; justify-content: center; min-height: 38px; white-space: nowrap; }
+.nm-report-body .sr-wrap { min-width: 900px; }
+.nm-report-body .sr-wrap.wide { min-width: 2350px; }
+.nm-report-body .sr-wrap .sr-title, .nm-report-body .sr-wrap .sr-sub { position: sticky; left: 0; max-width: calc(var(--sr-vw, 100vw) - 60px); }
+.nm-report-body .sr-t th { position: sticky; z-index: 1; }
+.nm-report-body .sr-t tr.h1 th { top: -10px; }
+.nm-report-body .sr-t tr.h2 th { top: 18px; }
+.nm-report-body .sr-t tr.nm-keyrow { cursor: pointer; }
+.nm-report-body .sr-t tr.nm-keyrow:hover td { background: #EFF6FF; }
+.nm-report-body .sr-t tr.on td { background: #FEF3C7; }
+.nm-report-body .sr-t .bv-pick { white-space: nowrap; }
+.nm-report-body .sr-t .nm-loc { border: none; background: transparent; color: #2563EB; cursor: pointer; padding: 0 2px; font-size: 12px; }
+.nm-report-body .sr-pages { min-width: 800px; }
+.nm-report-body .sr-page { margin: 0 auto 16px; box-shadow: 0 1px 8px rgba(0,0,0,.25); cursor: pointer; }
+.nm-report-body .sr-page:hover { outline: 2px solid #93C5FD; }
+.nm-report-body .sr-page.on { outline: 3px solid #F59E0B; }
+.nm-led-bar .sr-f { width: auto; padding: 5px 8px; font-size: 12.5px; }
+.sr-warn { color: #B91C1C; font-weight: 700; }
+.sr-more { padding: 10px; text-align: center; font-size: 12px; color: #64748B; }
+#srOne, #srTask { max-width: 210px; }
+body.theme-navy .sv-task-row .sv-rep button { background: #172554; border-color: #1D4ED8; color: #BFDBFE; }
+@media (max-width: 640px) { .nm-report-body .sr-wrap .sr-title { font-size: 14pt; letter-spacing: 1px; } }

@@ -142,6 +142,7 @@
         updateLegend();
         renderTaskList();
         redraw();
+        document.dispatchEvent(new CustomEvent('survey-targets-change'));
     }
     let listening = false;
     function listen() {
@@ -983,9 +984,18 @@
                     hiddenTasks.delete(task);
                     return;
                 }
+                // 수용가조사: 조서의 조사번호를 블록 → 지번 순으로, 기존 작업이면 이어서 매김
+                let sno = 0;
+                if (kind === 'consumer') {
+                    const same = [...targets.values()].filter(r => taskOf(r) === task);
+                    sno = Math.max(same.length, ...same.map(r => +r.sno || 0));
+                    const sk = new Map(groups[k].map(id => { const it = itemById(id) || {}; return [id, `${it.blk || ''} ${it.oaddr || it.addr || ''}`]; }));
+                    groups[k].sort((a, b) => natCmp(sk.get(a), sk.get(b)));
+                }
                 groups[k].forEach(id => {
                     const p = pos.get(id);
                     const rec = { st: 'todo', kind, task, at: now, by, layer: layerName(id), lat: Math.round(p.lat * 1e7) / 1e7, lng: Math.round(p.lng * 1e7) / 1e7 };
+                    if (kind === 'consumer') rec.sno = ++sno;
                     updates[PATH + '/' + id] = rec;
                     raw[id] = rec;
                 });
@@ -1426,8 +1436,11 @@
                 <span class="sv-kind-badge" style="--kc:${KIND[kindOfRec(f.id, rec)].color}">${KIND[kindOfRec(f.id, rec)].name}</span><span class="sv-task">${esc(rec.task || '')}</span>
                 <button type="button" class="sv-link" id="svPanelRemove">목록에서 빼기</button></div>
             ${statusRow(f.id, rec)}
-        </div>`;
+            ${repBtns(f.id)}
+        </div>${kindOfRec(f.id, rec) === 'consumer' && window.ConsumerSurvey ? window.ConsumerSurvey.html(f, rec) : ''}`;
     }
+    // 조서·대장 아이콘 (js/surveyReport.js): 시설 하나면 그 건의 대장
+    const repBtns = (key) => (window.SurveyReport ? `<div class="sv-rep"><button type="button" data-rep="summary" data-repid="${esc(key)}" title="이 작업의 조서 보기"><i class="fa-solid fa-table-list"></i> 조서</button><button type="button" data-rep="ledger" data-repid="${esc(key)}" title="이 시설의 대장 보기"><i class="fa-solid fa-book"></i> 대장</button></div>` : '');
     let panelItem = null;
     function bindPanel(f) {
         panelItem = supports(f) || photoOk(f) ? f : null;
@@ -1435,6 +1448,8 @@
         if (!panelItem) return;
         const root = document.querySelector('#facilityDetailContent .sv-wrap');
         if (root && window.SurveyPhotos) window.SurveyPhotos.bind(root);
+        if (root && window.ConsumerSurvey) window.ConsumerSurvey.bind(root, f, refreshPanel);
+        if (root) root.querySelectorAll('[data-rep]').forEach(b => { b.onclick = () => { const id = b.dataset.repid, r = targets.get(id); if (r) window.SurveyReport.open(b.dataset.rep, taskOf(r), b.dataset.rep === 'ledger' ? id : null); }; });
         if (root) root.querySelectorAll('[data-isorm], [data-isoedit], [data-isonav], [data-isogo], [data-isorole], [data-isoop]').forEach(b => { b.onclick = (e) => {
             const d = b.dataset;
             if (d.isorm) unassign([d.isorm]).then(ok => { if (ok) refreshPanel(); });
@@ -1462,9 +1477,17 @@
         if (!panelItem) return;
         const box = document.querySelector('#facilityDetailContent .sv-wrap');
         if (!box) return;
+        // 수용가 조사 칸에 쓰는 중이면(다른 사람이 저장해 다시 그릴 때) 커서를 잃지 않게 칸을 벗어난 뒤에 그림
+        const ac = document.activeElement;
+        if (ac && box.contains(ac) && ac.matches('.cs-form input, .cs-form select, .cs-form textarea')) {
+            if (!ac._svLate) { ac._svLate = true; ac.addEventListener('blur', () => { ac._svLate = false; setTimeout(refreshPanel, 250); }, { once: true }); }
+            return;
+        }
+        const secs = [...box.querySelectorAll('.cs-sec')].map(x => x.open), tmpId = (box.querySelector('.cs-form') || { dataset: {} }).dataset.csid;
         const tmp = document.createElement('div'), tops = [...box.querySelectorAll('.sv-iso-mates')].map(x => x.scrollTop);
         tmp.innerHTML = panelHtml(panelItem);
         const nw = tmp.firstElementChild;
+        if (nw && nw.querySelector('.cs-form') && nw.querySelector('.cs-form').dataset.csid === tmpId) nw.querySelectorAll('.cs-sec').forEach((x, i) => { x.open = secs[i]; });
         if (nw) { box.replaceWith(nw); nw.querySelectorAll('.sv-iso-mates').forEach((x, i) => { x.scrollTop = tops[i] || 0; }); }
         bindPanel(panelItem);
     }
@@ -1562,7 +1585,7 @@
             const st = r.kind === 'iso' ? { name: roleName(r), color: roleOf(r) ? roleColor(r) : '#94A3B8' } : ST[r.st] || ST.todo, pc = window.SurveyPhotos ? window.SurveyPhotos.count(id) : 0;
             if (r.kind === 'iso') { lb.s = `${lb.t} ${lb.s}`; lb.t = isoName(r) || '이름?'; }
             if (pc) lb.s += ` 📷${pc}`;
-            return `<div class="sv-ti ${r.kind === 'iso' ? 'iso' : ''}" data-fid="${esc(id)}" title="${esc(lb.t + ' ' + lb.s + ' · ' + st.name)}"><i style="background:${st.color}"></i><b>${esc(lb.t)}</b><small>${r.kind === 'iso' ? opTag(id, r) : ''} ${esc(lb.s)}</small><em style="color:${st.color}">${st.name}</em></div>`;
+            return `<div class="sv-ti ${r.kind === 'iso' ? 'iso' : ''}" data-fid="${esc(id)}" title="${esc(lb.t + ' ' + lb.s + ' · ' + st.name)}"><i style="background:${st.color}"></i><b>${esc(lb.t)}</b><small>${r.kind === 'iso' ? opTag(id, r) : ''} ${esc(lb.s)}</small><em style="color:${st.color}">${st.name}${window.SurveyReport ? `<button type="button" class="sv-ti-rep" data-tirep="${esc(id)}" title="이 시설의 대장 보기"><i class="fa-solid fa-book"></i></button>` : ''}</em></div>`;
         }).join('')}${ids.length > ITEM_MAX ? `<div class="sv-ti-more">외 ${ids.length - ITEM_MAX}개 (지도에서 확인)</div>` : ''}</div>`;
     }
     function isoCount(g) {
@@ -1611,6 +1634,7 @@
                 </div>`}
                 ${PST ? '' : filterNote(g)}
                 ${g.kind === 'iso' ? '' : `<div class="sv-task-bar"><span style="width:${pct}%"></span><em>${pct}%</em></div>`}
+                ${window.SurveyReport ? `<div class="sv-rep"><button type="button" data-act="rep" data-type="summary" data-i="${i}" title="이 작업의 조서 보기"><i class="fa-solid fa-table-list"></i> 조서</button><button type="button" data-act="rep" data-type="ledger" data-i="${i}" title="이 작업의 대장 보기"><i class="fa-solid fa-book"></i> 대장</button></div>` : ''}
                 ${openTasks.has(g.key) ? (g.pz ? `<div class="sv-task-pz">${PS().itemsHtml(g.ids, { task: true })}</div>` : taskItemsHtml(g)) : ''}
             </div>`;
         };
@@ -1680,6 +1704,8 @@
                     try { localStorage.setItem(LS_OPEN_TASK, JSON.stringify([...openTasks])); } catch (e) {}
                     renderTaskList();
                 });
+            } else if (act === 'rep') {
+                el.addEventListener('click', () => window.SurveyReport.open(el.dataset.type, g.key));
             } else if (act === 'pa') {
                 el.addEventListener('click', () => { const pr = PS()._state().raw; PS().openInPressure(g.ids.filter(id => pr[id] && pr[id].stats && pr[id].stats.n)); });
             } else if (act === 'del' && g.pz) {
@@ -1698,6 +1724,7 @@
         syncBulk();
         box.querySelectorAll('.sv-ti[data-fid]').forEach(el => el.addEventListener('click', (e) => {
             const id = el.dataset.fid;
+            if (e.target.closest('[data-tirep]')) { window.SurveyReport.open('ledger', taskOf(targets.get(id)), id); return; }
             if (targets.has(id)) {
                 if (e.shiftKey || e.ctrlKey || e.metaKey || pickMode) { pickClick(id, [...el.parentElement.querySelectorAll('.sv-ti[data-fid]')].map(x => x.dataset.fid), e); return; }
                 anchor = id;
@@ -1743,6 +1770,7 @@
         document.addEventListener('glc-active-layer', (e) => { if (e.detail && e.detail.key && PS() && PS().isActive()) PS().setActive(false); syncSelLayer(); });
         document.addEventListener('pz-active-change', syncSelLayer);
         document.addEventListener('survey-photos-change', renderTaskList);
+        document.addEventListener('consumer-form-change', () => { if (panelItem && document.querySelector('#facilityDetailContent .cs-form')) refreshPanel(); });
         let pzT = 0;
         document.addEventListener('gis-data-ready', () => { index = null; renderTaskList(); redraw(); });
         document.addEventListener('pz-change', () => { setHint(); clearTimeout(pzT); pzT = setTimeout(renderTaskList, 60); });
@@ -1817,6 +1845,8 @@
         labelOf: (id) => { const lb = itemLabel(id), k = (isoBy.get(String(id)) || [])[0]; return { layer: layerName(id) || ((window.FacilityEditor && window.FacilityEditor.layerOf({ id })) || {}).name || '현장조사', code: (k && isoName(targets.get(k))) || (/^BIL-/.test(id) ? id : `${lb.t} ${lb.s}`.trim()) }; },
         panelHtml,
         bindPanel,
+        // 조서·대장(js/surveyReport.js)·수용가조사 입력(js/consumerSurvey.js)
+        tasks, KIND, ST, baseOf, itemById, posOf, natCmp, roleName, opOf, OP_NAME, isoName, whoAmI, patch: (keys, p) => patchMany(keys, p, ''),
         statusName: (st) => (ST[st] || {}).name || st,
         isTaskHidden, renderTaskList,
         _state: () => ({ targets, sel, raw, path: PATH }),

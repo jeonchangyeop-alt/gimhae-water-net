@@ -100,6 +100,17 @@
         c._loading = false;
         if (got) refresh(id);
     }
+    // 대장용: 있는 사진만 받아 {near, far} 로
+    async function get(id) {
+        id = idOf(id);
+        const out = {}, db = getDb();
+        for (const [s] of SLOTS) {
+            if (!metaOf(id)[s]) continue;
+            out[s] = (cache.get(id) || {})[s] || '';
+            if (!out[s] && db) try { out[s] = (await db.ref(BASE + '/survey/photos/' + id + '/' + s).once('value')).val() || ''; } catch (e) { console.warn('[현장 사진] 받지 못함', e); }
+        }
+        return out;
+    }
     const toDataUrl = (blob) => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(blob); });
     function who() {
         let by = localStorage.getItem('last_surveyor_name') || '';
@@ -195,5 +206,5 @@
         };
         document.body.appendChild(el);
     }
-    window.SurveyPhotos = { html, bind, count, put, _state: () => ({ meta, cache, busy }), _reset: () => { listening = false; meta = {}; cache.clear(); listen(); } };
+    window.SurveyPhotos = { html, bind, count, put, get, _state: () => ({ meta, cache, busy }), _reset: () => { listening = false; meta = {}; cache.clear(); listen(); } };
 })();

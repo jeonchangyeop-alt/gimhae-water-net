@@ -309,6 +309,13 @@
     }
 
     let listening = false;
+    // 수용가 조사 칸(js/consumerSurvey.js)에 쓰는 중이면 다른 사람이 저장해도 상세창을 다시 그리지 않음 (칸을 벗어난 뒤에 그림)
+    function typingSurvey() {
+        const a = document.activeElement;
+        if (!a || !a.closest || !a.closest('#facilityDetailContent .cs-form')) return false;
+        if (!a._feLate) { a._feLate = true; a.addEventListener('blur', () => { a._feLate = false; setTimeout(() => { if (selected && ownsPanel(selected) && !typingSurvey()) renderDetail(selected); }, 250); }, { once: true }); }
+        return true;
+    }
     function listen() {
         if (listening) return;
         const db = getDb();
@@ -319,7 +326,7 @@
             saveLocalCurrent();
             Object.assign(current, currentOverlay);   // 저장 전 편집(편집 세션)은 계속 보이게
             applyAllToMap();
-            if (selected && !selected._draft && ownsPanel(selected)) {
+            if (selected && !selected._draft && ownsPanel(selected) && !typingSurvey()) {
                 renderDetail(selected);
                 updateHistoryBadge(selected);
             }
@@ -328,7 +335,7 @@
             svEdits = snap.val() || {};
             saveLocalSv();
             applyAllToMap();
-            if (selected && !selected._draft && ownsPanel(selected)) renderDetail(selected);
+            if (selected && !selected._draft && ownsPanel(selected) && !typingSurvey()) renderDetail(selected);
             document.dispatchEvent(new CustomEvent('survey-layer-change'));
         });
         db.ref(BASE + '/added').on('value', (snap) => {
@@ -1150,7 +1157,7 @@
     }
 
     function focusFacility(fid) {
-        const it = itemById(fid);
+        const it = itemById(fid) || (/^BIL-/.test(fid) && window.SurveyTargets ? window.SurveyTargets.itemById(fid) : null);   // 부과 수용가는 여기 색인에 없음
         const mm = window.mapManager;
         if (!it || !mm || !mm.map) return;
         const p = midPoint(it);
