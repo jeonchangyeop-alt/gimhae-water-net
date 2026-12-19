@@ -1255,7 +1255,7 @@
         if (window.NetManage && window.NetManage.syncNetPanel) window.NetManage.syncNetPanel();
         const title = document.querySelector('#gisLayerControlPanel .glc-title');
         if (title && on) title.textContent = '관망해석';
-        else if (title && !document.body.classList.contains('survey-mode') && !document.body.classList.contains('manage-mode')) title.textContent = 'GIS 관망 레이어';
+        else if (title && !document.body.classList.contains('survey-mode') && !document.body.classList.contains('manage-mode')) title.textContent = '관망 레이어';
         ensureLayer();
         renderPanel();
         if (on) {

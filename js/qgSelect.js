@@ -267,7 +267,7 @@
                 <ul class="qa-list">${listHtml}</ul>
                 <div class="qa-form">
                     <div class="qa-tip">${n >= 2 ? '같은 값은 그대로 보이고, <b>값이 다른 항목은 빈칸</b>(≠)입니다. 고친 항목만 고른 객체 모두에 들어갑니다.' : '고친 항목만 저장됩니다.'}${form.skipped ? ` <br><span class="qa-warn">속성을 고칠 수 없는 ${form.skipped}개는 뺐습니다.</span>` : ''}</div>
-                    <table class="qa-table">${form.fields.map(fieldRow).join('')}</table>
+                    <div class="qa-tbl"><table class="qa-table">${form.fields.map(fieldRow).join('')}</table></div>
                     <div class="qa-tip">${sesOn ? '편집 중인 레이어 → 모아 두었다가 <b>편집을 끌 때 반영</b>합니다.' : '편집 중이 아니라서 <b>바로 저장</b>합니다.'}</div>
                 </div>
             </div>
@@ -278,6 +278,7 @@
             </div></div>`;
         document.body.appendChild(wrap);
         if (window.L) { L.DomEvent.disableClickPropagation(wrap); L.DomEvent.disableScrollPropagation(wrap); }
+        if (window.ColResize) window.ColResize.attachAttr(wrap.querySelector('.qa-card'));
         const changed = new Set();
         const mark = (inp) => {
             const k = inp.dataset.key, c = form.common[k];

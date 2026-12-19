@@ -34,7 +34,7 @@
         ]);
     </script>
     <!-- 커스텀 스타일 -->
-    <link rel="stylesheet" href="css/style.css?v=20261217C">
+    <link rel="stylesheet" href="css/style.css?v=20261219A">
     <link rel="stylesheet" href="css/chargeReview.css?v=20261216B">
 </head>
 <body>
@@ -470,18 +470,15 @@
                                         <span>~</span>
                                         <input type="date" id="supplyEndDate" class="dash-input-sm" style="width:125px;">
                                         <button id="btnApplySupplyFilter" class="dash-btn-sm primary" style="padding:4px 10px;">조회</button>
-                                        <button type="button" id="btnSupplyAudit" class="dash-btn-sm sa-btn" title="선택 기간에 유수율 리포트 월 평균에서 빠지는 날(자료 없음·0·튀는 값)이 있는 블록 보기" onclick="window.SupplyAudit &amp;&amp; window.SupplyAudit.openSupplyList()"><i class="fa-solid fa-triangle-exclamation"></i> 보정 내역 <span id="btnSupplyAuditN" class="sa-btn-n"></span></button>
-                                        <button type="button" class="dash-btn-sm rv-btn" title="자동 보정한 날 목록 (나눠 채움·적산 바로잡음·되돌아간 값·자동 제외·누수 의심) - 보기만" onclick="window.SupplyAudit &amp;&amp; window.SupplyAudit.openReviewList()"><i class="fa-solid fa-list-check"></i> 보정 목록 <span class="sa-btn-n sa-rv-n"></span></button>
-                                        <button type="button" id="btnMnfWatch" class="dash-btn-sm mw-btn" title="조회 기간에 야간최소유량이 늘어난 뒤 최근까지 유지되고 일공급량도 늘어난 블록 (탐사·관리 후보)" onclick="window.MnfWatch &amp;&amp; window.MnfWatch.open()"><i class="fa-solid fa-arrow-trend-up"></i> 야간최소 증가 <span id="btnMnfWatchN" class="sa-btn-n mw-n"></span></button>
+                                    </div>
+                                    <div class="search-mini-box">
+                                        <i class="fa-solid fa-magnifying-glass"></i>
+                                        <input type="text" id="supplyBlockSearchInput" placeholder="블록 검색..." class="dash-input-sm" style="width:140px;">
                                     </div>
                                 </div>
                                 <div class="supply-filter-row">
                                     <div class="filter-item-group">
-                                        <div class="search-mini-box">
-                                            <i class="fa-solid fa-magnifying-glass"></i>
-                                            <input type="text" id="supplyBlockSearchInput" placeholder="블록 검색..." class="dash-input-sm" style="width:140px;">
-                                        </div>
-                                        <div class="target-filter-group" id="supplyRegionFilterGroup" style="display:inline-flex; gap:4px; margin-left:4px;">
+                                        <div class="target-filter-group" id="supplyRegionFilterGroup" style="display:inline-flex; gap:2px;">
                                             <button type="button" class="target-filter-pill active" data-region="all">전체 (94)</button>
                                             <button type="button" class="target-filter-pill" data-region="명동권역">명동권역 (35)</button>
                                             <button type="button" class="target-filter-pill" data-region="삼계권역">삼계권역 (48)</button>
@@ -499,6 +496,13 @@
                                             <input type="checkbox" id="chkFilterMnfUp">
                                             <span style="color:#B91C1C; font-weight:600;">야간최소 증가</span>
                                         </label>
+                                    </div>
+                                </div>
+                                <div class="supply-filter-row">
+                                    <div class="filter-item-group supply-tool-row">
+                                        <button type="button" id="btnSupplyAudit" class="dash-btn-sm sa-btn" title="선택 기간에 유수율 리포트 월 평균에서 빠지는 날(자료 없음·0·튀는 값)이 있는 블록 보기" onclick="window.SupplyAudit &amp;&amp; window.SupplyAudit.openSupplyList()"><i class="fa-solid fa-triangle-exclamation"></i> 보정 내역 <span id="btnSupplyAuditN" class="sa-btn-n"></span></button>
+                                        <button type="button" class="dash-btn-sm rv-btn" title="자동 보정한 날 목록 (나눠 채움·적산 바로잡음·되돌아간 값·자동 제외·누수 의심) - 보기만" onclick="window.SupplyAudit &amp;&amp; window.SupplyAudit.openReviewList()"><i class="fa-solid fa-list-check"></i> 보정 목록 <span class="sa-btn-n sa-rv-n"></span></button>
+                                        <button type="button" id="btnMnfWatch" class="dash-btn-sm mw-btn" title="조회 기간에 야간최소유량이 늘어난 뒤 최근까지 유지되고 일공급량도 늘어난 블록 (탐사·관리 후보)" onclick="window.MnfWatch &amp;&amp; window.MnfWatch.open()"><i class="fa-solid fa-arrow-trend-up"></i> 야간최소 증가 <span id="btnMnfWatchN" class="sa-btn-n mw-n"></span></button>
                                     </div>
                                 </div>
                             </div>
@@ -1353,7 +1357,7 @@
                 <div class="glc-header" id="glcHeader">
                     <div class="glc-title-group" id="glcTitleGroup">
                         <i class="fa-solid fa-layer-group" style="color:#2563EB;"></i>
-                        <span class="glc-title">GIS 관망 레이어</span>
+                        <span class="glc-title">관망 레이어</span>
                     </div>
                     <div class="glc-header-btns">
                         <button type="button" id="btnGlcExportGeoJson" class="glc-toggle-all-btn" title="현장 수정내역 반영 최신 GIS 내보내기" style="background:#10B981; border-color:#059669; color:#fff;"><i class="fa-solid fa-file-export"></i> 내보내기</button>
@@ -3324,16 +3328,17 @@
 <script src="js/standardsLm.js?v=20261113Q"></script>
 <script src="js/facilityEditor.js?v=20261217A"></script>
 <script src="js/floatDrag.js?v=20261130B"></script>
+<script src="js/colResize.js?v=20261219A"></script>
 <script src="js/editSession.js?v=20261212A"></script>
 <script src="js/fieldAdd.js?v=20261212C"></script>
 <script src="js/layerEdit.js?v=20261215A"></script>
-<script src="js/qgEdit.js?v=20261212C"></script>
-<script src="js/qgSelect.js?v=20261216A"></script>
+<script src="js/qgEdit.js?v=20261219A"></script>
+<script src="js/qgSelect.js?v=20261219A"></script>
 <script src="js/changeLog.js?v=20261212A"></script>
 <script src="js/blockInfo.js?v=20261215A"></script>
 <script src="js/shpExport.js?v=20261212B"></script>
-<script src="js/netManage.js?v=20261215C"></script>
-<script src="js/surveyTargets.js?v=20261217B"></script>
+<script src="js/netManage.js?v=20261219A"></script>
+<script src="js/surveyTargets.js?v=20261219A"></script>
 <script src="js/pressureSurvey.js?v=20261217A"></script>
 <script src="js/surveyPhotos.js?v=20261216A"></script>
 <script src="js/layerApply.js?v=20261212B"></script>
@@ -3345,7 +3350,7 @@
 <script src="js/mnfWatch.js?v=20261203E"></script>
 <script src="js/blockSheet.js?v=20261216A"></script>
 <script src="js/blockNotice.js?v=20261214A"></script>
-<script src="js/netAnalysis.js?v=20261216A"></script>
+<script src="js/netAnalysis.js?v=20261219A"></script>
 <script src="js/navGo.js?v=20261211A"></script>
 <script src="js/elevPick.js?v=20261216B"></script>
 <script src="js/chargeReview.js?v=20261216C"></script>

@@ -442,7 +442,7 @@
         syncNetPanel();
         const title = document.querySelector('#gisLayerControlPanel .glc-title');
         if (title && kind) title.textContent = '관망관리';
-        else if (title && !document.body.classList.contains('survey-mode')) title.textContent = 'GIS 관망 레이어';
+        else if (title && !document.body.classList.contains('survey-mode')) title.textContent = '관망 레이어';
         ensureLayer();
         drawMap();
         renderPanel();
@@ -628,6 +628,27 @@
         syncNetPanel();
         if (kind) renderPanel();
     }
+    // 관망 레이어 창 폭: 오른쪽 끝을 끌어 조절 (PC, 200~520px, 두 번 누르면 250px). [+]·편집 막대·조서 창이 CSS --nm-net-w 를 따라 비켜남
+    const LS_NETW = 'net_panel_width_v1';
+    function netWidthGrip(pn) {
+        const set = (w) => {
+            if (w) document.body.style.setProperty('--nm-net-w', w + 'px'); else document.body.style.removeProperty('--nm-net-w');
+            document.dispatchEvent(new CustomEvent('nm-net-change'));
+        };
+        const lim = (w) => Math.round(Math.max(200, Math.min(520, w)));
+        try { const w = parseInt(localStorage.getItem(LS_NETW), 10); if (w) set(lim(w)); } catch (e) {}
+        const g = document.createElement('div');
+        g.className = 'glc-width-resizer';
+        g.title = '끌어서 관망 레이어 창 폭 조절 (두 번 누르면 기본 폭)';
+        let x0 = 0, w0 = 0, on = false;
+        g.addEventListener('pointerdown', (e) => { on = true; x0 = e.clientX; w0 = pn.offsetWidth; try { g.setPointerCapture(e.pointerId); } catch (er) {} g.classList.add('resizing'); e.preventDefault(); e.stopPropagation(); });
+        g.addEventListener('pointermove', (e) => { if (on) set(lim(w0 + e.clientX - x0)); });
+        const end = () => { if (!on) return; on = false; g.classList.remove('resizing'); try { localStorage.setItem(LS_NETW, String(pn.offsetWidth)); } catch (er) {} };
+        g.addEventListener('pointerup', end);
+        g.addEventListener('pointercancel', end);
+        g.addEventListener('dblclick', (e) => { e.stopPropagation(); set(0); try { localStorage.removeItem(LS_NETW); } catch (er) {} });
+        pn.appendChild(g);
+    }
     function openNetPanel() {
         const sec = document.querySelector('.glc-network-section');
         const drawer = $('gisLayerControlPanel');
@@ -645,11 +666,13 @@
             if (window.L) { L.DomEvent.disableClickPropagation(pn); L.DomEvent.disableScrollPropagation(pn); }
             $('nmNetClose').onclick = () => setShowLayers(false);
             $('nmNetAll').onclick = () => { const b = $('btnGlcToggleAll'); if (b) b.click(); };
+            netWidthGrip(pn);
         }
         if (!netHome) netHome = { parent: sec.parentElement, next: sec.nextSibling };
         pn.querySelector('.nm-net-body').appendChild(sec);
         pn.style.display = 'flex';
         document.body.classList.add('nm-net-open');
+        document.dispatchEvent(new CustomEvent('nm-net-change'));
     }
     function closeNetPanel() {
         const pn = $('nmNetPanel');
@@ -658,6 +681,7 @@
         netHome = null;
         if (pn) pn.style.display = 'none';
         document.body.classList.remove('nm-net-open');
+        document.dispatchEvent(new CustomEvent('nm-net-change'));
     }
     // 레이어 서랍을 접으면 관망 레이어 창도 닫음
     document.addEventListener('glc-drawer-change', () => {

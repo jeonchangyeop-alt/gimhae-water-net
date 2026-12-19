@@ -129,12 +129,27 @@
     function place() {
         const bar = $('qgEditBar'), fab = $('btnFieldAdd');
         if (!bar || !fab || !open) return;
-        const host = bar.parentElement;
-        const left = fab.offsetLeft + fab.offsetWidth + 8;
-        const maxW = Math.max(160, host.clientWidth - left - 8);
-        bar.style.left = left + 'px';
-        bar.style.top = (fab.offsetTop + fab.offsetHeight / 2) + 'px';
-        bar.style.maxWidth = maxW + 'px';
+        const host = bar.parentElement, H = host.getBoundingClientRect(), GAP = 8;
+        // 관망 레이어 창이 열려 있으면 [+] 가 그 창 오른쪽으로 비켜남(CSS transform) → 막대도 같은 만큼 비켜야 창을 덮지 않음
+        const net = $('nmNetPanel'), netOn = document.body.classList.contains('nm-net-open') && net && net.offsetWidth;
+        const phone = window.innerWidth <= 768;   // 휴대폰에서는 관망 레이어 창이 레이어 서랍 위에 겹쳐 열림 → 비켜날 필요 없음
+        const fabL = fab.offsetLeft + (netOn && !phone ? net.offsetWidth + 8 : 0), fabMid = fab.offsetTop + fab.offsetHeight / 2;
+        const sp = $('sidePanel'), sr = sp && !sp.classList.contains('collapsed') ? sp.getBoundingClientRect() : null;
+        const right = (sr && sr.width && sr.left - H.left > H.width * 0.3 ? Math.min(H.width, sr.left - H.left) : H.width) - GAP;
+        bar.style.width = 'max-content'; bar.style.maxWidth = 'none';
+        const w = bar.offsetWidth, h = bar.offsetHeight;
+        let left = fabL + fab.offsetWidth + GAP, mid = fabMid;
+        // 오른쪽 위 도구(검색·로드뷰 …)나 정보창에 닿으면 그 아랫줄로 내림
+        const tools = $('mapTopRightControls'), tr = tools && tools.offsetWidth ? tools.getBoundingClientRect() : null;
+        const hitTools = tr && left + w > tr.left - H.left - GAP && left < tr.right - H.left && fabMid + h / 2 > tr.top - H.top && fabMid - h / 2 < tr.bottom - H.top;
+        if (hitTools || left + w > right) {
+            left = right - fabL >= (phone ? 120 : 230) ? fabL : Math.max(GAP, right - w);   // 자리가 모자라면 막대가 두 줄로 접힘 (레이어 창은 덮지 않음)
+            mid = Math.max(fab.offsetTop + fab.offsetHeight, tr && left + w > tr.left - H.left ? tr.bottom - H.top : 0) + GAP + h / 2;
+        }
+        bar.style.left = Math.round(left) + 'px';
+        bar.style.width = Math.ceil(Math.min(w + 1, Math.max(120, right - left))) + 'px';   // 폭을 정해 두어야 left 가 움직이는 동안에도 높이가 맞음
+        if (bar.offsetHeight > h + 4 && mid !== fabMid) mid += (bar.offsetHeight - h) / 2;   // 좁아서 두 줄이 되면 그만큼 더 아래로
+        bar.style.top = Math.round(mid) + 'px';
         // 그리기·수정 안내 막대(.field-add-bar)를 이 막대 아래로 내림
         host.style.setProperty('--qg-bottom', Math.round(bar.offsetTop + bar.offsetHeight / 2) + 'px');
     }
@@ -364,6 +379,15 @@
         document.addEventListener('glc-active-layer', () => { nmFocus = false; onLayerChange(); });
         document.addEventListener('nm-active-layer', () => { nmFocus = true; onLayerChange(); });
         document.addEventListener('glc-drawer-change', () => setTimeout(place, 300));
+        document.addEventListener('nm-net-change', place);
+        // 정보창을 열고 닫거나 폭을 바꾸면 오른쪽 위 도구가 비켜나므로(0.25초) 그 뒤에도 한 번 더 맞춤
+        const sp0 = $('sidePanel');
+        if (sp0) {
+            let t = 0;
+            const again = () => { if (!open) return; place(); clearTimeout(t); t = setTimeout(place, 320); };
+            if (window.ResizeObserver) new ResizeObserver(again).observe(sp0);
+            new MutationObserver(again).observe(sp0, { attributes: true, attributeFilter: ['class'] });
+        }
         document.addEventListener('edit-session-change', () => sync());
         // Ctrl+Z: 편집 중인 레이어의 마지막 변경 되돌리기 (그리던 꼭지점이 있으면 꼭지점부터)
         document.addEventListener('keydown', (e) => {

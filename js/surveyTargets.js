@@ -1720,7 +1720,7 @@
         // 관망 레이어 창 (관망관리와 같은 옆 창, js/netManage.js)
         if (window.NetManage && window.NetManage.syncNetPanel) window.NetManage.syncNetPanel();
         const title = document.querySelector('#gisLayerControlPanel .glc-title');
-        if (title) title.textContent = on ? '현장조사 작업' : 'GIS 관망 레이어';
+        if (title) title.textContent = on ? '현장조사 작업' : '관망 레이어';
         if (on && filterOn()) rebuild();   // 개폐 값(관망도)이 그새 바뀌었을 수 있음
         updateLegend();
         renderTaskList();
