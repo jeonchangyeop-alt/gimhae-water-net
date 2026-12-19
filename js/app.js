@@ -1484,6 +1484,7 @@ async function exportOverviewExcel() {
 let currentSelectedSupplyBlock = '구산1';
 let supplyAnalyticsChartInstance = null;
 let currentActiveSupplyDates = [];
+let currentSupplyTable = { blocks: [], subOf: {} };   // 지금 표에 보이는 블록(관리 블록 줄 포함) - 엑셀 저장이 그대로 씀
 let currentSupplyRegionFilter = 'all'; // 'all' | '명동권역' | '삼계권역' | '덕산권역'
 let currentYieldRegionFilter = 'all';  // 'all' | '명동권역' | '삼계권역' | '덕산권역'
 
@@ -1800,6 +1801,7 @@ function renderDashboardSupply() {
         subs.forEach(n => { subOf[n] = b; });
         return [b, ...subs];
     });
+    currentSupplyTable = { blocks, subOf };
 
     // 현재 선택 블록 검증
     if (!blocks.includes(currentSelectedSupplyBlock) && blocks.length > 0) {
@@ -2388,17 +2390,41 @@ function renderSupplyAnalyticsChart(blockName, availableDates) {
 }
 
 /**
- * 공급량 일별 매트릭스 엑셀 내보내기
+ * 공급량 일별 표 엑셀 내보내기 (js/blockExcel.js)
+ *  - 기간 칸의 시작일~종료일, 화면에서 고른 권역·검색·체크에 맞는 블록만
+ *  - 예전에는 화면 표를 그대로 옮겨 '11-14' 같은 머리글이 엉뚱한 해의 날짜로 바뀌었음 → 연도까지 든 날짜로 적음
  */
 function exportSupplyDailyExcel() {
-    const table = document.getElementById('supplyDailyTable');
-    if (!table || typeof XLSX === 'undefined') {
-        alert("엑셀 라이브러리가 로드되지 않았습니다.");
-        return;
-    }
-    const wb = XLSX.utils.table_to_book(table, { sheet: "일별블록공급량" });
-    const sDate = document.getElementById('supplyStartDate')?.value || 'data';
-    XLSX.writeFile(wb, `김해시_일별블록공급량_${sDate}.xlsx`);
+    const s = document.getElementById('supplyStartDate')?.value, e = document.getElementById('supplyEndDate')?.value;
+    if (s && e && s > e) { alert('시작일이 종료일보다 늦습니다. 기간을 확인해 주세요.'); return; }
+    const all = Object.keys((window.GlobalWaterData && window.GlobalWaterData.supplyData) || {});
+    if (!all.some(d => (!s || d >= s) && (!e || d <= e))) { alert('고른 기간에 공급량 자료가 없습니다.'); return; }
+    renderDashboardSupply();   // [조회]를 누르지 않고 기간만 바꿨어도 화면과 엑셀을 같은 기간으로
+    const dates = currentActiveSupplyDates, { blocks, subOf } = currentSupplyTable;
+    if (!blocks.length) { alert('표에 보이는 블록이 없습니다.'); return; }
+
+    const r1 = (v) => (typeof v === 'number' ? Math.round(v * 10) / 10 : null);
+    const items = [
+        { name: '일공급량 (m³/일)', fmt: '#,##0', bold: true, get: (d, b) => { const v = getNetFlow(d, b, 'totalSupply'); return typeof v === 'number' ? Math.round(v) : null; } },
+        { name: '야간최소 (m³/h)', fmt: '#,##0.0', color: 'FFC00000', bold: true, get: (d, b) => r1(getNetFlow(d, b, 'nightMin')) },
+        { name: '최소수압', fmt: '0.0', get: (d, b) => r1(getBlockPressure(d, b, 'minPress')) },
+        { name: '최대수압', fmt: '0.0', get: (d, b) => r1(getBlockPressure(d, b, 'maxPress')) }
+    ];
+    const region = currentSupplyRegionFilter === 'all' ? '전체' : currentSupplyRegionFilter;
+    const kw = (document.getElementById('supplyBlockSearchInput')?.value || '').trim();
+    const only = [['chkFilterRepairOnly', '수리발생'], ['chkFilterUnrepairedOnly', '미수리'], ['chkFilterMnfUp', '야간최소 증가']].filter(([id]) => document.getElementById(id)?.checked).map(x => x[1]);
+    const first = dates[0], last = dates[dates.length - 1];
+    const have = new Set(dates), none = [];   // 기간 안에 공급량 자료가 없는 날
+    for (let t = window.BlockExcel.toDate(first); t <= window.BlockExcel.toDate(last); t = new Date(+t + 864e5)) { const d = t.toISOString().slice(0, 10); if (!have.has(d)) none.push(d); }
+    const noneText = none.length ? `, 자료 없는 날 ${none.length}일 제외${none.length <= 5 ? ': ' + none.map(d => d.slice(5)).join(', ') : ''}` : '';
+    window.BlockExcel.save({
+        sheet: '일별블록공급량',
+        title: '김해시 일별 블록 공급량 현황',
+        info: `기간: ${first} ~ ${last} (${dates.length}일${noneText})   |   권역: ${region}   |   블록: ${blocks.filter(b => !subOf[b]).length}개${kw ? `   |   검색: ${kw}` : ''}${only.length ? `   |   조건: ${only.join(', ')}` : ''}`,
+        cols: dates.map(window.BlockExcel.toDate),
+        items,
+        blocks: blocks.map(b => ({ name: subOf[b] ? `└ ${b}\n(${subOf[b]} 관리)` : b, sub: !!subOf[b], rows: items.map(it => dates.map(d => it.get(d, b))) }))
+    }, `김해시_일별블록공급량_${[region, kw.replace(/[\\/:*?"<>|]/g, ''), ...only].filter(Boolean).join('_')}_${first}_${last}.xlsx`, document.getElementById('btnExportSupplyDailyExcel'));
 }
 
 /**
@@ -4633,49 +4659,31 @@ function renderYieldHealthAndLoss(blockName, series, lastIdx) {
 }
 
 /**
- * 엑셀 내보내기 (.xlsx) - SheetJS 연동
+ * 유수율 리포트 엑셀 내보내기 (js/blockExcel.js) - 고른 기간(월)·권역·검색에 맞는 블록만, 블록명은 4줄 병합
  */
 function exportYieldMatrixToExcel() {
-    if (typeof XLSX === 'undefined') {
-        alert('엑셀 라이브러리가 로드되지 않았습니다.');
-        return;
-    }
-
-    const visibleMonths = YIELD_REPORT_MONTHS.slice(currentYieldStartIdx, currentYieldEndIdx + 1);
+    const sSel = document.getElementById('selectYieldStartMonth'), eSel = document.getElementById('selectYieldEndMonth');
+    if (sSel && eSel && (+sSel.value !== currentYieldStartIdx || +eSel.value !== currentYieldEndIdx)) document.getElementById('btnAnalyzeYield')?.click();   // [분석하기]를 누르지 않고 월만 바꿨어도 같은 기간으로
+    const months = YIELD_REPORT_MONTHS.slice(currentYieldStartIdx, currentYieldEndIdx + 1);
     const blocks = getVisibleYieldBlocks();   // 표에 보이는 블록만
     if (!blocks.length) { alert('표에 보이는 블록이 없습니다.'); return; }
 
-    const data = [];
-    // 헤더 행
-    data.push(['블록명', '데이터 구분', ...visibleMonths.map(m => m.label)]);
-
-    // 블록별 4행 데이터
-    blocks.forEach(bName => {
-        const series = getYieldBlockSeries(bName);
-
-        const supRow = [bName, '공급량 (적산차)'];
-        const bilRow = ['', '부과량 (일평균)'];
-        const yldRow = ['', '유수율 (%)'];
-        const mnfRow = ['', '야간최소 (평균)'];
-
-        for (let i = currentYieldStartIdx; i <= currentYieldEndIdx; i++) {
-            supRow.push(series.supply[i] !== null ? series.supply[i] : '-');
-            bilRow.push(series.billed[i] !== null ? series.billed[i] : '-');
-            yldRow.push(series.yield[i] !== null ? series.yield[i] + '%' : '-');
-            mnfRow.push(series.mnf[i] !== null ? series.mnf[i] : '-');
-        }
-
-        data.push(supRow, bilRow, yldRow, mnfRow);
-    });
-
-    const wb = XLSX.utils.book_new();
-    const ws = XLSX.utils.aoa_to_sheet(data);
-    XLSX.utils.book_append_sheet(wb, ws, '유수율_분석리포트');
-
-    const firstM = visibleMonths[0].key.replace('-', '');
-    const lastM = visibleMonths[visibleMonths.length - 1].key.replace('-', '');
-    const part = [currentYieldRegionFilter !== 'all' ? currentYieldRegionFilter : '', currentYieldSearch.q.replace(/[\\/:*?"<>|]/g, '')].filter(Boolean).join('_');
-    XLSX.writeFile(wb, `김해시_유수율_분석리포트_${part ? part + '_' : ''}${firstM}_${lastM}.xlsx`);
+    const region = currentYieldRegionFilter === 'all' ? '전체' : currentYieldRegionFilter, kw = currentYieldSearch.q;
+    const num = (v) => (v === null || v === undefined || v === '' || isNaN(v) ? null : Number(v));
+    const cut = (arr, f) => arr.slice(currentYieldStartIdx, currentYieldEndIdx + 1).map(v => { const n = num(v); return n === null ? null : f ? f(n) : n; });
+    window.BlockExcel.save({
+        sheet: '유수율_분석리포트',
+        title: '김해시 블록별 유수율 분석 리포트',
+        info: `기간: ${months[0].label} ~ ${months[months.length - 1].label} (${months.length}개월)   |   권역: ${region}   |   블록: ${blocks.length}개${kw ? `   |   검색: ${kw}` : ''}`,
+        cols: months.map(m => m.label),
+        items: [
+            { name: '공급량 (m³/일)', fmt: '#,##0' },
+            { name: '부과량 (m³/일)', fmt: '#,##0' },
+            { name: '유수율 (%)', fmt: '0.0%', color: 'FF1F4E9E', bold: true },
+            { name: '야간최소 (m³/h)', fmt: '#,##0.0', color: 'FFC00000' }
+        ],
+        blocks: blocks.map(b => { const v = getYieldBlockSeries(b); return { name: b, rows: [cut(v.supply), cut(v.billed), cut(v.yield, n => Math.round(n * 10) / 1000), cut(v.mnf)] }; })
+    }, `김해시_유수율_분석리포트_${[region, kw.replace(/[\\/:*?"<>|]/g, '')].filter(Boolean).join('_')}_${months[0].key}_${months[months.length - 1].key}.xlsx`, document.getElementById('btnExportYieldExcelNew'));
 }
 
 /**
