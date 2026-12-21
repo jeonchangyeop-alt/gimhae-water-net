@@ -1,0 +1,538 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>스마트 일정관리 시스템</title>
+  <link rel="stylesheet" href="css/style.css?v=20261215A">
+  <link rel="stylesheet" href="css/full.css?v=20261215C">
+  <link rel="stylesheet" href="css/mobile.css?v=20261215C">
+</head>
+<body>
+  <button type="button" class="btn-full" id="btnFullExit" title="전체보기 끝내기 (Esc)" aria-label="전체보기 끝내기"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9h6V3M21 9h-6V3M3 15h6v6M21 15h-6v6"/></svg></button>
+  <div class="app-container">
+    <!-- 상단 메인 헤더 -->
+    <header class="app-header">
+      <div class="header-left">
+        <div class="app-logo-badge">CALENDAR</div>
+        <h1 class="main-title">일정계획 관리 시스템</h1>
+      </div>
+
+      <!-- 상단 모드 전환 탭 -->
+      <div class="head-right">
+      <nav class="view-tabs" role="tablist">
+        <button type="button" class="tab-btn active" id="tabMonthly" data-view="monthly">
+          <span class="tab-icon">📅</span>
+          <span class="tab-text">일정계획(월별)</span>
+        </button>
+        <button type="button" class="tab-btn" id="tabQuarterly" data-view="quarterly">
+          <span class="tab-icon">🗂️</span>
+          <span class="tab-text">일정계획(분기별)</span>
+        </button>
+        <button type="button" class="tab-btn" id="tabProcess" data-view="process">
+          <span class="tab-icon">📊</span>
+          <span class="tab-text">공정관리(공정예정표)</span>
+        </button>
+      </nav>
+      <!-- [김해 관망관리 반영 2026-12-15] 전체보기 -->
+      <button type="button" class="btn-full" id="btnFull" title="전체보기: 달력만 화면 가득" aria-label="달력 전체보기"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3H3v6M15 3h6v6M9 21H3v-6M15 21h6v-6"/></svg></button>
+      </div>
+
+      <!-- 우측 빠른 유틸리티 버튼 & 글자 크기 조절 -->
+      <div class="header-actions">
+        <!-- 글자 크기 조절 컨트롤 -->
+        <div class="font-size-controller" title="화면 글자 크기 조절">
+          <span class="ctrl-label">글자 크기</span>
+          <div class="font-btn-group">
+            <button type="button" class="btn-font-scale" id="btnFontDec" title="글자 작게">A-</button>
+            <span class="font-scale-value" id="fontScaleDisplay">100%</span>
+            <button type="button" class="btn-font-scale" id="btnFontInc" title="글자 크게">A+</button>
+            <button type="button" class="btn-font-reset" id="btnFontReset" title="기본 크기로 복원">기본</button>
+          </div>
+        </div>
+
+        <!-- 클라우드 동기화 상태 뱃지 & 동기화 버튼 -->
+        <div class="cloud-status-badge" id="cloudStatusBadge" title="클라우드 실시간 동기화 상태">
+          <span class="status-dot checking" id="cloudStatusDot"></span>
+          <span class="status-text" id="cloudStatusText">연결 확인 중...</span>
+        </div>
+
+        <button type="button" class="btn btn-outline" id="btnToday" title="오늘 날짜로 이동">오늘</button>
+        <button type="button" class="btn btn-outline" id="btnPrint" title="현재 달력을 A3 가로 규격으로 크게 인쇄 / PDF 저장합니다">🖨️ A3 달력 인쇄</button>
+        <div class="dropdown">
+          <button type="button" class="btn btn-outline" id="btnDataMenu">⚙️ 데이터 관리</button>
+          <div class="dropdown-content" id="dataDropdown">
+            <button type="button" id="btnOpenCloudModal">☁️ 클라우드(Firebase) 연동 설정</button>
+            <button type="button" id="btnOpenPassMenu">🔑 관리자 비밀번호 변경</button>
+            <button type="button" id="btnExportData">📥 데이터 백업(JSON 다운로드)</button>
+            <label for="importFileInput" class="file-import-label">📤 데이터 복원(JSON 불러오기)</label>
+            <input type="file" id="importFileInput" accept=".json" style="display: none;">
+            <button type="button" id="btnResetData" class="text-danger">🗑️ 데이터 초기화</button>
+          </div>
+        </div>
+
+        <!-- [김해 관망관리 반영 2026-12-15] 불러오기·반영·관리자는 오른쪽 끝에 모음 -->
+        <div class="sync-group">
+          <button type="button" class="btn btn-outline btn-sync" id="btnSyncPull" title="서버에서 최신 일정을 즉시 다시 가져옵니다">🔄 최신 불러오기</button>
+          <button type="button" class="btn btn-success btn-cloud-push" id="btnSyncPush" style="display: none;" title="현재 수정한 일정을 클라우드에 반영하여 팀원들과 공유합니다">☁️ 클라우드에 반영</button>
+
+          <!-- 관리자 / 뷰어 토글 버튼 -->
+          <button type="button" class="btn btn-outline btn-admin-toggle" id="btnAdminToggle" title="관리자 로그인 / 로그아웃">🔐 관리자 로그인</button>
+        </div>
+      </div>
+    </header>
+
+    <!-- 네비게이션 및 컨트롤 툴바 -->
+    <section class="calendar-toolbar">
+      <div class="nav-controls">
+        <button type="button" class="nav-arrow-btn" id="btnPrev" title="이전">◀</button>
+        
+        <!-- 첨부 이미지 스타일의 연도 뱃지 및 월 타이틀 -->
+        <div class="current-date-display" id="dateDisplayContainer">
+          <div class="year-box" id="displayYear">2026</div>
+          <div class="month-title" id="displayMonth">11월</div>
+          <span class="quarter-subtitle" id="displayQuarterInfo" style="display: none;">(4개월 뷰: 11월 ~ 2월)</span>
+        </div>
+
+        <button type="button" class="nav-arrow-btn" id="btnNext" title="다음">▶</button>
+      </div>
+
+      <!-- 빠른 연월 선택 드롭다운 -->
+      <div class="quick-jump-controls">
+        <label for="selectYear" class="sr-only">연도 선택</label>
+        <select id="selectYear" class="form-select"></select>
+        <label for="selectMonth" class="sr-only">월 선택</label>
+        <select id="selectMonth" class="form-select"></select>
+        <span class="info-tag" id="viewGuideText">💡 날짜를 클릭하면 하단에 상세 일정이 열립니다</span>
+      </div>
+    </section>
+
+    <!-- 1. 월별 보기 영역 -->
+    <main class="view-content" id="monthlyView">
+      <div class="calendar-card" id="monthlyPrintArea">
+        <!-- A3 인쇄 전용 헤더 (평소에는 숨김, 인쇄 시 상단에 큼직하게 표시) -->
+        <div class="calendar-print-header" id="calendarPrintHeader">
+          <div class="cal-print-title-box">
+            <span class="cal-print-year" id="printCalYear">2026</span>
+            <h2 class="cal-print-month" id="printCalMonth">11월 일정표</h2>
+          </div>
+          <div class="cal-print-meta">
+            <span class="cal-print-project">김해시 상수도관망 전문유지관리 용역</span>
+          </div>
+        </div>
+
+        <table class="calendar-table">
+          <thead>
+            <tr>
+              <th class="col-sun">일요일</th>
+              <th class="col-mon">월요일</th>
+              <th class="col-tue">화요일</th>
+              <th class="col-wed">수요일</th>
+              <th class="col-thu">목요일</th>
+              <th class="col-fri">금요일</th>
+              <th class="col-sat">토요일</th>
+            </tr>
+          </thead>
+          <tbody id="calendarBody">
+            <!-- 자바스크립트로 동적 렌더링 -->
+          </tbody>
+        </table>
+      </div>
+    </main>
+
+    <!-- 2. 분기별(4개월 2x2 틀) 보기 영역 -->
+    <main class="view-content" id="quarterlyView" style="display: none;">
+      <div class="quarter-view-banner">
+        <span>📌 선택하신 기준 월부터 시작하여 뒤로 3개 달(총 4개월)을 한눈에 볼 수 있는 분기별 통합 일정표입니다.</span>
+      </div>
+      <div class="quarter-grid" id="quarterGrid">
+        <!-- 4개의 월별 미니 달력이 2x2 형태로 자바스크립트에 의해 생성됨 -->
+      </div>
+    </main>
+
+    <!-- 3. 공정관리 (공정예정표 - 주차별 간트 차트) 보기 영역 -->
+    <main class="view-content" id="processView" style="display: none;">
+      <!-- 공정표 상단 컨트롤 및 타이틀 바 -->
+      <div class="process-control-card">
+        <!-- 공정표 뷰어 모드 배너 -->
+        <div class="viewer-mode-banner" id="viewerProcessNotice" style="display: none; margin-bottom: 12px;">
+          <span class="viewer-icon">👀</span>
+          <span class="viewer-text"><strong>공정표 팀원 조회 모드</strong>입니다. 관리자가 작성한 최신 공정표를 확인하고 A3로 인쇄할 수 있습니다. (공정표 수정은 관리자 로그인 필요)</span>
+        </div>
+
+        <div class="process-title-header">
+          <div class="process-title-group">
+            <span class="process-badge">공정관리</span>
+            <input type="text" id="processMainTitle" class="process-title-input" value="공정예정표 (유지관리)" title="타이틀 수정 가능">
+          </div>
+          <div class="process-project-info">
+            <input type="text" id="processSubTitle" class="process-subtitle-input" value="김해시 상수도관망 전문유지관리 용역 ( ~ 28.04.13)" title="용역/공사명 수정 가능">
+          </div>
+        </div>
+
+        <!-- 기간 범위 설정 바 (시작 월 주차 ~ 종료 월 주차) -->
+        <div class="process-period-bar">
+          <div class="period-setting-group">
+            <span class="period-label">📅 예정 공정표 기간:</span>
+            
+            <div class="period-inputs">
+              <span class="period-sublabel">시작</span>
+              <select id="procStartYear" class="form-select period-select"></select>
+              <select id="procStartMonth" class="form-select period-select"></select>
+              <select id="procStartWeek" class="form-select period-select">
+                <option value="1">1주차</option>
+                <option value="2">2주차</option>
+                <option value="3">3주차</option>
+                <option value="4">4주차</option>
+              </select>
+
+              <span class="period-separator">~</span>
+
+              <span class="period-sublabel">종료</span>
+              <select id="procEndYear" class="form-select period-select"></select>
+              <select id="procEndMonth" class="form-select period-select"></select>
+              <select id="procEndWeek" class="form-select period-select">
+                <option value="1">1주차</option>
+                <option value="2">2주차</option>
+                <option value="3">3주차</option>
+                <option value="4" selected>4주차</option>
+              </select>
+
+              <button type="button" class="btn btn-primary btn-sm" id="btnApplyProcessPeriod">기간 적용</button>
+            </div>
+          </div>
+
+          <!-- 작업 툴바 -->
+          <div class="process-actions-toolbar">
+            <button type="button" class="btn btn-outline" id="btnOpenExcelModal">📋 엑셀 데이터 붙여넣기</button>
+            <label for="processFileInput" class="btn btn-outline file-label">📂 파일 불러오기</label>
+            <input type="file" id="processFileInput" accept=".csv, .txt, .tsv" style="display: none;">
+            <button type="button" class="btn btn-outline" id="btnAddProcessRow">+ 공종(행) 추가</button>
+            <button type="button" class="btn btn-primary" id="btnPrintA3">🖨️ A3 가로 인쇄 / PDF</button>
+          </div>
+        </div>
+
+        <!-- 주차 셀 칠하기 색상 팔레트 및 안내 -->
+        <div class="process-palette-bar">
+          <div class="palette-group">
+            <span class="palette-label">🎨 공정 바 색상:</span>
+            <div class="palette-colors" id="paletteColors">
+              <button type="button" class="palette-btn active" data-color="#1f6e69" style="background: #1f6e69;" title="청록색 (기본)"></button>
+              <button type="button" class="palette-btn" data-color="#0284c7" style="background: #0284c7;" title="파란색"></button>
+              <button type="button" class="palette-btn" data-color="#16a34a" style="background: #16a34a;" title="녹색"></button>
+              <button type="button" class="palette-btn" data-color="#f59e0b" style="background: #f59e0b;" title="주황색"></button>
+              <button type="button" class="palette-btn" data-color="#dc2626" style="background: #dc2626;" title="빨간색"></button>
+              <button type="button" class="palette-btn" data-color="#9333ea" style="background: #9333ea;" title="보라색"></button>
+              <button type="button" class="palette-btn eraser" data-color="" title="지우개 (색상 제거)">⚪ 지우개</button>
+            </div>
+          </div>
+          <span class="process-guide-tip">💡 <b>사용 팁</b>: 주차 칸을 클릭하면 선택된 색상으로 채워지며, <b>더블클릭</b>하면 간단한 문구(예: 3개소, 착수 등)를 적을 수 있습니다. 표 안의 텍스트나 수량도 직접 클릭하여 수정 가능합니다.</span>
+        </div>
+      </div>
+
+      <!-- 공정표 메인 테이블 (A3 가로 인쇄 대응) -->
+      <div class="process-table-card" id="processPrintArea">
+        <div class="process-print-header">
+          <h2 class="print-title" id="printProcessTitle">공정예정표 (유지관리)</h2>
+          <div class="print-subtitle" id="printProcessSubtitle">김해시 상수도관망 전문유지관리 용역 ( ~ 28.04.13)</div>
+        </div>
+
+        <div class="process-table-scroll-wrap">
+          <table class="process-table" id="processTable">
+            <thead id="processTableHead">
+              <!-- JS 동적 생성: 연도 행, 월 행, 주차 행 3단 구조 -->
+            </thead>
+            <tbody id="processTableBody">
+              <!-- JS 동적 생성: 공종별 행들 -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </main>
+
+    <!-- 하단 공통 영역: 선택한 날짜 상세 일정 관리 & 월간 메모장 -->
+    <section class="bottom-workspace" id="bottomWorkspace">
+      <!-- 좌측: 선택된 날짜 상세 일정 패널 -->
+      <div class="selected-day-panel">
+        <div class="panel-header">
+          <div class="panel-title-wrap">
+            <span class="date-badge" id="selectedDateBadge">선택된 날짜</span>
+            <h3 class="panel-title" id="selectedDateTitle">2026년 11월 3일 (화요일)</h3>
+          </div>
+          <button type="button" class="btn-close" id="btnFullDayClose" aria-label="닫기">&times;</button>
+          <div class="day-stats" id="selectedDayStats">
+            <span class="badge badge-count">총 0건</span>
+          </div>
+        </div>
+
+        <div class="panel-body">
+          <!-- 뷰어(팀원) 모드 안내 배너 -->
+          <div class="viewer-mode-banner" id="viewerScheduleNotice" style="display: none;">
+            <span class="viewer-icon">👀</span>
+            <span class="viewer-text"><strong>팀원 조회 모드</strong>로 열람 중입니다. 관리자가 수정한 최신 일정이 실시간 동기화되어 표시됩니다. (일정 수정은 관리자 로그인 필요)</span>
+          </div>
+
+          <!-- 새 일정 빠른 추가 폼 (관리자 전용) -->
+          <form class="todo-form" id="todoForm">
+            <div class="form-row">
+              <input type="time" id="inputTime" class="form-input input-time" value="09:00">
+              <input type="text" id="inputTitle" class="form-input input-title" placeholder="새로운 일정을 입력하세요 (예: 현장 실사 방문, 부서 회의)" required>
+              <select id="inputCategory" class="form-select select-category">
+                <option value="work">🏢 업무</option>
+                <option value="meeting">👥 회의</option>
+                <option value="deadline">⏰ 마감</option>
+                <option value="personal">🌱 개인</option>
+                <option value="important">⭐ 중요</option>
+              </select>
+              <button type="submit" class="btn btn-primary" id="btnAddTodo">+ 일정 추가</button>
+            </div>
+            <div class="form-row secondary-row">
+              <input type="text" id="inputMemo" class="form-input input-submemo" placeholder="세부 내용 또는 비고사항 (선택 입력)">
+            </div>
+          </form>
+
+          <!-- 선택된 날짜 일정 목록 -->
+          <div class="schedule-list-container">
+            <ul class="schedule-list" id="scheduleList">
+              <!-- 선택된 날짜의 일정 목록이 렌더링됨 -->
+            </ul>
+            <div class="empty-state" id="emptyScheduleNotice" style="display: none;">
+              <span class="empty-icon">📝</span>
+              <p>등록된 일정이 없습니다. 위의 입력창에서 새로운 일정을 추가해보세요!</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 우측: 월간 메모 패널 (첨부 이미지 하단 메모란 반영) -->
+      <div class="month-memo-panel">
+        <div class="panel-header">
+          <div class="panel-title-wrap">
+            <span class="memo-badge">MEMO</span>
+            <h3 class="panel-title" id="monthMemoTitle">11월 중요 메모 & 알림</h3>
+          </div>
+          <span class="save-status" id="memoSaveStatus">자동 저장됨</span>
+        </div>
+        <div class="panel-body memo-body">
+          <textarea id="monthMemoTextarea" class="memo-textarea" placeholder="이번 달의 주요 목표, 이달의 중점 관리 사항, 잊지 말아야 할 메모 등을 자유롭게 적어두세요. 작성 즉시 안전하게 자동 저장됩니다."></textarea>
+        </div>
+      </div>
+    </section>
+
+    <!-- 푸터 -->
+    <footer class="app-footer">
+      <p>💡 <b>Tip</b>: 달력의 날짜를 클릭하면 아래쪽에서 상세 일정을 추가/관리할 수 있습니다. 상단 <b>일정계획(분기별)</b>을 클릭하면 4개월이 사각형 4개 틀로 한눈에 표시됩니다.</p>
+    </footer>
+  </div>
+
+  <!-- 엑셀 데이터 붙여넣기 모달 다이얼로그 -->
+  <dialog class="modal modal-lg" id="excelModal">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h4 class="modal-title">📋 엑셀 기초 데이터 복사 / 붙여넣기</h4>
+        <button type="button" class="btn-close" id="btnCloseExcelModal">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p class="modal-desc">
+          엑셀이나 한글, 스프레드시트에서 <b>[항목번호, 공종, 규격, 수량, 수행, 잔여, 단위, (비고)]</b> 영역을 복사(Ctrl+C)한 후, 아래 입력창에 붙여넣기(Ctrl+V) 하세요.
+        </p>
+        <textarea id="excelPasteArea" class="form-input excel-textarea" rows="10" placeholder="예시:&#10;1)&#9;유량분석&#9;&#9;100&#9;40&#9;60&#9;회&#10;2)&#9;수압분석&#9;&#9;100&#9;40&#9;60&#9;회&#10;1)&#9;경계밸브조사&#9;&#9;20&#9;5&#9;15&#9;소블록&#10;..."></textarea>
+        
+        <div class="paste-options">
+          <label class="radio-label">
+            <input type="radio" name="pasteMode" value="replace" checked> 기존 공종 전체를 새로 교체하기
+          </label>
+          <label class="radio-label">
+            <input type="radio" name="pasteMode" value="append"> 기존 공종 아래에 이어서 추가하기
+          </label>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline" id="btnCancelExcelModal">취소</button>
+        <button type="button" class="btn btn-primary" id="btnApplyExcelPaste">표에 데이터 적용</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- 주차 셀 문구 및 색상 편집 모달 다이얼로그 -->
+  <dialog class="modal" id="cellTextModal">
+    <form method="dialog" class="modal-card" id="cellTextForm">
+      <div class="modal-header">
+        <h4 class="modal-title" id="cellModalTitle">주차 공정 내용 편집</h4>
+        <button type="button" class="btn-close" id="btnCloseCellTextModal">&times;</button>
+      </div>
+      <div class="modal-body">
+        <input type="hidden" id="modalCellRowId">
+        <input type="hidden" id="modalCellColKey">
+        
+        <div class="modal-field">
+          <label for="cellTextInput">표시 문구 (간단한 수량 또는 일정명)</label>
+          <input type="text" id="cellTextInput" class="form-input" placeholder="예: 3개소, 착수, 1차보고 등">
+        </div>
+
+        <div class="modal-field">
+          <label>공정 바 색상</label>
+          <div class="palette-colors" id="modalPaletteColors">
+            <button type="button" class="palette-btn" data-color="#1f6e69" style="background: #1f6e69;" title="청록"></button>
+            <button type="button" class="palette-btn" data-color="#0284c7" style="background: #0284c7;" title="파랑"></button>
+            <button type="button" class="palette-btn" data-color="#16a34a" style="background: #16a34a;" title="녹색"></button>
+            <button type="button" class="palette-btn" data-color="#f59e0b" style="background: #f59e0b;" title="주황"></button>
+            <button type="button" class="palette-btn" data-color="#dc2626" style="background: #dc2626;" title="빨강"></button>
+            <button type="button" class="palette-btn" data-color="#9333ea" style="background: #9333ea;" title="보라"></button>
+            <button type="button" class="palette-btn eraser" data-color="" title="지우기">⚪ 제거</button>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline" id="btnCancelCellText">취소</button>
+        <button type="submit" class="btn btn-primary" id="btnSaveCellText">저장</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- 일정 수정용 모달 다이얼로그 -->
+  <dialog class="modal" id="editModal">
+    <form method="dialog" class="modal-card" id="editForm">
+      <div class="modal-header">
+        <h4 class="modal-title">일정 수정</h4>
+        <button type="button" class="btn-close" id="btnCloseEditModal">&times;</button>
+      </div>
+      <div class="modal-body">
+        <input type="hidden" id="editTodoId">
+        <input type="hidden" id="editTodoDate">
+        
+        <div class="modal-field">
+          <label for="editDateInput">날짜</label>
+          <input type="date" id="editDateInput" class="form-input" required>
+        </div>
+
+        <div class="modal-field">
+          <label for="editTimeInput">시간</label>
+          <input type="time" id="editTimeInput" class="form-input">
+        </div>
+
+        <div class="modal-field">
+          <label for="editTitleInput">일정 내용</label>
+          <input type="text" id="editTitleInput" class="form-input" required>
+        </div>
+
+        <div class="modal-field">
+          <label for="editCategorySelect">카테고리</label>
+          <select id="editCategorySelect" class="form-select">
+            <option value="work">🏢 업무</option>
+            <option value="meeting">👥 회의</option>
+            <option value="deadline">⏰ 마감</option>
+            <option value="personal">🌱 개인</option>
+            <option value="important">⭐ 중요</option>
+          </select>
+        </div>
+
+        <div class="modal-field">
+          <label for="editMemoInput">비고 / 세부 메모</label>
+          <textarea id="editMemoInput" class="form-input" rows="3"></textarea>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline" id="btnCancelEdit">취소</button>
+        <button type="submit" class="btn btn-primary" id="btnSaveEdit">저장하기</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- 관리자 로그인 모달 다이얼로그 -->
+  <dialog class="modal" id="adminLoginModal">
+    <form class="modal-card modal-card-sm" id="adminLoginForm" method="dialog">
+      <div class="modal-header">
+        <h4 class="modal-title">🔐 관리자 모드 전환</h4>
+        <button type="button" class="btn-close" id="btnCloseAdminModal">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p class="modal-desc">
+          일정을 등록·수정·삭제하고 팀원들에게 배포(클라우드 반영)하려면 관리자 비밀번호를 입력하세요.
+        </p>
+        <div class="modal-field">
+          <label for="adminPasswordInput">관리자 비밀번호</label>
+          <input type="password" id="adminPasswordInput" autocomplete="current-password" class="form-input" placeholder="비밀번호 입력" autofocus required>
+          <p class="field-error" id="adminLoginError" role="alert" style="display: none;"></p>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline btn-pass-change" id="btnOpenPassModal">🔑 비밀번호 변경</button>
+        <button type="button" class="btn btn-outline" id="btnCancelAdminLogin">취소</button>
+        <button type="submit" class="btn btn-primary" id="btnSubmitAdminLogin">로그인</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- [김해 관망관리 반영 2026-12-15] 관리자 비밀번호 변경 -->
+  <dialog class="modal" id="adminPassModal">
+    <form class="modal-card modal-card-sm" id="adminPassForm" method="dialog">
+      <div class="modal-header">
+        <h4 class="modal-title">🔑 관리자 비밀번호 변경</h4>
+        <button type="button" class="btn-close" id="btnClosePassModal">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="modal-field">
+          <label for="passOld">기존 비밀번호</label>
+          <input type="password" id="passOld" class="form-input" autocomplete="current-password" autofocus required>
+        </div>
+        <div class="modal-field">
+          <label for="passNew">새 비밀번호 (4자 이상)</label>
+          <input type="password" id="passNew" class="form-input" autocomplete="new-password" required>
+        </div>
+        <div class="modal-field">
+          <label for="passNew2">새 비밀번호 다시 입력</label>
+          <input type="password" id="passNew2" class="form-input" autocomplete="new-password" required>
+        </div>
+        <p class="field-error" id="adminPassError" role="alert" style="display: none;"></p>
+        <p class="modal-desc">바꾸면 모든 기기에 적용되고, 다른 기기의 관리자는 새 비밀번호로 다시 로그인해야 합니다.</p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline" id="btnCancelPass">취소</button>
+        <button type="submit" class="btn btn-primary" id="btnSavePass">변경</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- 클라우드(Firebase) 연동 설정 모달 다이얼로그 -->
+  <dialog class="modal modal-md" id="cloudConfigModal">
+    <form class="modal-card" id="cloudConfigForm" method="dialog">
+      <div class="modal-header">
+        <h4 class="modal-title">☁️ 클라우드 서버(Firebase) 연동 설정</h4>
+        <button type="button" class="btn-close" id="btnCloseCloudModal">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p class="modal-desc">
+          구글 <b>Firebase Realtime Database</b>를 연결하면 내 컴퓨터를 켜두지 않아도 팀원들이 파일을 열었을 때 최신 일정을 실시간으로 확인할 수 있습니다.
+        </p>
+
+        <div class="modal-field">
+          <label for="cloudDatabaseUrl">Firebase Realtime Database URL</label>
+          <input type="url" id="cloudDatabaseUrl" class="form-input" placeholder="https://내프로젝트-default-rtdb.firebaseio.com">
+          <span class="field-hint">예시: <code>https://my-team-schedule-default-rtdb.firebaseio.com</code></span>
+        </div>
+
+        <div class="cloud-guide-box">
+          <h5>📖 구글 Firebase 무료 DB 만드는 1분 가이드</h5>
+          <ol>
+            <li><a href="https://console.firebase.google.com" target="_blank" rel="noopener">Firebase 콘솔 (console.firebase.google.com)</a>에 구글 계정으로 접속합니다.</li>
+            <li><b>[프로젝트 추가]</b> 클릭 후 이름 입력 (예: <code>my-team-schedule</code>).</li>
+            <li>왼쪽 메뉴에서 <b>[빌드] ➜ [Realtime Database] ➜ [데이터베이스 만들기]</b> 클릭.</li>
+            <li>보안 규칙 선택 시 <b>[테스트 모드에서 시작]</b>을 선택하여 읽기/쓰기를 허용합니다.</li>
+            <li>생성 완료 후 상단에 표시되는 <b><code>https://xxxx-default-rtdb.firebaseio.com/</code></b> 주소를 복사하여 위 칸에 붙여넣으세요!</li>
+          </ol>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline" id="btnCancelCloudConfig">닫기</button>
+        <button type="submit" class="btn btn-primary" id="btnSaveCloudConfig">설정 저장 & 동기화 테스트</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- 토스트 알림 메시지 컨테이너 -->
+  <div class="toast-container" id="toastContainer" aria-live="polite"></div>
+
+  <script src="js/app.js?v=20261221A"></script>
+</body>
+</html>

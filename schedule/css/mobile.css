@@ -1,0 +1,53 @@
+/* [김해 관망관리 반영 2026-12-15] 불러오기·반영·관리자 단추를 도구 줄 오른쪽 끝으로 */
+.header-actions { flex: 1 1 100%; flex-wrap: wrap; }
+.sync-group { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+/* 데이터 관리 목록이 화면 맨 아래에 열리던 것 → 단추 바로 아래 */
+.dropdown { position: relative; }
+
+/* [김해 관망관리 반영 2026-12-15] 휴대폰 전용 (원본 style.css 는 그대로 두고 덧붙임, 인쇄에는 쓰지 않음) */
+@media screen and (max-width: 768px), screen and (orientation: landscape) and (max-height: 540px) {
+  html, body { overflow-x: hidden; }
+  body { padding: 8px; }
+  .app-container { gap: 10px; }
+  .app-header { padding: 10px 12px; gap: 8px; min-width: 0; }
+  .app-header .main-title { font-size: 1.1rem; }
+  /* 화면 전환 탭: 세 칸으로 나눔 */
+  .view-tabs { display: flex; width: 100%; height: auto; border-radius: 12px; }
+  .view-tabs .tab-btn { flex: 1 1 0; min-width: 0; padding: 8px 4px; justify-content: center; white-space: normal; word-break: keep-all; line-height: 1.25; font-size: 0.8rem; }
+  .view-tabs .tab-icon { display: none; }
+  /* 도구 단추: 줄바꿈 */
+  .header-actions { display: flex; flex-wrap: wrap; gap: 6px; width: 100%; }
+  .sync-group { flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+  .header-actions .btn { padding: 7px 10px; font-size: 0.8rem; white-space: nowrap; }
+  .font-size-controller .ctrl-label { display: none; }
+  .font-size-controller, .cloud-status-badge { white-space: nowrap; flex: 0 0 auto; }
+  .btn-font-reset { white-space: nowrap; }
+  .calendar-toolbar { padding: 10px 12px; gap: 8px; }
+  .quick-jump-controls .info-tag { display: none; }
+  /* 달력: 일곱 칸이 화면 폭에 맞게 */
+  .calendar-table { table-layout: fixed; width: 100%; }
+  .calendar-table thead th { padding: 6px 0; font-size: 0.72rem; white-space: nowrap; letter-spacing: -0.5px; }
+  .calendar-table tbody td { height: 72px; overflow: hidden; }
+  .calendar-table .day-number-wrap { flex-wrap: wrap; gap: 0; }
+  .event-chip { padding: 1px 3px; }
+  .event-chip-time { display: none; }
+  .quarter-grid, .bottom-workspace { min-width: 0; }
+  .quarter-grid > *, .bottom-workspace > * { min-width: 0; }
+  /* 공정표 */
+  .process-control-card { padding: 10px 12px; }
+  .process-title-header, .process-period-bar, .process-palette-bar { flex-direction: column; align-items: stretch; gap: 8px; }
+  .process-title-group { min-width: 0; }
+  .process-badge { flex: 0 0 auto; white-space: nowrap; }
+  .process-title-input, .process-subtitle-input { width: 100%; min-width: 0; text-align: left; }
+  .period-setting-group, .period-inputs, .process-actions-toolbar, .palette-group, .palette-colors { flex-wrap: wrap; }
+  .process-table-scroll-wrap { max-height: 70vh; }
+  dialog.modal:not(#adminLoginModal):not(#adminPassModal) { width: calc(100vw - 16px); max-width: 720px; }
+  dialog.modal .modal-card { width: 100%; max-width: none; }
+}
+/* 가로로 돌렸을 때: 달력 아래 일정·메모는 나란히 */
+@media screen and (orientation: landscape) and (max-height: 540px) and (min-width: 640px) {
+  .app-header { flex-direction: column; align-items: stretch; }
+  .calendar-toolbar { flex-direction: row; align-items: center; }
+  .quarter-grid, .bottom-workspace { grid-template-columns: 1fr 1fr; }
+  .process-table-scroll-wrap { max-height: calc(100vh - 20px); }
+}

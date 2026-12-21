@@ -1,0 +1,55 @@
+/* [김해 관망관리 반영 2026-12-15] 전체보기 · 비밀번호 변경 */
+.head-right { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.btn-full { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; width: 40px; height: 40px; border: 1px solid var(--border-color); border-radius: 10px; background: #fff; color: var(--primary-teal); cursor: pointer; }
+.btn-full:hover { background: var(--primary-teal); color: #fff; }
+#btnFullExit, #btnFullDayClose { display: none; }
+.field-error { color: #b91c1c; font-size: 0.88rem; font-weight: 600; margin: 0; }
+#adminLoginModal, #adminPassModal { width: calc(100vw - 16px); max-width: 420px; }
+#adminLoginModal .modal-card, #adminPassModal .modal-card { width: 100%; max-width: none; }
+.btn-pass-change { margin-right: auto; }
+.modal-footer .btn { white-space: nowrap; }
+
+@media screen {
+  body.cal-full { padding: 0; height: 100vh; height: 100dvh; min-height: 0; overflow: hidden; background: #fff; --full-bar: 52px; }
+  body.cal-full .app-container { max-width: none; height: 100%; gap: 0; }
+  body.cal-full .app-header, body.cal-full .app-footer, body.cal-full .quarter-view-banner,
+  body.cal-full .viewer-mode-banner, body.cal-full .quick-jump-controls .info-tag,
+  body.cal-full .process-title-header, body.cal-full .process-period-bar,
+  body.cal-full .process-guide-tip, body.cal-full .month-memo-panel { display: none !important; }
+  body.cal-full #btnFullExit { display: inline-flex; position: fixed; top: 6px; right: 10px; z-index: 50; }
+  body.cal-full .calendar-toolbar { flex: 0 0 var(--full-bar); height: var(--full-bar); flex-direction: row; flex-wrap: nowrap; align-items: center; justify-content: flex-start; gap: 16px; padding: 0 60px 0 12px; border: 0; border-radius: 0; box-shadow: none; }
+  body.cal-full .year-box, body.cal-full .month-title { font-size: 1.25rem; line-height: 1.2; padding-top: 4px; padding-bottom: 4px; white-space: nowrap; }
+  body.cal-full .view-content { flex: 1 1 auto; min-height: 0; }
+  body.cal-full .calendar-card { height: 100%; border-radius: 0; border-width: 1px 0 0; box-shadow: none; overflow: auto; }
+  /* 월별: 줄 수에 맞춰 화면 높이를 똑같이 나눔 */
+  body.cal-full { --cell-h: max(74px, calc((100dvh - var(--full-bar) - 42px) / var(--cal-rows, 5))); }
+  body.cal-full .calendar-table thead th { height: 36px; padding-top: 0; padding-bottom: 0; }
+  body.cal-full .calendar-table tbody td { height: var(--cell-h); }
+  body.cal-full .cell-events-list { max-height: calc(var(--cell-h) - 46px); }
+  body.cal-full .event-chip, body.cal-full .event-more-tag { flex: 0 0 auto; }
+  /* 분기별 */
+  body.cal-full .quarter-grid { height: 100%; overflow: auto; gap: 8px; padding: 8px; grid-auto-rows: 1fr; }
+  body.cal-full .mini-month-card { box-shadow: none; }
+  body.cal-full .mini-calendar-table { flex: 1 1 auto; }
+  body.cal-full .mini-calendar-table tbody td { height: auto; }
+  /* 공정표 */
+  body.cal-full #processView[style*="block"] { display: flex !important; flex-direction: column; }
+  body.cal-full .process-control-card { flex: 0 0 auto; min-height: var(--full-bar); justify-content: center; padding: 6px 60px 6px 12px; border: 0; border-radius: 0; box-shadow: none; }
+  body.cal-full .process-table-card { flex: 1 1 auto; min-height: 0; margin: 0; border-radius: 0; box-shadow: none; }
+  body.cal-full .process-table-scroll-wrap { height: 100%; max-height: none; }
+  /* 누른 날짜의 일정: 오른쪽 아래 작은 창 */
+  body.cal-full .bottom-workspace { display: none !important; }
+  body.cal-full.full-day .bottom-workspace { display: block !important; position: fixed; right: 12px; bottom: 12px; width: min(520px, calc(100vw - 24px)); z-index: 40; }
+  body.cal-full .selected-day-panel { max-height: min(70vh, 460px); box-shadow: 0 12px 36px rgba(15, 23, 42, 0.3); }
+  body.cal-full .selected-day-panel .panel-header { gap: 8px; }
+  body.cal-full .selected-day-panel .panel-body { overflow: auto; }
+  body.cal-full #btnFullDayClose { display: block; order: 3; }
+  body.cal-full .todo-form .form-row { flex-wrap: wrap; }
+}
+@media screen and (max-width: 768px) {
+  .head-right { width: 100%; gap: 6px; }
+  body.cal-full .calendar-toolbar { gap: 6px; padding-left: 6px; }
+  body.cal-full .quick-jump-controls { display: none; }
+  body.cal-full .quarter-grid { grid-auto-rows: auto; }
+  .modal-footer { flex-wrap: wrap; }
+}
