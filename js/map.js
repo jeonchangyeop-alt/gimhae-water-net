@@ -1370,12 +1370,19 @@ function initGisCanvasLayerClass() {
                 const idealPos = this._computeFrame(this._map.getSize(), this._padX, this._padY).tl;
                 if (Math.abs(curPos.x - idealPos.x) > (this._slackX || this._padX) * 0.82 ||
                     Math.abs(curPos.y - idealPos.y) > (this._slackY || this._padY) * 0.82) {
-                    this._update(false, false);
+                    // 끄는 도중에는 전체를 다시 그리지 않고, 그려 둔 그림을 옮긴 뒤 새로 드러난 가장자리 띠만 그림 (2026-12-22 속도)
+                    if (!this._stripRaf && !this._animFrameId) {
+                        this._stripRaf = requestAnimationFrame(() => {
+                            this._stripRaf = null;
+                            if (!this._doStrip()) this._update(true, false);
+                        });
+                    }
                 }
             };
 
             // 6. 지도 드래그(패닝) 종료 시 뷰포트 중심 재정렬 및 버퍼 갱신
             this._onMoveEnd = () => {
+                if (this._stripRaf) { cancelAnimationFrame(this._stripRaf); this._stripRaf = null; }
                 this._update(false, false);
             };
 
@@ -1426,6 +1433,8 @@ function initGisCanvasLayerClass() {
                 this._canvas.parentNode.removeChild(this._canvas);
             }
             if (this._lc) { this._lc.width = this._lc.height = 0; this._lc.remove(); this._lc = null; }
+            if (this._stripRaf) { cancelAnimationFrame(this._stripRaf); this._stripRaf = null; }
+            if (this._stripTmp) { this._stripTmp.width = this._stripTmp.height = 0; this._stripTmp = null; }
             map.off('zoomstart', this._onZoomStart);
             map.off('zoomanim', this._onZoomAnim);
             map.off('zoom', this._onZoom);
@@ -1645,6 +1654,8 @@ function initGisCanvasLayerClass() {
 
             const tR = performance.now();
             this._lcUsed = false;
+            this._lastDpr = dpr;
+            if (this._stripRaf) { cancelAnimationFrame(this._stripRaf); this._stripRaf = null; }
             this._render(totalW, totalH, dpr);
             if (this._lc && !this._lcUsed && this._lc.width) { this._lc.width = this._lc.height = 0; this._lc.style.display = 'none'; }
             const msR = performance.now() - tR;
@@ -1655,6 +1666,84 @@ function initGisCanvasLayerClass() {
             } else if (msR < 30) {
                 this._slowRenders = 0;
             }
+        },
+
+        /**
+         * 끄는 도중 가장자리 띠만 그리기 (2026-12-22 속도 개선)
+         *  - 예전: 그려 둔 여유(사방 16%)를 82% 넘게 끌면 전체를 다시 그림 → 위아래로 약 110px 마다 15~20ms(느린 PC 는 그 몇 배) 멈춤 = '뚝뚝 끊김'
+         *  - 지금: 그려 둔 그림을 새 자리로 옮겨 붙이고(복사), 새로 드러난 띠(가로·세로 최대 2개)만 그 범위 객체로 그림
+         *  - 띠에는 관로 라벨을 그리지 않음(놓으면 moveend 에서 전체를 다시 그려 라벨까지 정확히 맞춤)
+         *  - 돌아간 지도·회전 중·크기 바뀜·조사 라벨 캔버스 사용 중·너무 멀리 끈 경우는 예전처럼 전체 다시 그림(false 반환)
+         */
+        _doStrip: function () {
+            const map = this._map, cv = this._canvas;
+            if (!map || !cv || !this._tl || map._animatingZoom || this._rotatingNow) return false;
+            if (map._rotate && (map._bearing || 0) !== 0) return false;
+            if (map.getZoom() !== this._renderedZoom || !this._lastDpr) return false;
+            if (this._lc && this._lc.width && this._lc.style.display !== 'none') return false;
+            const size = map.getSize();
+            const frame = this._computeFrame(size, this._padX, this._padY);
+            const W = frame.w, H = frame.h, dpr = this._lastDpr;
+            if (Math.round(W * dpr) !== cv.width || Math.round(H * dpr) !== cv.height) return false;
+            // 옮기는 거리를 기기 픽셀 정수로 (1.25배 화면은 4px, 1.5배는 2px 단위) → 복사한 그림이 흐려지지 않게
+            let k = 1;
+            while (k <= 8 && Math.abs(k * dpr - Math.round(k * dpr)) > 1e-3) k++;
+            if (k > 8) return false;
+            const dx = Math.round((frame.tl.x - this._tl.x) / k) * k;
+            const dy = Math.round((frame.tl.y - this._tl.y) / k) * k;
+            if (!dx && !dy) return true;
+            if (Math.abs(dx) > W * 0.5 || Math.abs(dy) > H * 0.5) return false;
+            const ctx = this._ctx;
+            if (!ctx) return false;
+            const t0 = performance.now();
+            // 그려 둔 그림을 제자리에서 옮김 (캔버스를 자기 자신에 그리면 표준상 복사본에서 그려짐 → 겹쳐도 안전, 큰 임시 캔버스 불필요)
+            const sdx = Math.round(dx * dpr), sdy = Math.round(dy * dpr);
+            const ow = cv.width - Math.abs(sdx), oh = cv.height - Math.abs(sdy);
+            const sx0 = Math.max(sdx, 0), sy0 = Math.max(sdy, 0), dx0 = Math.max(-sdx, 0), dy0 = Math.max(-sdy, 0);
+            ctx.save();
+            ctx.setTransform(1, 0, 0, 1, 0, 0);
+            ctx.beginPath(); ctx.rect(dx0, dy0, ow, oh); ctx.clip();
+            ctx.globalCompositeOperation = 'copy';
+            ctx.drawImage(cv, sx0, sy0, ow, oh, dx0, dy0, ow, oh);
+            ctx.restore();
+            const tl = L.point(this._tl.x + dx, this._tl.y + dy);
+            this._tl = tl;
+            if (L.Browser.any3d) L.DomUtil.setTransform(cv, tl, 1); else L.DomUtil.setPosition(cv, tl);
+            this._renderedTopLeftLatLng = map.layerPointToLatLng(tl);
+            this._lastRenderKey = null;      // 놓으면(moveend) 전체를 다시 그림
+            // 띠는 기기 픽셀 정수 경계로 (경계가 소수면 가장자리 한 줄이 반투명해짐)
+            const CW = cv.width, CH = cv.height, rects = [];
+            const R = (x0, y0, x1, y1) => rects.push([x0 / dpr, y0 / dpr, (x1 - x0) / dpr, (y1 - y0) / dpr, x0, y0, x1 - x0, y1 - y0]);
+            if (sdx) R(sdx > 0 ? CW - sdx : 0, 0, sdx > 0 ? CW : -sdx, CH);
+            if (sdy) {
+                const x0 = sdx > 0 ? 0 : -sdx, x1 = sdx > 0 ? CW - sdx : CW;
+                if (x1 > x0) R(x0, sdy > 0 ? CH - sdy : 0, x1, sdy > 0 ? CH : -sdy);
+            }
+            // 띠는 작은 캔버스에 따로 그린 뒤 붙임 (그려 둔 곳을 건드리지 않음. 띠 기준 좌표로 그리도록 tl 을 잠깐 띠 왼쪽 위로)
+            let tc = this._stripTmp;
+            if (!tc) tc = this._stripTmp = document.createElement('canvas');
+            const tx = tc.getContext('2d');
+            if (!tx) return false;
+            const ctx0 = this._ctx;
+            try {
+                rects.forEach(r => {
+                    if (tc.width < r[6] || tc.height < r[7]) { tc.width = Math.max(tc.width, r[6]); tc.height = Math.max(tc.height, r[7]); }
+                    tx.setTransform(1, 0, 0, 1, 0, 0);
+                    this._ctx = tx;
+                    this._tl = L.point(tl.x + r[0], tl.y + r[1]);
+                    this._strip = [0, 0, r[2], r[3], 0, 0, r[6], r[7]];
+                    this._render(r[2], r[3], dpr);
+                    this._ctx = ctx0;
+                    this._tl = tl;
+                    ctx0.save();
+                    ctx0.setTransform(1, 0, 0, 1, 0, 0);
+                    ctx0.clearRect(r[4], r[5], r[6], r[7]);
+                    ctx0.drawImage(tc, 0, 0, r[6], r[7], r[4], r[5], r[6], r[7]);
+                    ctx0.restore();
+                });
+            } finally { this._strip = null; this._ctx = ctx0; this._tl = tl; }
+            this._lastStripMs = performance.now() - t0;
+            return true;
         },
 
         redraw: function () {
@@ -1874,14 +1963,17 @@ function initGisCanvasLayerClass() {
             const map = this._map;
             const mm = this.mm;
             if (!ctx || !map) return;
+            const strip = this._strip;      // 끄는 중 띠만 그리기 [x, y, w, h] (캔버스 CSS 픽셀)
 
-            ctx.clearRect(0, 0, this._canvas.width, this._canvas.height);
+            if (strip) ctx.clearRect(strip[4], strip[5], strip[6], strip[7]);
+            else ctx.clearRect(0, 0, this._canvas.width, this._canvas.height);
             if (!mm.gisData) return;
 
             ctx.save();
             if (dpr !== 1) {
                 ctx.scale(dpr, dpr);
             }
+            if (strip) { ctx.beginPath(); ctx.rect(strip[0], strip[1], strip[2], strip[3]); ctx.clip(); }   // [4~7] = 기기 픽셀
 
             // 그리기 좌표계 = 캔버스 내부 CSS 픽셀 (캔버스 좌상단 = 레이어 좌표 this._tl, 크기 frameW x frameH)
             const tl = this._tl || L.point(0, 0);
@@ -1901,10 +1993,19 @@ function initGisCanvasLayerClass() {
                 minLng = viewBounds.getWest();
                 maxLng = viewBounds.getEast();
             }
-            const minPxX = -20;
-            const maxPxX = frameW + 20;
-            const minPxY = -20;
-            const maxPxY = frameH + 20;
+            if (strip) {
+                // 띠 둘레 여유 48px (심볼·굵은 선·표고 라벨이 띠에 걸치는 것까지)
+                const M = 48;
+                const llA = map.layerPointToLatLng(L.point(tl.x + strip[0] - M, tl.y + strip[1] - M));
+                const llB = map.layerPointToLatLng(L.point(tl.x + strip[0] + strip[2] + M, tl.y + strip[1] + strip[3] + M));
+                minLat = Math.min(llA.lat, llB.lat); maxLat = Math.max(llA.lat, llB.lat);
+                minLng = Math.min(llA.lng, llB.lng); maxLng = Math.max(llA.lng, llB.lng);
+            }
+            const PXM = strip ? 48 : 20;     // 띠는 둘레 객체(심볼이 띠에 걸치는 것)까지
+            const minPxX = -PXM;
+            const maxPxX = frameW + PXM;
+            const minPxY = -PXM;
+            const maxPxY = frameH + PXM;
             const minSegDistSq = zoom <= 15 ? 2.25 : 1.44;
 
             // (모바일 회전) 화면 기준 각도 보정값: 라벨·심볼을 항상 똑바로 세우는 데 사용
@@ -2023,6 +2124,7 @@ function initGisCanvasLayerClass() {
             // 실제 글자 크기 기준 겹침 검사로 한 번에 배치·표시 (레이어 간 겹침도 방지)
             const labelJobs = [];
             const queuePipeLabels = (list, n, getText, size, strokeW, getOffset, layerFactor) => {
+                if (strip) return;   // 띠에는 라벨 없음 (놓으면 전체를 다시 그림)
                 for (let i = 0; i < n; i++) {
                     const it = list[i];
                     const a = pipeLabelAnchor(it, labelMinLen);
@@ -2219,6 +2321,10 @@ function initGisCanvasLayerClass() {
                     const path500 = new Path2D();
                     const path250 = new Path2D();
                     let hasOver = false, has500 = false, has250 = false;
+                    // 500mm 초과(점선)는 Path2D 대신 좌표로 모아 화면에 보이는 토막만 점선으로 그림 (아래 3-1, 2026-12-22 속도)
+                    const overLines = [];
+                    let ovArr = null;
+                    const ovSink = { moveTo: (x, y) => { ovArr = [x, y]; overLines.push(ovArr); }, lineTo: (x, y) => { ovArr.push(x, y); } };
 
                     for (let i = 0; i < len; i++) {
                         const p = lmList[i];
@@ -2235,6 +2341,7 @@ function initGisCanvasLayerClass() {
                             has250 = true;
                         }
                         if (!targetPath) continue;
+                        if (targetPath === pathOver) targetPath = ovSink;
 
                         const nc = p._normCoords;
                         if (nc && nc.length >= 4) {
@@ -2268,17 +2375,46 @@ function initGisCanvasLayerClass() {
                     const w250Actual = Math.max(0.4, w250 * zoomScale);
 
                     // 3-1. 500mm 초과 (빨간색 점선)
-                    if (hasOver) {
+                    //  - 예전: 관로 전체(화면 밖 몇 km 포함)를 점선으로 그려, 확대(줌 18 이상)하면 브라우저가 점을 수만 개 만들어
+                    //    한 번 그릴 때마다 50~90ms 멈춤 → 지금: 보이는 토막(여유 60px)만, 점선 시작 위치는 관로 처음부터 잰 길이로 맞춰 모양 그대로
+                    if (hasOver && overLines.length) {
                         ctx.save();
-                        ctx.beginPath();
                         ctx.strokeStyle = (mm.pipeColors && mm.pipeColors.dover) || '#DC2626';
                         ctx.lineWidth = wOverActual;
                         ctx.lineCap = wOverActual >= 2.0 ? 'round' : 'butt';
                         ctx.lineJoin = wOverActual >= 2.0 ? 'round' : 'bevel';
                         const dashSize = Math.max(6, Math.round(wOverActual * 2.0));
                         const gapSize = Math.max(4, Math.round(wOverActual * 1.2));
+                        const pat = dashSize + gapSize;
                         ctx.setLineDash([dashSize, gapSize]);
-                        ctx.stroke(pathOver);
+                        const X0 = -60, Y0 = -60, X1 = frameW + 60, Y1 = frameH + 60;
+                        for (let q = 0; q < overLines.length; q++) {
+                            const a = overLines[q];
+                            let cum = 0, run = false;
+                            for (let j = 0; j + 3 < a.length; j += 2) {
+                                const ax = a[j], ay = a[j + 1], bx = a[j + 2], by = a[j + 3];
+                                const sx = bx - ax, sy = by - ay, sl = Math.sqrt(sx * sx + sy * sy);
+                                // 선분을 화면(+여유) 사각형으로 자름 (Liang-Barsky)
+                                let t0 = 0, t1 = 1, ok = true;
+                                const P = [-sx, sx, -sy, sy], Q = [ax - X0, X1 - ax, ay - Y0, Y1 - ay];
+                                for (let e = 0; e < 4 && ok; e++) {
+                                    if (P[e] === 0) { if (Q[e] < 0) ok = false; }
+                                    else { const r = Q[e] / P[e]; if (P[e] < 0) { if (r > t1) ok = false; else if (r > t0) t0 = r; } else { if (r < t0) ok = false; else if (r < t1) t1 = r; } }
+                                }
+                                if (!ok) { if (run) { ctx.stroke(); run = false; } cum += sl; continue; }
+                                if (t0 > 0 && run) { ctx.stroke(); run = false; }
+                                if (!run) {
+                                    ctx.beginPath();
+                                    ctx.lineDashOffset = (cum + t0 * sl) % pat;
+                                    ctx.moveTo(ax + sx * t0, ay + sy * t0);
+                                    run = true;
+                                }
+                                ctx.lineTo(ax + sx * t1, ay + sy * t1);
+                                if (t1 < 1) { ctx.stroke(); run = false; }
+                                cum += sl;
+                            }
+                            if (run) ctx.stroke();
+                        }
                         ctx.restore();
                     }
 
@@ -2559,7 +2695,7 @@ function initGisCanvasLayerClass() {
 
             // 5-0b. 조사항목(색 원) 및 조사항목으로 고르는 중인 시설(파란 테두리)
             if (window.SurveyTargets) {
-                window.SurveyTargets.draw(ctx, { scale, originX, originY, minLat, maxLat, minLng, maxLng, zoom, labelCtx: () => this._labelCtx(frameW, frameH, dpr) || ctx });
+                window.SurveyTargets.draw(ctx, { scale, originX, originY, minLat, maxLat, minLng, maxLng, zoom, labelCtx: () => (strip ? null : this._labelCtx(frameW, frameH, dpr)) || ctx });
             }
 
             // 5-1. 선택한 시설물 표시 (QField 방식): 관로와 같은 좌표로 그려 정확히 겹침, 라벨은 그 위에 표시
@@ -2616,6 +2752,33 @@ function initGisCanvasLayerClass() {
          * - 넓게 볼 때(줌 ≤17): 관로가 라벨 길이의 80% 이상 보일 때만, 라벨 간 여백 넓게 → 정돈된 화면
          * - 확대할수록(줌 ≥19): 짧게 보이는 관로에도 라벨, 여백 최소 → 보이는 관로마다 라벨
          */
+        // 관로 라벨 그림 (글자·크기·테두리·해상도별 1장, 최대 600장). 돌려 붙일 때 흐려지지 않게 해상도 2배 미만이면 2배로 그림
+        _labelBitmap: function (text, font, size, strokeW, w, dpr) {
+            if (this._lblFail) return null;
+            const cache = this._lblCache || (this._lblCache = new Map());
+            const key = font + '|' + strokeW + '|' + dpr + '|' + text;
+            let c = cache.get(key);
+            if (c) return c;
+            if (cache.size >= 600) { cache.forEach(x => { x.width = 0; x.height = 0; }); cache.clear(); }
+            const bs = dpr < 2 ? dpr * 2 : dpr;
+            const cw = Math.ceil(w + strokeW * 2 + 4), ch = Math.ceil(size * 1.5 + strokeW * 2 + 2);
+            try {
+                c = document.createElement('canvas');
+                c.width = Math.ceil(cw * bs); c.height = Math.ceil(ch * bs);
+                const g = c.getContext('2d');
+                if (!g) { this._lblFail = true; return null; }
+                g.scale(bs, bs);
+                g.font = font; g.textAlign = 'center'; g.textBaseline = 'middle';
+                g.lineJoin = 'round'; g.miterLimit = 2; g.lineWidth = strokeW;
+                g.strokeStyle = '#000000'; g.fillStyle = '#FFFFFF';
+                g.strokeText(text, cw / 2, ch / 2);
+                g.fillText(text, cw / 2, ch / 2);
+            } catch (e) { this._lblFail = true; return null; }
+            c._cw = cw; c._ch = ch;
+            cache.set(key, c);
+            return c;
+        },
+
         _drawPipeLabels: function (ctx, jobs, zoom, dpr, uprightAngle) {
             const FONT_FAMILY = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
             const fitRatio = zoom >= 19 ? 0 : (zoom >= 18 ? 0.5 : 0.8);
@@ -2635,6 +2798,8 @@ function initGisCanvasLayerClass() {
             ctx.miterLimit = 2;
             ctx.strokeStyle = '#000000';
             ctx.fillStyle = '#FFFFFF';
+            ctx.imageSmoothingEnabled = true;
+            ctx.imageSmoothingQuality = 'high';
             let curFont = '';
             let curStroke = -1;
             let placed = 0;
@@ -2721,10 +2886,18 @@ function initGisCanvasLayerClass() {
                     }
                 }
 
-                if (job.strokeW !== curStroke) { ctx.lineWidth = job.strokeW; curStroke = job.strokeW; }
+                // 라벨 그림 보관 (2026-12-22 속도): 테두리 글자(strokeText)는 그릴 때마다 비싸서, 한 번 그린 라벨은
+                // 작은 그림으로 보관해 두고 다음부터 붙이기만 함 (끌고 놓을 때마다 같은 라벨 100여 개를 다시 그리던 것)
+                const bmp = this._labelBitmap(text, font, job.size, job.strokeW, w, dpr);
                 ctx.setTransform(dpr * c, dpr * s, -dpr * s, dpr * c, dpr * cx, dpr * cy);
-                ctx.strokeText(text, 0, 0);
-                ctx.fillText(text, 0, 0);
+                if (bmp) {
+                    ctx.drawImage(bmp, -bmp._cw / 2, -bmp._ch / 2, bmp._cw, bmp._ch);
+                } else {
+                    if (font !== curFont) { ctx.font = font; curFont = font; }
+                    if (job.strokeW !== curStroke) { ctx.lineWidth = job.strokeW; curStroke = job.strokeW; }
+                    ctx.strokeText(text, 0, 0);
+                    ctx.fillText(text, 0, 0);
+                }
                 placed++;
             }
             ctx.restore();
