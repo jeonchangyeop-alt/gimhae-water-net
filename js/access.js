@@ -44,7 +44,50 @@
         const rec = st.users[keyOf(u.email)];
         // 이메일·비밀번호로 만든 계정은 메일 인증을 해야 허용 (남의 이메일로 가입해 들어오는 것을 막음, 클라우드 규칙도 email_verified 확인)
         const verified = u.emailVerified !== false;
-        return { uid: u.uid, email: u.email, name: (rec && rec.name) || u.displayName || u.email.split('@')[0], rec, verified, listed: !!rec, allowed: !!rec && verified, admin: !!(rec && rec.role === 'admin') && verified };
+        return { uid: u.uid, email: u.email, name: (rec && rec.name) || u.displayName || u.email.split('@')[0], rec, verified, listed: !!rec, allowed: !!rec && verified, admin: !!(rec && rec.role === 'admin') && verified, perm: permOf(rec) || {}, readOnly: !!rec && !(permOf(rec) || {}).any };
+    }
+    // ── 수정 권한 (2026-12-22 사용자 요청: 사람마다 수정 / 읽기 전용) ──
+    //  users/{이메일키}/perm = {gis, survey, manage, bill, base, sched, any} (true = 수정 가능). perm 이 없으면 모두 수정 가능(예전 명단 그대로), 관리자는 늘 모두.
+    //  진짜 막는 것은 클라우드 규칙(firebase_rules_draft.json, 칸마다 perm 확인). 화면은 저장하기 전에 알려 주기만 함(guardWrites)
+    const PERMS = [
+        ['gis', '관망도 수정', '시설물 속성·위치·추가·삭제, 블록 경계, 기존 레이어에 반영'],
+        ['survey', '현장조사', '조사항목·조사 상태·현장 사진·수압측정·수용가 조사 입력'],
+        ['manage', '관망관리', '경계밸브·누수·불용관·관망도보완 기록과 사진'],
+        ['bill', '부과량검토', '부과량 엑셀 올리기·블록명 수정'],
+        ['base', '기초자료', '공급량·부과량·누수·목표 자료 배포, 공급량 검토'],
+        ['sched', '일정표', '일정표 클라우드 반영']
+    ];
+    const permOf = (rec) => {
+        if (!rec) return null;
+        if (rec.role === 'admin' || !rec.perm || typeof rec.perm !== 'object') return Object.fromEntries(PERMS.map(([k]) => [k, true]).concat([['any', true]]));
+        return Object.fromEntries(PERMS.map(([k]) => [k, rec.perm[k] === true]).concat([['any', rec.perm.any === true]]));
+    };
+    // 클라우드 경로 → 권한 칸 (규칙과 같게). null = 여기서 따지지 않음(접근 관리·자료 파일 등은 규칙이 따로)
+    function areaOf(path) {
+        const p = String(path || '').replace(/^\/+/, '');
+        if (/^facilityModifications(\/|$)/.test(p)) return ['gis'];
+        const m = /^waterManager\/([^/]+)(?:\/([^/]+))?/.exec(p);
+        if (!m) return null;
+        const [, n, c] = m;
+        if (/^facilityEdits(_dev)?$/.test(n)) {
+            if (!c) return ['any'];
+            if (/^(current|added|geom|blocks)$/.test(c)) return ['gis'];
+            if (c === 'survey') return ['survey'];
+            if (/^(manage|manage_photos)$/.test(c)) return ['manage'];
+            return ['any'];
+        }
+        if (/^billingLayer(_dev)?$/.test(n)) return ['bill'];
+        if (/^(parts|partsMeta|deployLog)$/.test(n)) return ['base', 'bill'];
+        if (/^(payload|metadata|supplyReview(_dev)?)$/.test(n)) return ['base'];
+        if (/^schedule(_dev)?(_auth)?$/.test(n)) return ['sched'];
+        if (/^(access|files|filesMeta)(_dev)?$/.test(n)) return null;
+        return ['any'];
+    }
+    function canWrite(path) {
+        const m = me();
+        if (!m || !m.allowed) return true;          // 로그인 전·명단 밖은 규칙이 막음 (화면에서는 따지지 않음)
+        const a = areaOf(path);
+        return !a || a.some((k) => m.perm[k]);
     }
     const adminCount = () => Object.values(st.users).filter((r) => r && r.role === 'admin').length;
 
@@ -112,7 +155,9 @@
         b.classList.toggle('acc-on', !!(m && m.allowed));
         b.classList.toggle('acc-wait', !!(m && !m.allowed));
         b.querySelector('.acc-name').textContent = m ? m.name : '로그인';
-        b.title = m ? `${m.name} (${m.email})${m.admin ? ' · 관리자' : m.allowed ? ' · 허용됨' : ' · 허용 명단에 없음'}` : '로그인 (지정한 사람만 사용)';
+        b.title = m ? `${m.name} (${m.email})${m.admin ? ' · 관리자' : m.allowed ? (m.readOnly ? ' · 읽기 전용' : ' · 허용됨') : ' · 허용 명단에 없음'}` : '로그인 (지정한 사람만 사용)';
+        b.classList.toggle('acc-ro', !!(m && m.allowed && m.readOnly));
+        document.body.classList.toggle('acc-readonly', !!(m && m.allowed && m.readOnly));
         const pend = Object.keys(st.requests).length;
         const dot = b.querySelector('.acc-req');
         dot.textContent = pend > 99 ? '99+' : String(pend);
@@ -298,6 +343,7 @@
         const badge = !m.verified ? '<span class="acc-badge no">메일 인증 필요</span>' : m.admin ? '<span class="acc-badge adm">관리자</span>' : m.allowed ? '<span class="acc-badge ok">허용됨</span>' : '<span class="acc-badge no">허용 명단에 없음</span>';
         const pend = Object.keys(st.requests).length;
         body.innerHTML = `<div class="acc-me"><i class="fa-solid fa-circle-user"></i><div><b>${esc(m.name)}</b> ${badge}<br><small>${esc(m.email)}</small></div></div>
+            ${m.allowed && !m.admin ? `<div class="acc-myperm"><b>수정 권한</b> ${PERMS.map(([k, n]) => `<span class="acc-pchip ${m.perm[k] ? 'on' : ''}" title="${m.perm[k] ? '수정 가능' : '읽기만'}">${m.perm[k] ? '<i class="fa-solid fa-pen"></i>' : '<i class="fa-solid fa-eye"></i>'} ${n}</span>`).join('')}${m.readOnly ? '<div class="svm-note">읽기 전용 계정입니다. 보기·검색·내려받기·인쇄는 되고, 저장은 되지 않습니다.</div>' : ''}</div>` : ''}
             ${!m.verified ? `<p class="svm-note">가입한 이메일로 보낸 인증 메일의 링크를 눌러야 쓸 수 있습니다.</p><div class="acc-row"><button type="button" class="svm-btn primary" id="accVerOk">인증했어요</button><button type="button" class="svm-btn" id="accVerRe">인증 메일 다시 보내기</button></div>` : m.allowed ? '' : `<p class="svm-note">관리자가 이 이메일을 허용 명단에 넣으면 쓸 수 있습니다. ${st.gate ? '' : '(지금은 시험 기간이라 로그인하지 않아도 쓸 수 있습니다.)'}</p>
                 <button type="button" class="svm-btn primary" id="accReq"${req ? ' disabled' : ''}>${req ? '사용 요청을 보냈습니다' : '관리자에게 사용 요청 보내기'}</button>`}
             ${!adminCount() && st.loaded && !st.denied && m.verified ? `<div class="acc-first"><b>아직 관리자가 없습니다.</b><br>이 프로그램을 관리할 분이라면 아래 단추로 첫 관리자가 되세요. 그다음 [사용자 관리]에서 직원을 넣습니다.<button type="button" class="svm-btn primary" id="accFirst">나를 첫 관리자로 등록</button></div>` : ''}
@@ -340,10 +386,10 @@
                 <div class="acc-sec acc-gate-sec" id="accGateSec"></div>
                 <div class="acc-sec"><div class="acc-sec-h"><b>사용 요청</b> <small>로그인한 뒤 [사용 요청]을 보낸 사람</small></div><div id="accReqList"></div></div>
                 <div class="acc-sec"><div class="acc-sec-h"><b>허용 명단</b> <small id="accUserCnt"></small></div>
-                    <div class="acc-add"><input class="svm-input" id="accAddEmail" type="email" placeholder="이메일 (구글 계정 또는 가입한 이메일)"><input class="svm-input" id="accAddName" placeholder="이름"><select class="svm-input" id="accAddRole"><option value="user">사용자</option><option value="admin">관리자</option></select><button type="button" class="svm-btn primary" id="accAddGo"><i class="fa-solid fa-plus"></i> 추가</button></div>
+                    <div class="acc-add"><input class="svm-input" id="accAddEmail" type="email" placeholder="이메일 (구글 계정 또는 가입한 이메일)"><input class="svm-input" id="accAddName" placeholder="이름"><select class="svm-input" id="accAddRole"><option value="user">사용자 (수정 가능)</option><option value="ro">사용자 (읽기 전용)</option><option value="admin">관리자</option></select><button type="button" class="svm-btn primary" id="accAddGo"><i class="fa-solid fa-plus"></i> 추가</button></div>
                     <div class="acc-tbl" id="accUserList"></div>
                 </div>
-                <p class="svm-note">· 명단에 넣을 때는 그 사람이 로그인에 쓸 이메일 그대로 넣습니다(구글 로그인 = Gmail 주소). · 관리자는 명단을 고치고 사용 요청을 허용합니다. · 퇴사·분실 때는 [삭제]하면 그 사람은 더 이상 쓸 수 없습니다(3단계 클라우드 잠금 뒤부터 완전히).</p>
+                <p class="svm-note">· 명단에 넣을 때는 그 사람이 로그인에 쓸 이메일 그대로 넣습니다(구글 로그인 = Gmail 주소). · 관리자는 명단을 고치고 사용 요청을 허용합니다. · 사람마다 <b>수정 권한</b>을 체크합니다(체크를 모두 끄면 읽기 전용: 보기·검색·내려받기·인쇄만). 클라우드 규칙이 막으므로 화면을 고쳐도 저장되지 않습니다. 관리자는 늘 모두 수정. · 퇴사·분실 때는 [삭제]하면 그 사람은 더 이상 쓸 수 없습니다(3단계 클라우드 잠금 뒤부터 완전히).</p>
                 <div class="acc-msg" id="accAdmMsg"></div>
             </div></div>`;
         document.body.appendChild(w);
@@ -384,7 +430,8 @@
                 <span><select class="acc-in" data-f="role"${k === mine ? ' disabled title="자기 권한은 바꿀 수 없습니다"' : ''}><option value="user"${r.role !== 'admin' ? ' selected' : ''}>사용자</option><option value="admin"${r.role === 'admin' ? ' selected' : ''}>관리자</option></select></span>
                 <span class="acc-dim" title="${esc(r.by || '')}">${fmtAt(r.at).slice(0, 10)}</span>
                 <span class="acc-dim">${st.seen[k] ? fmtAt(st.seen[k].at) : '아직 없음'}</span>
-                <span>${k === mine ? '' : `<button type="button" class="acc-del" data-del="${esc(k)}" title="명단에서 빼기"><i class="fa-solid fa-trash-can"></i></button>`}</span></div>`).join('');
+                <span>${k === mine ? '' : `<button type="button" class="acc-del" data-del="${esc(k)}" title="명단에서 빼기"><i class="fa-solid fa-trash-can"></i></button>`}</span>
+                ${permRow(k, r)}</div>`).join('');
         $('accUserList').querySelectorAll('.acc-in').forEach((el) => {
             el.onchange = async () => {
                 const k = el.closest('[data-k]').dataset.k, f = el.dataset.f, v = el.value.trim();
@@ -392,6 +439,8 @@
                 try { await ref('users/' + k + '/' + f).set(v); admSay('고쳤습니다.'); } catch (e) { admSay('고치지 못했습니다: ' + (e && e.message), true); }
             };
         });
+        $('accUserList').querySelectorAll('[data-perm]').forEach((el) => { el.onchange = () => setPerm(el.closest('[data-k]').dataset.k, el.dataset.perm, el.checked); });
+        $('accUserList').querySelectorAll('[data-pall]').forEach((b) => { b.onclick = () => setPerm(b.closest('[data-k]').dataset.k, '*', b.dataset.pall === '1'); });
         $('accUserList').querySelectorAll('[data-del]').forEach((b) => {
             b.onclick = async () => {
                 const k = b.dataset.del, r = st.users[k];
@@ -402,17 +451,36 @@
             };
         });
     }
-    async function putUser(email, name, role, by) {
+    function permRow(k, r) {
+        const P = permOf(r), adm = r.role === 'admin', all = PERMS.every(([x]) => P[x]), none = !P.any;
+        return `<div class="acc-perm${adm ? ' adm' : ''}"><b>${adm ? '관리자: 모두 수정' : none ? '<span class="acc-ro-tag">읽기 전용</span>' : all ? '수정' : '일부 수정'}</b>
+            ${PERMS.map(([x, n, d]) => `<label title="${esc(d)}"><input type="checkbox" data-perm="${x}" ${P[x] ? 'checked' : ''} ${adm ? 'disabled' : ''}> ${n}</label>`).join('')}
+            ${adm ? '' : `<button type="button" class="acc-pbtn" data-pall="1" ${all ? 'disabled' : ''}>모두 수정</button><button type="button" class="acc-pbtn" data-pall="0" ${none ? 'disabled' : ''}>읽기 전용</button>`}</div>`;
+    }
+    async function setPerm(k, area, on) {
+        const r = st.users[k];
+        if (!r || r.role === 'admin') return;
+        const P = permOf(r);
+        if (area === '*') PERMS.forEach(([x]) => { P[x] = on; }); else P[area] = on;
+        P.any = PERMS.some(([x]) => P[x]);
+        const all = PERMS.every(([x]) => P[x]);
+        try {
+            await ref('users/' + k + '/perm').set(all ? null : P);       // 모두 수정 = 칸 없앰(예전 명단과 같음)
+            admSay(`${r.name || r.email}: ${all ? '모두 수정 가능' : P.any ? PERMS.filter(([x]) => P[x]).map(([, n]) => n).join('·') + ' 수정 가능' : '읽기 전용'}으로 바꿨습니다.`);
+        } catch (e) { admSay('바꾸지 못했습니다: ' + (e && e.message), true); renderAdmin(); }
+    }
+    async function putUser(email, name, role, by, perm) {
         const k = keyOf(email);
         const prev = st.users[k];
-        await ref('users/' + k).set({ email: email.trim().toLowerCase(), name: name || (prev && prev.name) || email.split('@')[0], role: role || (prev && prev.role) || 'user', at: (prev && prev.at) || Date.now(), by, note: (prev && prev.note) || '' });
+        await ref('users/' + k).set({ email: email.trim().toLowerCase(), name: name || (prev && prev.name) || email.split('@')[0], role: role || (prev && prev.role) || 'user', at: (prev && prev.at) || Date.now(), by, note: (prev && prev.note) || '', perm: perm !== undefined ? perm : (prev && prev.perm) || null });
     }
     async function addUser() {
-        const m = me(), em = ($('accAddEmail').value || '').trim(), nm = ($('accAddName').value || '').trim(), role = $('accAddRole').value;
+        const m = me(), em = ($('accAddEmail').value || '').trim(), nm = ($('accAddName').value || '').trim(), sel = $('accAddRole').value, role = sel === 'admin' ? 'admin' : 'user';
+        const perm = sel === 'ro' ? Object.fromEntries(PERMS.map(([x]) => [x, false]).concat([['any', false]])) : sel === 'admin' ? null : undefined;
         if (!okEmail(em)) { admSay('이메일을 확인해 주세요.', true); return; }
         if (st.users[keyOf(em)] && !confirm('이미 명단에 있는 이메일입니다. 이름·권한을 새로 적은 대로 바꿀까요?')) return;
         try {
-            await putUser(em, nm, role, m.name);
+            await putUser(em, nm, role, m.name, perm);
             $('accAddEmail').value = ''; $('accAddName').value = '';
             Object.entries(st.requests).forEach(([uid, r]) => { if (keyOf(r.email) === keyOf(em)) ref('requests/' + uid).remove().catch(() => {}); });
             admSay(`${em} 을(를) 명단에 넣었습니다.`);
@@ -469,6 +537,7 @@
 
     // ── 시작 ──
     function start() {
+        try { guardWrites(); } catch (e) { console.warn('[접근관리] 저장 막기 준비 실패', e); }
         const b = $('btnAccount');
         if (b) b.addEventListener('click', openAccount);
         let tries = 0;
@@ -481,6 +550,7 @@
     }
     let begun = false;
     function begin() {
+        try { guardWrites(); } catch (e) {}
         if (begun) return;
         begun = true;
         const a = auth();
@@ -503,8 +573,43 @@
         return u && u.getIdToken ? u.getIdToken() : '';
     }
 
+    // ── 읽기 전용 칸에 저장하려 할 때: 클라우드가 거절하기 전에 알림 (진짜 막는 것은 규칙) ──
+    let toastT = 0;
+    function roToast(path) {
+        const a = areaOf(path) || [], n = PERMS.filter(([k]) => a.includes(k)).map(([, x]) => x).join('·') || '이 자료';
+        let t = $('accRoToast');
+        if (!t) { t = document.createElement('div'); t.id = 'accRoToast'; t.className = 'acc-ro-toast'; document.body.appendChild(t); }
+        t.innerHTML = `<i class="fa-solid fa-lock"></i> <b>${esc(n)}</b> 수정 권한이 없어 저장하지 않았습니다. (관리자에게 권한 요청)`;
+        t.classList.add('on');
+        clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 4500);
+    }
+    function denied(path) {
+        roToast(path);
+        return Promise.reject(Object.assign(new Error('수정 권한이 없습니다 (읽기 전용)'), { code: 'PERMISSION_DENIED' }));
+    }
+    function guardWrites() {
+        const R = window.firebase && firebase.database && firebase.database.Reference && firebase.database.Reference.prototype;
+        if (!R || R.__accGuard) return;
+        R.__accGuard = true;
+        const pathOf = (r) => { try { return decodeURIComponent(r.toString().slice(r.root.toString().length)); } catch (e) { return ''; } };
+        const join = (a, b) => (a ? a.replace(/\/$/, '') + '/' : '') + String(b).replace(/^\//, '');
+        ['set', 'remove', 'setWithPriority', 'transaction'].forEach((f) => {
+            const o = R[f];
+            if (typeof o !== 'function') return;
+            R[f] = function (...a) { const p = pathOf(this); return canWrite(p) ? o.apply(this, a) : denied(p); };
+        });
+        const up = R.update;
+        R.update = function (u, ...a) {
+            const base = pathOf(this), bad = u && typeof u === 'object' ? Object.keys(u).map((k) => join(base, k)).find((p) => !canWrite(p)) : (!canWrite(base) && base);
+            return bad ? denied(bad) : up.call(this, u, ...a);
+        };
+        const push = R.push;
+        R.push = function (v, ...a) { if (v !== undefined && !canWrite(pathOf(this))) { const r = push.call(this); const pr = denied(pathOf(this)); r.then = pr.then.bind(pr); r.catch = pr.catch.bind(pr); return r; } return push.call(this, v, ...a); };
+    }
+
     window.Access = {
-        me, keyOf, openAccount, openAdmin, hold, token,
+        me, keyOf, openAccount, openAdmin, hold, token, PERMS, areaOf, canWrite, _guard: guardWrites,
+        can: (area) => { const m = me(); return !!(m && m.allowed && m.perm[area]); },
         isAllowed: () => { const m = me(); return !!(m && m.allowed); },
         // 확실히 나간 사람(로그아웃 · 명단에서 빠짐). 인터넷이 끊겨 아직 모르는 때는 false
         isOut: () => { if (!st.authReady) return false; const m = me(); if (!m) return true; return st.loaded && !m.listed && (!st.denied || st.notMine); },

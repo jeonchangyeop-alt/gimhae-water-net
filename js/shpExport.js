@@ -235,11 +235,17 @@
         { key: 'meters', name: '유량계 (원본 DB 형식만)' },
         { key: 'added', name: '현장추가' }
     ];
+    // 고친 객체인지 (속성 수정·위치 이동·삭제·라벨·블록 경계) — '수정된 것만' 내보내기와 EDITED 칸 (2026-12-22)
+    let KEEP_DEL = false;
+    const curEdits = () => { const FE = window.FacilityEditor; try { return (FE && FE._state && FE._state().current) || {}; } catch (e) { return {}; } };
+    const attrEd = (it, cur) => { const c = cur[it.id]; return !!(c && c.fields && Object.keys(c.fields).length); };
+    const edOf = (it, cur) => !!(it._geomEdited || it._editLbl || it._edited || it._added || attrEd(it, cur || curEdits()));
     function pipeLayer(list, name, mode) {
+        const cur = curEdits();
         const FE = window.FacilityEditor;
         const feats = [];
         list.forEach(p => {
-            if (mode === 'cur' && p._deleted) return;
+            if (mode === 'cur' && p._deleted && !KEEP_DEL) return;
             const cs = mode === 'orig' && p._origGeom && p._origGeom.c ? p._origGeom.c : (p.coordinates || p.c);
             if (!cs || cs.length < 2) return;
             const at = FE ? FE.attrsOf(p) : {};
@@ -249,7 +255,7 @@
                 ID: p.id, FTR_IDN: at.ftr ? Math.round(at.ftr) : '', SAA_CDE: at.saa || '',
                 YEAR: parts[0] || '', MAT: parts[1] || '', DIA: (parts[2] || '').replace(/[^0-9.]/g, '') || p.dia || '',
                 LEN: (parts[3] || '').replace(/[^0-9.]/g, '') || p.len || '', DEP: (parts[4] || '').replace(/[^0-9.]/g, ''),
-                PIP_LBL: lbl || '', EDITED: mode === 'cur' && (p._geomEdited || p._editLbl) ? 'Y' : '', DELETED: p._deleted ? 'Y' : ''
+                PIP_LBL: lbl || '', EDITED: mode === 'cur' && edOf(p, cur) ? 'Y' : '', DELETED: p._deleted ? 'Y' : ''
             } });
         });
         return { name, type: 'line', features: feats, fields: [
@@ -258,8 +264,21 @@
             { name: 'LEN', label: '연장(m)', type: 'N', dec: 2 }, { name: 'DEP', label: '심도(m)', type: 'N', dec: 2 }, { name: 'PIP_LBL', label: '관로 라벨', type: 'C' },
             { name: 'EDITED', label: '현장 수정 여부', type: 'C' }, { name: 'DELETED', label: '현장 삭제 표시', type: 'C' }] };
     }
-    function buildOrigLayer(key, mode) {
+    // only = '수정된 것만': 고친·옮긴·삭제한(DELETED=Y) 객체만, 현장 추가는 모두
+    function buildOrigLayer(key, mode, only) {
+        if (!only || mode !== 'cur' || key === 'added') return buildLayer(key, mode);
+        KEEP_DEL = true;
+        let L0;
+        try { L0 = buildLayer(key, mode); } finally { KEEP_DEL = false; }
+        const g = (window.mapManager && window.mapManager.gisData) || {}, cur = curEdits();
+        const src = key === 'blocks' ? (g.blocks || []) : (g[key] || []);
+        const ids = new Set(src.filter(it => it._deleted || edOf(it, cur)).map(it => it.id));
+        const cut = (L) => (L ? { ...L, features: L.features.filter(f => f.p && ids.has(f.p.ID)) } : L);
+        return Array.isArray(L0) ? L0.map(cut) : cut(L0);
+    }
+    function buildLayer(key, mode) {
         const m = window.mapManager, g = (m && m.gisData) || {};
+        const cur = curEdits();
         const FE = window.FacilityEditor;
         const def = EXPORT_LAYERS.find(x => x.key === key);
         if (key === 'pipesLm' || key === 'pipesLm2' || key === 'servicePipes') return pipeLayer(g[key] || [], def.name, mode);
@@ -270,24 +289,24 @@
                 fields: [{ name: 'ID', label: '블록 ID', type: 'C' }, { name: 'NAME', label: '블록명', type: 'C' }, { name: 'AREA_M2', label: '면적(m²)', type: 'N' }, { name: 'EDITED', label: '경계 수정 여부', type: 'C' }, { name: 'NEW', label: '새로 그린 블록', type: 'C' }] };
         }
         if (key === 'valves') {
-            return { name: def.name, type: 'point', features: (g.valves || []).filter(v => mode === 'orig' || !v._deleted).map(v => {
+            return { name: def.name, type: 'point', features: (g.valves || []).filter(v => mode === 'orig' || !v._deleted || KEEP_DEL).map(v => {
                 const pos = mode === 'orig' && v._origGeom ? v._origGeom : v;
                 const at = FE ? FE.attrsOf(v) : {};
                 const cl = mode === 'cur' && v._editCl !== undefined ? v._editCl : v.off === 2;
-                return { g: [pos.lat, pos.lng], p: { ID: v.id, FTR_IDN: at.ftr ? Math.round(at.ftr) : '', CDE: v.cde, NAME: v.cat || '', DIA: v.dia || '', OPEN: cl ? '닫힘' : (v.off === 1 || v._editCl === false ? '열림' : ''), IST_YMD: at.ist || '', EDITED: mode === 'cur' && v._geomEdited ? 'Y' : '', DELETED: v._deleted ? 'Y' : '' } };
+                return { g: [pos.lat, pos.lng], p: { ID: v.id, FTR_IDN: at.ftr ? Math.round(at.ftr) : '', CDE: v.cde, NAME: v.cat || '', DIA: v.dia || '', OPEN: cl ? '닫힘' : (v.off === 1 || v._editCl === false ? '열림' : ''), IST_YMD: at.ist || '', EDITED: mode === 'cur' && edOf(v, cur) ? 'Y' : '', DELETED: v._deleted ? 'Y' : '' } };
             }), fields: [{ name: 'ID', label: '항목 번호', type: 'C' }, { name: 'FTR_IDN', label: '관리번호', type: 'N' }, { name: 'CDE', label: '밸브 코드', type: 'C' }, { name: 'NAME', label: '밸브 종류', type: 'C' },
-                { name: 'DIA', label: '구경', type: 'N' }, { name: 'OPEN', label: '개폐', type: 'C' }, { name: 'IST_YMD', label: '설치일자', type: 'C' }, { name: 'EDITED', label: '위치 수정', type: 'C' }, { name: 'DELETED', label: '현장 삭제 표시', type: 'C' }] };
+                { name: 'DIA', label: '구경', type: 'N' }, { name: 'OPEN', label: '개폐', type: 'C' }, { name: 'IST_YMD', label: '설치일자', type: 'C' }, { name: 'EDITED', label: '현장 수정 여부(위치·속성)', type: 'C' }, { name: 'DELETED', label: '현장 삭제 표시', type: 'C' }] };
         }
         if (key === 'billingConsumers') {
-            return { name: def.name, type: 'point', features: (g.billingConsumers || []).filter(c => mode === 'orig' || !c._deleted).map(c => {
+            return { name: def.name, type: 'point', features: (g.billingConsumers || []).filter(c => mode === 'orig' || !c._deleted || KEEP_DEL).map(c => {
                 const pos = mode === 'orig' && c._origGeom ? c._origGeom : c;
-                return { g: [pos.lat, pos.lng], p: { ID: c.id, NAME: c.name, CNO: c.cno, MNO: c.mno, BLK: c.blk, ADDR: c.addr, OADDR: c.oaddr, CAT: c.cat, DIA: c.dia, USE_M3: c.use, DAY_M3: c.day, CLS: c.cls, DELETED: c._deleted ? 'Y' : '' } };
+                return { g: [pos.lat, pos.lng], p: { ID: c.id, NAME: c.name, CNO: c.cno, MNO: c.mno, BLK: c.blk, ADDR: c.addr, OADDR: c.oaddr, CAT: c.cat, DIA: c.dia, USE_M3: c.use, DAY_M3: c.day, CLS: c.cls, EDITED: mode === 'cur' && edOf(c, cur) ? 'Y' : '', DELETED: c._deleted ? 'Y' : '' } };
             }), fields: [{ name: 'ID', label: '항목 번호', type: 'C' }, { name: 'NAME', label: '수용가명', type: 'C' }, { name: 'CNO', label: '수용가번호', type: 'C' }, { name: 'MNO', label: '계량기번호', type: 'C' },
                 { name: 'BLK', label: '소블록', type: 'C' }, { name: 'ADDR', label: '도로명 주소', type: 'C' }, { name: 'OADDR', label: '지번 주소', type: 'C' }, { name: 'CAT', label: '업종', type: 'C' },
-                { name: 'DIA', label: '구경', type: 'N' }, { name: 'USE_M3', label: '월 사용량(m³)', type: 'N', dec: 1 }, { name: 'DAY_M3', label: '일평균(m³)', type: 'N', dec: 1 }, { name: 'CLS', label: '상태', type: 'C' }, { name: 'DELETED', label: '현장 삭제 표시', type: 'C' }] };
+                { name: 'DIA', label: '구경', type: 'N' }, { name: 'USE_M3', label: '월 사용량(m³)', type: 'N', dec: 1 }, { name: 'DAY_M3', label: '일평균(m³)', type: 'N', dec: 1 }, { name: 'CLS', label: '상태', type: 'C' }, { name: 'EDITED', label: '현장 수정 여부', type: 'C' }, { name: 'DELETED', label: '현장 삭제 표시', type: 'C' }] };
         }
         if (key === 'reservoirs') {
-            return { name: def.name, type: 'point', features: (g.reservoirs || []).filter(r => r.lat && (mode === 'orig' || !r._deleted)).map(r => ({ g: mode === 'orig' && r._origGeom ? [r._origGeom.lat, r._origGeom.lng] : [r.lat, r.lng], p: { ID: r.id, NAME: r.name, CDE: r.cde || '', HWL: (r.info || {}).hwl, LWL: (r.info || {}).lwl, VOL: (r.info || {}).vol } })),
+            return { name: def.name, type: 'point', features: (g.reservoirs || []).filter(r => r.lat && (mode === 'orig' || !r._deleted || KEEP_DEL)).map(r => ({ g: mode === 'orig' && r._origGeom ? [r._origGeom.lat, r._origGeom.lng] : [r.lat, r.lng], p: { ID: r.id, NAME: r.name, CDE: r.cde || '', HWL: (r.info || {}).hwl, LWL: (r.info || {}).lwl, VOL: (r.info || {}).vol } })),
                 fields: [{ name: 'ID', label: '항목 번호', type: 'C' }, { name: 'NAME', label: '시설명', type: 'C' }, { name: 'CDE', label: '코드(SA113 정수장/SA114 배수지)', type: 'C' }, { name: 'HWL', label: 'H.W.L(EL.m)', type: 'N', dec: 2 }, { name: 'LWL', label: 'L.W.L(EL.m)', type: 'N', dec: 2 }, { name: 'VOL', label: '시설용량(m³)', type: 'N' }] };
         }
         if (key === 'added') {
@@ -320,11 +339,14 @@
                     <label title="원본 DBF 의 필드·값을 그대로 쓰고, 기존 레이어에 반영된 수정만 맞는 필드에 넣음"><input type="radio" name="gxMode" value="db"> 원본 DB 형식</label></div></div>
                 <div class="svm-note">원본 그대로: 위치 이동·삭제·블록 경계 수정 전의 데이터셋 값입니다. 현장 수정 반영: 지금 지도에 보이는 상태이며, 수정한 항목에는 EDITED=Y 가 붙습니다.<br><b>원본 DB 형식</b>: 원본 SHP 의 DBF 필드(FTR_CDE·MOP_CDE·STD_DIP… 전부)를 그대로 내보내고, 기존 레이어에 반영된 수정값을 맞는 필드에 넣습니다(관종→MOP_CDE·PIP_LBL, 개폐→OFF_CDE·OP/CL 등). 바꾼 칸은 zip 안 수정내역.csv. 현장조사 레이어(반영 전)는 빠집니다.</div>
                 <div class="svm-seg" id="gxLayers" style="flex-direction:column;gap:4px">${EXPORT_LAYERS.map(l => `<label><input type="checkbox" value="${l.key}" ${['blocks', 'pipesLm', 'pipesLm2', 'valves'].includes(l.key) ? 'checked' : ''}> ${esc(l.name)}</label>`).join('')}</div>
+                <label class="gx-only" title="고친(속성)·옮긴·삭제한 객체와 현장 추가한 객체만 담습니다. 삭제한 것은 DELETED=Y, 원본 DB 형식이면 수정내역.csv 에 '(삭제)'"><input type="checkbox" id="gxOnly"> <b>수정된 것만</b> <small>고친·옮긴·삭제한 객체 + 현장 추가 (원본 그대로에서는 안 됨)</small></label>
                 <div class="svm-note" id="gxMsg">좌표계 EPSG:5187(원본과 같음), 한글은 UTF-8 입니다.</div>
             </div>
             <div class="svm-foot"><button type="button" class="svm-btn" data-x>닫기</button><button type="button" class="svm-btn primary" id="gxRun"><i class="fa-solid fa-file-export"></i> 내보내기</button></div></div>`;
         document.body.appendChild(wrap);
         const close = () => wrap.remove();
+        const syncOnly = () => { const o = wrap.querySelector('#gxOnly'), md = wrap.querySelector('input[name="gxMode"]:checked').value, fm = wrap.querySelector('input[name="gxFmt"]:checked').value; o.disabled = md === 'orig' || fm === 'geojson'; if (o.disabled) o.checked = false; };
+        wrap.querySelectorAll('input[name="gxMode"], input[name="gxFmt"]').forEach(i => { i.onchange = syncOnly; });
         wrap.querySelector('.svm-x').onclick = close;
         wrap.querySelector('[data-x]').onclick = close;
         wrap.querySelector('#gxRun').onclick = async () => {
@@ -336,7 +358,7 @@
                 if (m && typeof m.exportModifiedGisGeoJson === 'function') m.exportModifiedGisGeoJson();
                 return;
             }
-            const keys = [...wrap.querySelectorAll('#gxLayers input:checked')].map(i => i.value);
+            const keys = [...wrap.querySelectorAll('#gxLayers input:checked')].map(i => i.value), only = wrap.querySelector('#gxOnly').checked;
             if (!keys.length) { alert('내보낼 레이어를 고르세요.'); return; }
             const msg = wrap.querySelector('#gxMsg');
             const btn = wrap.querySelector('#gxRun');
@@ -345,7 +367,7 @@
                 btn.disabled = true;
                 try {
                     const t0 = performance.now();
-                    const r = await window.OrigExport.run(keys.filter(k => k !== 'added'), (t) => { msg.textContent = t; });
+                    const r = await window.OrigExport.run(keys.filter(k => k !== 'added'), (t) => { msg.textContent = t; }, { onlyChanged: only });
                     msg.textContent = `완료 (${((performance.now() - t0) / 1000).toFixed(1)}초) · 바꾼 칸 ${r.changes}개${r.miss.length ? ' · 원본 DB 없음: ' + r.miss.join(', ') : ''}`;
                     setTimeout(close, 2500);
                 } catch (e) { console.error(e); msg.textContent = '내보내기에 실패했습니다: ' + e.message; btn.disabled = false; }
@@ -357,11 +379,12 @@
                 if (window.FacilityEditor && window.FacilityEditor.loadAttrs) await window.FacilityEditor.loadAttrs();
                 await new Promise(r => setTimeout(r, 30));
                 const layers = [];
-                keys.forEach(k => { const L0 = buildOrigLayer(k, mode); if (Array.isArray(L0)) L0.forEach(x => { if (x.features.length) layers.push(x); }); else if (L0) layers.push(L0); });
+                keys.forEach(k => { const L0 = buildOrigLayer(k, mode, only); if (Array.isArray(L0)) L0.forEach(x => { if (x.features.length) layers.push(x); }); else if (L0 && (L0.features.length || !only)) layers.push(L0); });
+                if (only && !layers.length) { msg.textContent = '고른 레이어에 수정한 객체가 없습니다.'; btn.disabled = false; return; }
                 msg.textContent = `SHP 만드는 중… (${layers.reduce((s, l) => s + l.features.length, 0).toLocaleString()}개)`;
                 await new Promise(r => setTimeout(r, 30));
                 const d = new Date();
-                await download(`김해관망_${mode === 'orig' ? '원본' : '현장수정반영'}_${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`, layers);
+                await download(`김해관망_${mode === 'orig' ? '원본' : only ? '수정분' : '현장수정반영'}_${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`, layers);
                 close();
             } catch (e) {
                 console.error(e);

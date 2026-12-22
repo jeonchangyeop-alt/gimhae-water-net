@@ -261,6 +261,7 @@
         const zip = new JSZip();
         const log = [['레이어', '항목 번호', '관리번호(FTR_IDN)', '필드', '원본 값', '내보낸 값']];
         const notes = ['김해 관망도 - 원본 DB 형식 내보내기', `만든 날: ${new Date().toLocaleString()}`, '필드 정의·값은 원본 DBF 그대로, 기존 레이어에 반영된 수정만 맞는 필드에 넣었습니다.', '좌표계: KGD2002 동부원점 (EPSG:5187), 속성 글자: EUC-KR(CP949, 원본과 같음)', '현장조사 레이어(반영 전)·관망관리 기록은 넣지 않았습니다. 바꾼 칸은 수정내역.csv 를 보세요.', ''];
+        if (opt.onlyChanged) notes.splice(1, 0, '※ 수정된 것만: 바뀐 칸이 있거나 옮기거나 새로 넣은 레코드만 담음, 삭제한 것은 수정내역.csv 에 (삭제)');
         const stat = [];
         if (bufs['상수관로(LM)']) learnMat(parseDbf(bufs['상수관로(LM)']));
         for (const k of order) {
@@ -286,8 +287,14 @@
                 notes.push(`[${L.dbf}] 부과량검토 반영: 사용량 칸 '${useF.name}' → '${BX.label}', 새 수용가는 원본 뒤에 붙이고, 사용량·일평균 바뀐 값은 수정내역.csv 에 적지 않음`);
             }
             let moved = 0, edited = 0, deleted = 0, added = 0;
+            const only = !!opt.onlyChanged;      // '수정된 것만' (2026-12-22): 바뀐 칸이 있거나 옮기거나 새로 넣은 레코드만, 삭제는 수정내역.csv 에 '(삭제)'
             list.forEach(it => {
-                if (it._deleted || it.deleted) { deleted++; return; }
+                if (it._deleted || it.deleted) {
+                    deleted++;
+                    if (only && String(it.id || '').startsWith(L.pre)) { const i0 = parseInt(String(it.id).slice(L.pre.length), 10) - 1; log.push([L.dbf, it.id, D.by.FTR_IDN && i0 >= 0 && i0 < D.n ? getStr(D, recOf(D, i0), D.by.FTR_IDN) : '', '(삭제)', '', '']); }
+                    return;
+                }
+                const nLog = log.length;
                 const gm = geomOf(L, it);
                 if (!gm) return;
                 let idx = -1;
@@ -316,6 +323,7 @@
                     if (log.length > n0) edited++;
                 }
                 if (it._geomEdited) moved++;
+                if (only && log.length === nLog && !it._geomEdited && !isNewBlock && !isNewBil) return;
                 recs.push(rec);
                 feats.push({ g: gm });
             });
@@ -359,7 +367,7 @@
         const d = new Date();
         const a = document.createElement('a');
         a.href = URL.createObjectURL(blob);
-        a.download = opt.zipName || `김해관망_원본DB형식_${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}.zip`;
+        a.download = opt.zipName || `김해관망_원본DB형식${opt.onlyChanged ? '_수정분' : ''}_${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}.zip`;
         document.body.appendChild(a);
         a.click();
         setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
