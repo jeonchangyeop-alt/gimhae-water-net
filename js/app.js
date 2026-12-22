@@ -3174,7 +3174,62 @@ function consumerAddrOf(cNo) {
     return { road: road || parcel, parcel: parcel && parcel !== road ? parcel : '' };
 }
 window.consumerAddrOf = consumerAddrOf;
-document.addEventListener('billing-layer-changed', () => { _consumerAddrIdx = null; });   // 1.부과량검토에서 수용가 레이어를 바꾸면 다시 색인
+document.addEventListener('billing-layer-changed', () => { _consumerAddrIdx = null; _addrKeyCache = null; });   // 1.부과량검토에서 수용가 레이어를 바꾸면 다시 색인
+document.addEventListener('gis-data-ready', () => {   // 주소는 관망 자료에 들어 있음 → 표를 먼저 열었으면 주소 칸·검색을 다시 맞춤
+    const t = document.getElementById('chargeConsumerTable');
+    if (t && t.offsetParent && consumerChargeData) renderChargeConsumerTable();
+});
+
+/**
+ * 부과량 현황 검색 (2026-12-22): 수용가번호·수용가명·블록 + 도로명·지번 주소.
+ *  - 띄어쓰기를 무시함('외동750' = '외동 750'), 앞의 '경상남도 김해시'와 '번지'는 빼고 찾음
+ *  - 번호가 딱 맞는 주소를 위로('외동 75' → 75, 75-1 다음에 750 …)
+ *  - 붙여서 찾은 것이 없으면 띄어 쓴 낱말이 모두 들어 있는 것('삼계동 아파트')
+ */
+let _addrKeyCache = null;
+const chargeSearchNorm = (t) => String(t || '').toLowerCase().replace(/\s+/g, '');
+function consumerAddrKey(cNo) {
+    if (!_addrKeyCache) _addrKeyCache = new Map();
+    let k = _addrKeyCache.get(cNo);
+    if (k === undefined) {
+        const a = consumerAddrOf(cNo);
+        if (!_consumerAddrIdx) return '';          // 관망 자료가 아직 안 옴
+        k = a ? chargeSearchNorm(a.road) + '|' + chargeSearchNorm(a.parcel) : '';
+        _addrKeyCache.set(cNo, k);
+    }
+    return k;
+}
+function searchChargeConsumers(list, keyword) {
+    const raw = String(keyword || '').trim().toLowerCase();
+    if (!raw) return list;
+    let q = raw.replace(/^(경상남도|경남)\s*김해시\s*/, '').replace(/^김해시\s+/, '').replace(/(\d)\s*번지/g, '$1').trim() || raw;
+    const key = chargeSearchNorm(q), numEnd = /\d$/.test(key);
+    const exact = [], rest = [];
+    list.forEach(c => {
+        const no = String(c.cNo).toLowerCase(), nm = String(c.name || '').toLowerCase(), bl = String(c.block || '').toLowerCase();
+        const ad = consumerAddrKey(c.cNo);
+        const inAddr = ad.includes(key);
+        if (inAddr && numEnd) {
+            for (let i = ad.indexOf(key); i >= 0; i = ad.indexOf(key, i + 1)) {
+                if (!/[\d번]/.test(ad.charAt(i + key.length))) { exact.push(c); return; }
+            }
+        }
+        if (inAddr || no.includes(raw) || no.includes(key) || nm.includes(raw) || bl.includes(raw) || chargeSearchNorm(nm).includes(key)) rest.push(c);
+    });
+    if (exact.length || rest.length) return exact.concat(rest);
+    const words = q.split(/\s+/).filter(Boolean);
+    if (words.length < 2) return [];
+    return list.filter(c => {
+        const ad = '|' + consumerAddrKey(c.cNo), hay = ad + '|' + chargeSearchNorm(c.name) + '|' + chargeSearchNorm(c.block);
+        return words.every(w => {
+            if (!/^\d[\d-]*$/.test(w)) return hay.includes(w);
+            for (let i = ad.indexOf(w); i >= 0; i = ad.indexOf(w, i + 1)) {      // 숫자만 적은 낱말은 주소의 번호와 똑같을 때만(이름 속 숫자는 안 봄)
+                if (!/[\d-]/.test(ad.charAt(i - 1)) && !/\d/.test(ad.charAt(i + w.length))) return true;
+            }
+            return false;
+        });
+    });
+}
 
 function renderChargeConsumerTable() {
     if (!consumerChargeData) return;
@@ -3227,15 +3282,8 @@ function renderChargeConsumerTable() {
         filtered = filtered.filter(c => c.evalType === 'undersized');
     }
 
-    // 5. 키워드 검색 (블록명도 함께 검색 가능)
-    if (chargeSearchKeyword) {
-        filtered = filtered.filter(c => 
-            c.cNo.toLowerCase().includes(chargeSearchKeyword) || 
-            c.name.toLowerCase().includes(chargeSearchKeyword) ||
-            (c.block && c.block.toLowerCase().includes(chargeSearchKeyword)) ||
-            (() => { const a = consumerAddrOf(c.cNo); return !!a && (a.road + ' ' + a.parcel).toLowerCase().includes(chargeSearchKeyword); })()
-        );
-    }
+    // 5. 키워드 검색 (수용가번호·명·블록·주소)
+    if (chargeSearchKeyword) filtered = searchChargeConsumers(filtered, chargeSearchKeyword);
 
     if (badgeEl) {
         const scopeTitle = isAll ? '김해시 전체' : `${currentChargeBlock}`;
@@ -3243,7 +3291,22 @@ function renderChargeConsumerTable() {
     }
 
     if (filtered.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="6" style="padding:40px; text-align:center; color:#94A3B8;">조건에 해당하는 수용가 데이터가 없습니다.</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="6" style="padding:40px; text-align:center; color:#94A3B8;">조건에 해당하는 수용가 데이터가 없습니다.${chargeSearchKeyword && !_consumerAddrIdx ? '<br>주소 자료를 불러오는 중입니다. 다 받으면 주소로도 다시 찾습니다.' : ''}</td></tr>`;
+        // 고른 블록에는 없지만 다른 블록에 있으면 알려 줌
+        const other = chargeSearchKeyword && !isAll ? searchChargeConsumers(getAllConsumerList(), chargeSearchKeyword).length : 0;
+        if (other) {
+            const b = document.createElement('button');
+            b.type = 'button'; b.className = 'dash-btn-sm secondary'; b.style.marginTop = '10px';
+            b.textContent = `김해시 전체에서 ${other.toLocaleString()}건 보기`;
+            b.onclick = () => {
+                currentChargeBlock = 'ALL';
+                const sel = document.getElementById('chargeBlockSelect');
+                if (sel) sel.value = 'ALL';
+                updateChargeSummaryKPI(); renderChargeConsumerTable(); renderChargeDetailPanel();
+            };
+            const td = tbody.querySelector('td');
+            td.appendChild(document.createElement('br')); td.appendChild(b);
+        }
         return;
     }
 
