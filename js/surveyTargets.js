@@ -1634,7 +1634,7 @@
                 </div>`}
                 ${PST ? '' : filterNote(g)}
                 ${g.kind === 'iso' ? '' : `<div class="sv-task-bar"><span style="width:${pct}%"></span><em>${pct}%</em></div>`}
-                ${window.SurveyReport ? `<div class="sv-rep"><button type="button" data-act="rep" data-type="summary" data-i="${i}" title="이 작업의 조서 보기"><i class="fa-solid fa-table-list"></i> 조서</button><button type="button" data-act="rep" data-type="ledger" data-i="${i}" title="이 작업의 대장 보기"><i class="fa-solid fa-book"></i> 대장</button></div>` : ''}
+                ${window.SurveyReport ? `<div class="sv-rep"><button type="button" data-act="rep" data-type="summary" data-i="${i}" title="이 작업의 조서 보기"><i class="fa-solid fa-table-list"></i> 조서</button><button type="button" data-act="rep" data-type="ledger" data-i="${i}" title="이 작업의 대장 보기"><i class="fa-solid fa-book"></i> 대장</button><button type="button" data-act="dl" data-type="shp" data-i="${i}" title="이 작업 전체를 SHP 로 저장 (조서 칸·상태·사진 파일 이름)"><i class="fa-solid fa-map-location-dot"></i> SHP</button><button type="button" data-act="dl" data-type="photo" data-i="${i}" title="이 작업의 현장 사진(근경·원경)을 jpg 로 모아 zip 으로 저장"><i class="fa-solid fa-images"></i> 사진</button></div>` : ''}
                 ${openTasks.has(g.key) ? (g.pz ? `<div class="sv-task-pz">${PS().itemsHtml(g.ids, { task: true })}</div>` : taskItemsHtml(g)) : ''}
             </div>`;
         };
@@ -1706,6 +1706,8 @@
                 });
             } else if (act === 'rep') {
                 el.addEventListener('click', () => window.SurveyReport.open(el.dataset.type, g.key));
+            } else if (act === 'dl') {
+                el.addEventListener('click', () => window.SurveyReport.exportTask(g.key, el.dataset.type, el));   // SHP·사진 내려받기 (2026-12-22)
             } else if (act === 'pa') {
                 el.addEventListener('click', () => { const pr = PS()._state().raw; PS().openInPressure(g.ids.filter(id => pr[id] && pr[id].stats && pr[id].stats.n)); });
             } else if (act === 'del' && g.pz) {

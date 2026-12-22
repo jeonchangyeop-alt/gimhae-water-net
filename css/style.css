@@ -14577,3 +14577,20 @@ body.theme-navy .sv-task-row .sv-rep button { background: #172554; border-color:
 body.acc-gated { overflow: hidden; }
 .df-tbl .acc-tr { grid-template-columns: 1.6fr 1.3fr 64px 1.4fr; }
 @media (max-width: 640px) { .df-tbl .acc-tr { grid-template-columns: 1.3fr 1.2fr; } .df-tbl .acc-tr > span:nth-child(2) { display: inline; } .df-tbl .acc-tr > span:nth-child(3), .df-tbl .acc-tr > span:nth-child(4) { display: none; } }
+/* 클라우드 백업 받기 (js/cloudBackup.js, 2026-12-22) */
+.cb-card { width: min(680px, 100%); }
+.cb-tbl .acc-tr { grid-template-columns: 1fr 120px 72px; }
+.cb-tbl .acc-tr > span:nth-child(3) { text-align: right; color: #475569; }
+.cb-dim { color: #94A3B8; }
+.cb-last { font-size: 12px; color: #475569; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
+.cb-log { background: #F1F5F9; border-radius: 6px; padding: 1px 7px; }
+.cb-log.bad { background: #FEE2E2; color: #B91C1C; }
+.cb-opt { font-size: 12.5px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.cb-opt small { color: #94A3B8; }
+.cb-bad { color: #B91C1C; }
+@media (max-width: 640px) { .cb-tbl .acc-tr { grid-template-columns: 1fr 96px 60px; } .cb-tbl .acc-tr > span:nth-child(2), .cb-tbl .acc-tr > span:nth-child(3) { display: inline; } }
+.sv-rep button { min-width: 0; overflow: hidden; text-overflow: clip; }
+.sv-rep button[data-act="dl"] { flex: 0.85 1 0; border-color: #A7F3D0; background: #ECFDF5; color: #047857; }
+.sv-rep button[data-act="dl"]:hover { background: #059669; border-color: #059669; color: #FFFFFF; }
+.sv-rep { flex-wrap: wrap; }
+.sv-rep button { min-width: 48px; }

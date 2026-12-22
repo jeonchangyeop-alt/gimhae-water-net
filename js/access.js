@@ -301,7 +301,7 @@
             ${!m.verified ? `<p class="svm-note">가입한 이메일로 보낸 인증 메일의 링크를 눌러야 쓸 수 있습니다.</p><div class="acc-row"><button type="button" class="svm-btn primary" id="accVerOk">인증했어요</button><button type="button" class="svm-btn" id="accVerRe">인증 메일 다시 보내기</button></div>` : m.allowed ? '' : `<p class="svm-note">관리자가 이 이메일을 허용 명단에 넣으면 쓸 수 있습니다. ${st.gate ? '' : '(지금은 시험 기간이라 로그인하지 않아도 쓸 수 있습니다.)'}</p>
                 <button type="button" class="svm-btn primary" id="accReq"${req ? ' disabled' : ''}>${req ? '사용 요청을 보냈습니다' : '관리자에게 사용 요청 보내기'}</button>`}
             ${!adminCount() && st.loaded && !st.denied && m.verified ? `<div class="acc-first"><b>아직 관리자가 없습니다.</b><br>이 프로그램을 관리할 분이라면 아래 단추로 첫 관리자가 되세요. 그다음 [사용자 관리]에서 직원을 넣습니다.<button type="button" class="svm-btn primary" id="accFirst">나를 첫 관리자로 등록</button></div>` : ''}
-            <div class="acc-row">${m.admin ? `<button type="button" class="svm-btn" id="accData"><i class="fa-solid fa-cloud-arrow-up"></i> 자료 올리기</button><button type="button" class="svm-btn primary" id="accAdm"><i class="fa-solid fa-users-gear"></i> 사용자 관리${pend ? ` <span class="acc-cnt">${pend}</span>` : ''}</button>` : ''}<button type="button" class="svm-btn" id="accOut"><i class="fa-solid fa-right-from-bracket"></i> 로그아웃</button></div>
+            <div class="acc-row">${m.admin ? `<button type="button" class="svm-btn" id="accData"><i class="fa-solid fa-cloud-arrow-up"></i> 자료 올리기</button><button type="button" class="svm-btn" id="accBackup"><i class="fa-solid fa-box-archive"></i> 백업 받기</button><button type="button" class="svm-btn primary" id="accAdm"><i class="fa-solid fa-users-gear"></i> 사용자 관리${pend ? ` <span class="acc-cnt">${pend}</span>` : ''}</button>` : ''}<button type="button" class="svm-btn" id="accOut"><i class="fa-solid fa-right-from-bracket"></i> 로그아웃</button></div>
             <div class="acc-msg" id="accMsg"></div>`;
         if ($('accReq')) $('accReq').onclick = requestAccess;
         if ($('accVerOk')) $('accVerOk').onclick = recheckVerify;
@@ -309,6 +309,7 @@
         if ($('accFirst')) $('accFirst').onclick = firstAdmin;
         if ($('accData')) $('accData').onclick = () => { closeAccount(); if (window.DataFiles) DataFiles.openAdmin(); };
         if ($('accAdm')) $('accAdm').onclick = () => { closeAccount(); openAdmin(); };
+        if ($('accBackup')) $('accBackup').onclick = () => { closeAccount(); if (window.CloudBackup) CloudBackup.open(); };   // 클라우드 백업 받기 (js/cloudBackup.js, 2026-12-22)
         $('accOut').onclick = logout;
     }
     async function firstAdmin() {

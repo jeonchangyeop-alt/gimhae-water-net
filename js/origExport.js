@@ -7,7 +7,7 @@
  *    개폐 → OFF_CDE·OP/CL·조작날짜, 회전수 → TRO_CNT, 계량기번호·업종 …, 현장 반영은 출처구분 '현장확인', 관망도보완은 관망도보완·보완내용·보완번호)
  *  · 위치 이동은 지금 좌표, 삭제한 시설은 뺌, 현장 추가(반영된 것)는 끝에 붙임. 현장조사 레이어(반영 전)는 넣지 않음
  *  · 바꾼 칸은 zip 안 '수정내역.csv' 에 원본값·내보낸 값으로 정리
- * 원본 DBF: ① 이 기기에 보관한 것(IndexedDB) ② 같은 서버의 data/gimhae_gis_extracted (PC 작업 폴더) ③ 사용자가 고른 '김해(gis).zip' 또는 .dbf
+ * 원본 DBF: ① 이 기기에 보관한 것(IndexedDB) ② 같은 서버의 data/gimhae_gis_extracted (PC 작업 폴더) ③ 클라우드에 올려 둔 'orig_dbf.zip'(js/dataFiles.js, 2026-12-22) ④ 사용자가 고른 '김해(gis).zip' 또는 .dbf
  *  (원본 DB 는 공개 사이트에 올리지 않음 - 보안 매뉴얼 적용 전 결정 보류)
  */
 (function () {
@@ -89,6 +89,17 @@
         for (const n of names) {
             say(`원본 DB 읽는 중… ${n}`);
             out[n] = await idbGet(n) || await fetchLocal(n);
+        }
+        // 클라우드에 올려 둔 원본 DBF 묶음(자료 올리기 'orig_dbf.zip', 로그인한 사람만) → 고르지 않고 바로 씀 (2026-12-22)
+        if (names.some(n => !out[n]) && window.DataFiles && typeof JSZip !== 'undefined') {
+            try {
+                say('원본 DB 받는 중… (클라우드)');
+                const r = await window.DataFiles.get('orig_dbf.zip');
+                if (r && r.ok) {
+                    const zip = await JSZip.loadAsync(await r.arrayBuffer());
+                    for (const n of names) if (!out[n] && zip.files[n + '.dbf']) out[n] = await zip.files[n + '.dbf'].async('arraybuffer');
+                }
+            } catch (e) { console.warn('[원본 DB] 클라우드 묶음을 쓰지 못함', e); }
         }
         const need = names.filter(n => !out[n]);
         if (blankOk && need.includes('부과량자료') && !confirm("원본 '부과량자료.dbf'가 이 기기에 없습니다.\n\n[확인] 원본 김해(gis).zip 또는 .dbf 를 골라 표고·다량수용가 값까지 그대로 넣기 (한 번만)\n[취소] 원본 없이 같은 칸 구성으로 만들기 (표고·다량수용가는 빈칸)")) { out['부과량자료'] = blankBil(); return out; }

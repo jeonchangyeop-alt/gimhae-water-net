@@ -228,6 +228,8 @@
                     <button type="button" class="svm-btn" id="srPrint"><i class="fa-solid fa-print"></i><span> 인쇄</span></button>
                     <button type="button" class="svm-btn" id="srPdf" title="인쇄 창에서 'PDF로 저장'"><i class="fa-solid fa-file-pdf" style="color:#DC2626"></i><span> PDF</span></button>
                     <button type="button" class="svm-btn primary" id="srXlsx" title="조서를 엑셀로 저장"><i class="fa-solid fa-file-excel"></i><span> 엑셀</span></button>
+                    <button type="button" class="svm-btn" id="srShp" title="지금 보이는 항목을 SHP(점, EPSG:5187)로 저장 · 조서 칸 + 상태 + 사진 파일 이름"><i class="fa-solid fa-map-location-dot" style="color:#059669"></i><span> SHP</span></button>
+                    <button type="button" class="svm-btn" id="srPhoto" title="지금 보이는 항목의 현장 사진(근경·원경)을 jpg 로 모아 zip 으로 저장"><i class="fa-solid fa-images" style="color:#7C3AED"></i><span> 사진</span></button>
                     <button type="button" class="svm-x" id="nmRepMin" title="접기/펼치기"><i class="fa-solid fa-window-minimize"></i></button>
                     <button type="button" class="svm-x" id="nmRepClose" title="닫기"><i class="fa-solid fa-xmark"></i></button>
                 </div></div>
@@ -274,6 +276,9 @@
         $('srPrint').onclick = doPrint;
         $('srPdf').onclick = () => { const t = $('nmPdfTip'); t.style.display = 'flex'; setTimeout(() => { t.style.display = 'none'; }, 9000); doPrint(); };
         $('srXlsx').onclick = () => saveXlsx(M, led ? view(M, 'ledger', true) : view(M, 'summary'), $('srXlsx'));
+        const cur = () => (led ? view(M, 'ledger', true) : view(M, 'summary'));
+        $('srShp').onclick = () => saveShp(M, cur(), $('srShp'));
+        $('srPhoto').onclick = () => savePhotos(M, cur(), $('srPhoto'));
         UI().ready(el);
         // 넓은 표를 옆으로 밀어도 제목은 보이는 폭 가운데에
         if (vwObs) vwObs.disconnect();
@@ -399,10 +404,116 @@
         finally { if (btn.isConnected) { btn.disabled = false; btn.innerHTML = old; } }
     }
 
+    // ───────────────────────── SHP·사진 내려받기 (2026-12-22 사용자 요청) ─────────────────────────
+    //  SHP = 조사 대상 점(EPSG:5187, EUC-KR) + 조서 칸 그대로 + 상태·시설ID·사진 파일 이름, 사진 = 근경·원경 jpg 를 zip 으로
+    //  사진 파일 이름은 둘 다 같음('사진/001_VLV-12_근경.jpg') → SHP 의 사진 칸으로 맞춰 볼 수 있음
+    const safe = (t) => String(t).replace(/[\\/:*?"<>|]/g, '_');
+    const phName = (x, s) => `${String(x.no).padStart(3, '0')}_${safe(x.id)}_${s === 'near' ? '근경' : '원경'}.jpg`;
+    const phSlots = (x) => (window.SurveyPhotos && window.SurveyPhotos.slots ? window.SurveyPhotos.slots(x.id) : []);
+    const fileBase = (M, what) => safe(`${ST().KIND[M.kind].name}_${what}_${M.g.name}_${today().replace(/\./g, '-')}`);
+    function shpLayer(M, l) {
+        const C = window.ShpExport, cs = cellsOf(M), used = new Set(), cnt = {};
+        cs.forEach(c => { cnt[c.h] = (cnt[c.h] || 0) + 1; });
+        const uniq = (nm) => { nm = String(nm).replace(/\s+/g, ''); let n = C.cutBytes(nm, 10), k = 1; while (used.has(n)) n = C.cutBytes(nm, 8) + (++k); used.add(n); return n; };
+        const cols = [];
+        M.cols.forEach(([grp, list]) => list.forEach(c => { const h = cnt[c.h] > 1 && /현황\(|급수전/.test(grp) ? '현장' + c.h : c.h; cols.push({ name: uniq(h), label: `${grp} · ${c.p || c.h}`, get: (x) => c.v(x), num: !!c.num }); }));
+        if (hasSt(M) && !cs.some(c => c.h === '조사상태' || c.h === '조사유무')) cols.push({ name: uniq('조사상태'), label: '조사 상태', get: (x) => ST().ST[x.r.st] ? ST().ST[x.r.st].name : '' });
+        cols.push({ name: uniq('작업'), label: '조사 작업 이름', get: () => M.g.name });
+        cols.push({ name: uniq('사진근경'), label: "근경 사진 파일 (같이 받은 사진 zip 의 '사진' 폴더)", get: (x) => (phSlots(x).includes('near') ? phName(x, 'near') : ''), min: 40 });
+        cols.push({ name: uniq('사진원경'), label: '원경 사진 파일', get: (x) => (phSlots(x).includes('far') ? phName(x, 'far') : ''), min: 40 });
+        cols.push({ name: 'FAC_ID', label: '시설 ID (관망도 안 번호)', get: (x) => x.id });
+        // 조서에서 숫자 칸이고 값이 모두 숫자일 때만 숫자로 (관리번호·수용가번호 같은 번호는 글자 그대로)
+        const rows = l.map(x => cols.map(c => { const v = c.get(x); return filled(v) ? String(v) : ''; }));
+        const fields = cols.map((c, i) => {
+            const vs = rows.map(r => r[i]).filter(v => v !== '');
+            const num = c.num && vs.length && vs.every(v => /^-?\d+(\.\d+)?$/.test(v.replace(/,/g, '')) && !/^0\d/.test(v));
+            const dec = num ? Math.min(3, Math.max(0, ...vs.map(v => (v.split('.')[1] || '').length))) : 0;
+            return { name: c.name, label: c.label, type: num ? 'N' : 'C', dec, min: num ? 12 : (c.min || 50) };
+        });
+        const features = l.map((x, ri) => {
+            const p = M.g.pz ? x.r : ST().posOf(x.key, x.r), props = {};
+            fields.forEach((f, i) => { props[f.name] = rows[ri][i]; });
+            return { g: p && isFinite(p.lat) && isFinite(p.lng) ? [p.lat, p.lng] : null, p: props };
+        });
+        return { name: safe(`${ST().KIND[M.kind].name}_${M.g.name}`), type: 'point', fields, features };
+    }
+    async function photoFiles(M, l, say) {
+        const out = [], P = window.SurveyPhotos, todo = l.filter(x => phSlots(x).length);
+        if (!P || !todo.length) return out;
+        let i = 0, done = 0, fail = 0;
+        const run = async () => {
+            while (i < todo.length) {
+                const x = todo[i++];
+                try {
+                    const got = await P.get(x.id);
+                    phSlots(x).forEach(s => { const m = /^data:image\/[\w+.-]+;base64,(.+)$/.exec(got[s] || ''); if (m) out.push({ path: '사진/' + phName(x, s), data: m[1], base64: true, x, s }); else fail++; });
+                } catch (e) { fail++; }
+                say(`사진 받는 중 ${++done}/${todo.length}`);
+            }
+        };
+        await Promise.all(Array.from({ length: Math.min(6, todo.length) }, run));
+        out.fail = fail;
+        out.sort((a, b) => (a.path < b.path ? -1 : 1));
+        return out;
+    }
+    async function busyBtn(btn, fn) {
+        if (!btn || btn.disabled) return;
+        const old = btn.innerHTML, say = (t) => { if (btn.isConnected) btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i><span> ${t}</span>`; };
+        btn.disabled = true; say('만드는 중');
+        try { await fn(say); } catch (e) { console.warn('[조사 내려받기]', e); alert((e && e.message) || '파일을 만들지 못했습니다.'); }
+        finally { if (btn.isConnected) { btn.disabled = false; btn.innerHTML = old; } }
+    }
+    function saveShp(M, l, btn) {
+        return busyBtn(btn, async () => {
+            if (!window.ShpExport) throw new Error('SHP 도구를 불러오지 못했습니다. 새로고침 후 다시 해 주세요.');
+            if (!l.length) throw new Error('내보낼 항목이 없습니다.');
+            const L0 = shpLayer(M, l), noPos = L0.features.filter(f => !f.g).length;
+            await window.ShpExport.download(fileBase(M, 'SHP'), [L0]);
+            if (noPos) alert(`위치를 모르는 ${noPos}건은 SHP 에서 빠졌습니다.`);
+        });
+    }
+    function savePhotos(M, l, btn) {
+        return busyBtn(btn, async (say) => {
+            if (typeof JSZip === 'undefined') throw new Error('압축 도구(JSZip)를 불러오지 못했습니다.');
+            const files = await photoFiles(M, l, say);
+            if (!files.length) throw new Error(files.fail ? '사진을 받지 못했습니다. 잠시 뒤 다시 해 주세요.' : '이 목록에는 현장 사진(근경·원경)이 없습니다.');
+            say('압축하는 중');
+            const zip = new JSZip(), q = (v) => `"${String(v == null ? '' : v).replace(/"/g, '""')}"`;
+            files.forEach(f => zip.file(f.path, f.data, { base64: true }));
+            const byX = new Map();
+            files.forEach(f => { const r = byX.get(f.x) || {}; r[f.s] = f.path.replace(/^사진\//, ''); byX.set(f.x, r); });
+            const csv = ['연번,시설ID,이름,근경,원경'].concat([...byX].map(([x, r]) => [x.no, x.id, optName(M, x).trim(), r.near || '', r.far || ''].map(q).join(',')));
+            zip.file('사진목록.csv', '\uFEFF' + csv.join('\r\n'));
+            const blob = await zip.generateAsync({ type: 'blob' });     // jpg 는 이미 압축돼 있어 그대로 담음
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob); a.download = fileBase(M, '사진') + '.zip';
+            document.body.appendChild(a); a.click(); a.remove();
+            setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+            if (files.fail) alert(`사진 ${files.fail}장은 받지 못해 빠졌습니다. 잠시 뒤 다시 해 보세요.`);
+        });
+    }
+    // 작업 카드의 [SHP]·[사진] (창을 열지 않고 작업 전체)
+    async function exportTask(key, what, btn) {
+        const g = taskOf(key);
+        if (!g) { alert('이 작업을 찾지 못했습니다.'); return; }
+        return busyBtn(btn, async (say) => {
+            say('준비 중');
+            if (g.kind === 'consumer') await Promise.all([CS().ensure(g.name), CS().ensureCharge()]);
+            else if (!g.pz && !attrsOk && window.FacilityEditor && window.FacilityEditor.loadAttrs) { await window.FacilityEditor.loadAttrs(); attrsOk = true; }
+            const keep = st;
+            st = { key, type: 'summary', stf: '', q: '', picked: new Set() };
+            let M;
+            try { M = model(); } finally { st = keep; }
+            if (!M) throw new Error('작업을 읽지 못했습니다.');
+            if (btn) btn.disabled = false;
+            await (what === 'shp' ? saveShp : savePhotos)(M, M.items, btn);
+        });
+    }
+
     // 조사 상태·입력·사진이 바뀌면 열린 창도 다시 (창 안 입력칸에 쓰는 중이면 그대로)
     let rt = 0;
     const later = () => { if (!isOpen()) return; clearTimeout(rt); rt = setTimeout(() => { const a = document.activeElement; if (!isOpen() || (a && a.closest && a.closest('#nmReport') && a.matches('input, select'))) return; render(true); }, 300); };
     ['survey-targets-change', 'consumer-form-change', 'survey-photos-change', 'pz-change'].forEach(e => document.addEventListener(e, later));
     document.addEventListener('survey-mode-change', (e) => { if (!e.detail.on) close(); });
-    window.SurveyReport = { open, close, isOpen, _model: () => model(), _state: () => st, _book: async () => { await window.BlockExcel._load(); const M = model(); return buildBook(M, view(M, 'summary')); } };
+    window.SurveyReport = { open, close, isOpen, exportTask, _shpLayer: (M, l) => shpLayer(M, l || M.items), _model: () => model(), _state: () => st, _book: async () => { await window.BlockExcel._load(); const M = model(); return buildBook(M, view(M, 'summary')); } };
 })();

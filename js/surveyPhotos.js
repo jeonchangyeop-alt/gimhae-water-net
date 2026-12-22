@@ -206,5 +206,6 @@
         };
         document.body.appendChild(el);
     }
-    window.SurveyPhotos = { html, bind, count, put, get, _state: () => ({ meta, cache, busy }), _reset: () => { listening = false; meta = {}; cache.clear(); listen(); } };
+    const slots = (id) => SLOTS.filter(([s]) => metaOf(id)[s]).map(([s]) => s);   // 사진이 있는 칸 (조사 SHP·사진 내려받기)
+    window.SurveyPhotos = { html, bind, count, slots, put, get, _state: () => ({ meta, cache, busy }), _reset: () => { listening = false; meta = {}; cache.clear(); listen(); } };
 })();

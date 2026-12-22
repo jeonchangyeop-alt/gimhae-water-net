@@ -29,7 +29,10 @@
         { name: 'hydrant_elev.json', label: '소화전 표고', url: 'data/hydrant_elev.json?v=20261217A', v: '20261217A' },
         { name: 'supply_extra.json', label: '공급량 외부 자료', url: 'data/supply_extra.json?v=20261221A', v: '20261221A' },
         { name: 'prv_press.json', label: '감압밸브 수압', url: 'data/prv_press.json?v=20261202I', v: '20261202I' },
-        { name: 'ref_tables.json', label: '유수율·목표유수율·계통도 기준', url: 'data/ref_tables.json?v=20261221A', v: '20261221A' }     // js/refData.js
+        { name: 'ref_tables.json', label: '유수율·목표유수율·계통도 기준', url: 'data/ref_tables.json?v=20261221A', v: '20261221A' },    // js/refData.js
+        // 원본 DBF 9개(김해(gis).zip 에서 .dbf 만, 약 6MB) → 3.관망도 '원본 DB 형식'·부과량 SHP 내보내기에서 고르지 않고 씀 (js/origExport.js, 2026-12-22 사용자 요청)
+        //  만들기: data/gimhae_gis_extracted/김해(gis)/*.dbf 를 data/orig_dbf.zip 으로(작업 폴더). [파일 골라서 올리기]에서 김해(gis).zip 을 골라도 됨(.dbf 만 다시 묶음)
+        { name: 'orig_dbf.zip', label: '원본 DB (DBF, 원본 형식 내보내기용)', url: 'data/orig_dbf.zip?v=20261222A', v: '20261222A', lazy: true, bin: true }
     ];
     const byName = (n) => FILES.find((f) => f.name === n);
     const DEV = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
@@ -266,7 +269,8 @@
     async function upload(f, bytes, v, say) {
         const name = f.name, key = keyOf(name), me = window.Access && Access.me();
         if (!me || !me.admin) throw new Error('관리자만 올릴 수 있습니다');
-        try { JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)); } catch (e) { throw new Error('파일 내용이 올바르지 않습니다(JSON 아님)'); }
+        if (f.bin) { if (bytes[0] !== 0x50 || bytes[1] !== 0x4B) throw new Error('zip 파일이 아닙니다'); }
+        else try { JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)); } catch (e) { throw new Error('파일 내용이 올바르지 않습니다(JSON 아님)'); }
         const old = await readOnce(`${MB}/${key}`), h = await sha(bytes);
         if (old && old.sha && old.sha === h) {
             if ((old.v || '') !== (v || '')) await db().ref(`${MB}/${key}/v`).set(v || '');
@@ -291,6 +295,21 @@
         return { m };
     }
 
+    // 김해(gis).zip 등을 고르면 원본 DBF 9개만 다시 묶음 (shp·사진 등은 빼서 작게)
+    const DBF_NAMES = ['상수관로(LM)', '상수관로(LM2)', '급수관로', '밸브류', '부과량자료', '정수장배수지', '가압장', '유량계', '블록경계'];
+    async function dbfZip(file) {
+        if (typeof JSZip === 'undefined') throw new Error('압축 도구(JSZip)를 불러오지 못했습니다');
+        const td = new TextDecoder('euc-kr');
+        const src = await JSZip.loadAsync(file, { decodeFileName: (b) => { try { return new TextDecoder('utf-8', { fatal: true }).decode(b); } catch (e) { return td.decode(b); } } });
+        const out = new JSZip(), got = [];
+        for (const p of Object.keys(src.files)) {
+            const m = p.replace(/\0+$/, '').match(/([^/\\]+)\.dbf$/i);
+            if (m && DBF_NAMES.includes(m[1]) && !got.includes(m[1])) { out.file(m[1] + '.dbf', await src.files[p].async('uint8array')); got.push(m[1]); }
+        }
+        if (!got.length) throw new Error('zip 안에 원본 DBF(' + DBF_NAMES.slice(0, 3).join('·') + ' 등)가 없습니다');
+        return out.generateAsync({ type: 'uint8array', compression: 'DEFLATE', compressionOptions: { level: 6 } });
+    }
+
     let meta = {}, working = false;
     function closeAdmin() { const w = $('dfWrap'); if (w && !working) { w.remove(); document.removeEventListener('keydown', onEsc, true); } }
     function onEsc(e) { if (e.key === 'Escape' && $('dfWrap')) { e.preventDefault(); e.stopPropagation(); closeAdmin(); } }
@@ -308,7 +327,7 @@
             <div class="svm-body">
                 <p class="svm-note">자료 파일은 공개 사이트에 두지 않고 클라우드에만 둡니다. 자료를 고쳤으면 [파일 골라서 올리기]에서 작업 폴더의 <b>data</b> 폴더에 있는 같은 이름의 파일을 고르세요.</p>
                 <div class="acc-tbl df-tbl" id="dfList"><div class="acc-empty">클라우드 자료를 확인하는 중…</div></div>
-                <div class="acc-row"><button type="button" class="svm-btn primary" id="dfAll" disabled${SITE ? '' : ' hidden'}>data 폴더 자료를 클라우드로 올리기</button><button type="button" class="svm-btn${SITE ? '' : ' primary'}" id="dfPick" disabled>파일 골라서 올리기</button><input type="file" id="dfFile" accept=".json" multiple hidden></div>
+                <div class="acc-row"><button type="button" class="svm-btn primary" id="dfAll" disabled${SITE ? '' : ' hidden'}>data 폴더 자료를 클라우드로 올리기</button><button type="button" class="svm-btn${SITE ? '' : ' primary'}" id="dfPick" disabled>파일 골라서 올리기</button><input type="file" id="dfFile" accept=".json,.zip" multiple hidden></div>
                 <div class="acc-msg" id="dfMsg"></div>
             </div></div>`;
         document.body.appendChild(w);
@@ -320,10 +339,10 @@
         $('dfPick').onclick = () => $('dfFile').click();
         $('dfFile').onchange = (e) => {
             const got = new Map(), bad = [];
-            Array.from(e.target.files).forEach((x) => { const f = byName(x.name); if (f) got.set(f, x); else bad.push(x.name); });
+            Array.from(e.target.files).forEach((x) => { const f = byName(x.name) || (/\.zip$/i.test(x.name) ? byName('orig_dbf.zip') : null); if (f) got.set(f, x); else bad.push(x.name); });
             e.target.value = '';
             if (bad.length) { say('쓰지 않는 이름의 파일입니다: ' + bad.join(', '), true); return; }
-            if (got.size && confirm(`${[...got.keys()].map((f) => f.label).join(', ')}\n\n고른 파일로 클라우드 자료를 바꿀까요? 모든 사람에게 적용됩니다.`)) work([...got.keys()], async (f) => new Uint8Array(await got.get(f).arrayBuffer()), () => '');
+            if (got.size && confirm(`${[...got.keys()].map((f) => f.label).join(', ')}\n\n고른 파일로 클라우드 자료를 바꿀까요? 모든 사람에게 적용됩니다.`)) work([...got.keys()], async (f) => (f.bin ? dbfZip(got.get(f)) : new Uint8Array(await got.get(f).arrayBuffer())), () => '');
         };
         await reload();
     }
