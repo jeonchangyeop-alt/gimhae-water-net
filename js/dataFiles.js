@@ -220,7 +220,7 @@
         if (c) return c.res;
         if (r && r.status !== 404 && r.status !== 403) return r;
         // 클라우드에서만 받을 수 있음 → 로그인·허용을 기다림
-        const rec = await (busy[name] || (busy[name] = whenAllowed().then(() => download(name, (a, n) => tip(name, a, n))).finally(() => { delete busy[name]; })));
+        const rec = await (busy[name] || (busy[name] = whenAllowed().then(() => download(name, (a, n) => { tip(name, a, n); if (opt.onPart) opt.onPart(a, n); })).finally(() => { delete busy[name]; })));
         if (!rec) return new Response('null', { status: 404 });
         if (name === FILES[0].name) setFlag(true);
         return gunzip(rec.gz);

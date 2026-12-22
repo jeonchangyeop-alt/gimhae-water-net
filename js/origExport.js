@@ -65,13 +65,13 @@
         for (const k of Object.keys(got)) await idbPut(k, got[k]);
         return got;
     }
-    function pickFiles(need) {
+    function pickFiles(need, why) {
         return new Promise(res => {
             const inp = document.createElement('input');
             inp.type = 'file'; inp.multiple = true; inp.accept = '.zip,.dbf';
             inp.onchange = () => res([...inp.files]);
             inp.addEventListener('cancel', () => res([]));
-            alert(`원본 DB(DBF)가 이 기기에 없습니다: ${need.join(', ')}\n원본 '김해(gis).zip' 또는 해당 .dbf 파일을 골라 주세요.\n(한 번 고르면 이 기기에 보관해 다음부터는 묻지 않습니다)`);
+            alert(`원본 DB(DBF)가 이 기기에 없습니다: ${need.join(', ')}\n원본 '김해(gis).zip' 또는 해당 .dbf 파일을 골라 주세요.\n(한 번 고르면 이 기기에 보관해 다음부터는 묻지 않습니다)${why ? `\n\n※ 클라우드에서 받지 못한 이유: ${why}` : ''}`);
             inp.click();
         });
     }
@@ -91,20 +91,26 @@
             out[n] = await idbGet(n) || await fetchLocal(n);
         }
         // 클라우드에 올려 둔 원본 DBF 묶음(자료 올리기 'orig_dbf.zip', 로그인한 사람만) → 고르지 않고 바로 씀 (2026-12-22)
+        let cloudWhy = '';
         if (names.some(n => !out[n]) && window.DataFiles && typeof JSZip !== 'undefined') {
             try {
                 say('원본 DB 받는 중… (클라우드)');
-                const r = await window.DataFiles.get('orig_dbf.zip');
-                if (r && r.ok) {
+                const r = await window.DataFiles.get('orig_dbf.zip', { onPart: (a, n) => say(`원본 DB 받는 중… (클라우드 ${Math.round(a / n * 100)}%)`) });
+                if (!r || !r.ok) cloudWhy = r && r.status === 404 ? '클라우드에 원본 DB 가 없습니다 (관리자 [자료 올리기])' : '받기 실패 (HTTP ' + (r && r.status) + ')';
+                else {
+                    say('원본 DB 푸는 중…');
                     const zip = await JSZip.loadAsync(await r.arrayBuffer());
-                    for (const n of names) if (!out[n] && zip.files[n + '.dbf']) out[n] = await zip.files[n + '.dbf'].async('arraybuffer');
+                    const inZip = Object.keys(zip.files).map(p => p.replace(/\0+$/, '')), find = (n) => Object.keys(zip.files).find(p => p.replace(/\0+$/, '').normalize('NFC').split('/').pop() === (n + '.dbf').normalize('NFC'));
+                    for (const n of names) { const p = !out[n] && find(n); if (p) out[n] = await zip.files[p].async('arraybuffer'); }
+                    const left = names.filter(n => !out[n]);
+                    if (left.length) cloudWhy = `받은 묶음에 ${left.join(', ')} 이(가) 없습니다 (묶음 안: ${inZip.slice(0, 10).join(', ') || '비어 있음'})`;
                 }
-            } catch (e) { console.warn('[원본 DB] 클라우드 묶음을 쓰지 못함', e); }
+            } catch (e) { console.warn('[원본 DB] 클라우드 묶음을 쓰지 못함', e); cloudWhy = (e && e.message) || String(e); }
         }
         const need = names.filter(n => !out[n]);
         if (blankOk && need.includes('부과량자료') && !confirm("원본 '부과량자료.dbf'가 이 기기에 없습니다.\n\n[확인] 원본 김해(gis).zip 또는 .dbf 를 골라 표고·다량수용가 값까지 그대로 넣기 (한 번만)\n[취소] 원본 없이 같은 칸 구성으로 만들기 (표고·다량수용가는 빈칸)")) { out['부과량자료'] = blankBil(); return out; }
         if (need.length) {
-            const files = await pickFiles(need);
+            const files = await pickFiles(need, cloudWhy);
             if (files.length) Object.assign(out, await fromFiles(files, need));
         }
         return out;
