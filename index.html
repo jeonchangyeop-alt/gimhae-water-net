@@ -43,8 +43,9 @@
         ]);
     </script>
     <!-- 커스텀 스타일 -->
-    <link rel="stylesheet" href="css/style.css?v=20261222D">
+    <link rel="stylesheet" href="css/style.css?v=20261223A">
     <link rel="stylesheet" href="css/chargeReview.css?v=20261216B">
+    <link rel="stylesheet" href="css/monthlyReport.css?v=20261223A">
 </head>
 <body>
 
@@ -137,6 +138,12 @@
             <button class="nav-single-btn" id="btnMenuStandards" title="기준 및 근거 AI 어시스턴트 (노트북LM 방식)">
                 <i class="fa-solid fa-book-bookmark"></i>
                 <span class="nav-num">10. </span><span>기준 및 근거</span>
+            </button>
+
+            <!-- 대메뉴 11: 월간공정보고 (지정한 폴더에 한글 보고서 만들기, js/monthlyReport.js) -->
+            <button class="nav-single-btn" id="btnMenuMonthly" title="월간공정보고: 폴더를 지정하면 그 달 한글 보고서를 만들어 줌">
+                <i class="fa-solid fa-file-lines"></i>
+                <span class="nav-num">11. </span><span>월간공정보고</span>
             </button>
         </div>
 
@@ -2820,6 +2827,8 @@
     </div>
 
     <!-- ============================================================= -->
+    <!-- 뷰 11: [11. 월간공정보고] (내용은 js/monthlyReport.js 가 처음 열 때 만듦)   -->
+    <div id="monthlyReportViewContainer" class="main-viewport-container" style="display:none;"></div>
     <!-- 뷰 10: [10. 기준 및 근거] 노트북LM 방식 소스 기반 AI 어시스턴트 -->
     <!-- ============================================================= -->
     <div id="standardsViewContainer" class="main-viewport-container" style="display:none;">
@@ -3373,7 +3382,9 @@
 <script src="js/elevPick.js?v=20261221A"></script>
 <script src="js/chargeReview.js?v=20261222A"></script>
 <script src="js/blockExcel.js?v=20261220A"></script>
-<script src="js/app.js?v=20261222B"></script>
+<script src="js/hwpDoc.js?v=20261223A"></script>
+<script src="js/monthlyReport.js?v=20261223A"></script>
+<script src="js/app.js?v=20261223A"></script>
 
 <script>
     // 카카오톡 인앱 브라우저 감지 시 안내 및 크롬 전환

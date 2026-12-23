@@ -14614,3 +14614,9 @@ body.acc-readonly #btnFieldAdd { display: none !important; }
 .acc-ro-toast i { color: #FBBF24; }
 #accAddRole { min-width: 160px; }
 .gx-only { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: 12.5px; margin: 6px 0 2px; } .gx-only small { color: #64748B; } .gx-only input:disabled + b { opacity: .45; }
+
+/* 11번 메뉴가 늘어난 만큼 위쪽 단추 여백을 줄여 줄 길이를 예전과 같게 (2026-12-23) */
+@media (min-width: 769px) and (min-height: 541px) and (max-width: 2100px) {
+    .top-navbar .header-left-group { gap: 5px; }
+    .top-navbar .nav-single-btn, .top-navbar .nav-dropbtn { padding: 7px 8px; gap: 4px; }
+}

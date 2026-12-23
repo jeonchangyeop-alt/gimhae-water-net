@@ -170,6 +170,7 @@ function switchMainView(viewType, subTab = 'dash-overview') {
         'PRESSURE': document.getElementById('pressureViewContainer'),
         'BLOCK_MAP': document.getElementById('blockMapViewContainer'),
         'SCHEDULE': document.getElementById('scheduleViewContainer'),
+        'MONTHLY_REPORT': document.getElementById('monthlyReportViewContainer'),
         'ADMIN_MODE': document.getElementById('adminModeViewContainer'),
         'STANDARDS': document.getElementById('standardsViewContainer')
     };
@@ -190,6 +191,7 @@ function switchMainView(viewType, subTab = 'dash-overview') {
         'PRESSURE': document.getElementById('btnMenuPressure'),
         'BLOCK_MAP': document.getElementById('btnMenuBlockMap'),
         'SCHEDULE': document.getElementById('btnMenuSchedule'),
+        'MONTHLY_REPORT': document.getElementById('btnMenuMonthly'),
         'ADMIN_MODE': document.getElementById('btnMenuAdmin'),
         'STANDARDS': document.getElementById('btnMenuStandards')
     };
@@ -319,6 +321,14 @@ function switchMainView(viewType, subTab = 'dash-overview') {
             badge.textContent = '9. 일정표 모드';
             badge.style.background = 'rgba(139, 92, 246, 0.18)';
             badge.style.color = '#7C3AED';
+        }
+    } else if (viewType === 'MONTHLY_REPORT') {
+        // 11. 월간공정보고 (js/monthlyReport.js, 2026-12-23)
+        if (window.MonthlyReport) window.MonthlyReport.onShow();
+        if (badge) {
+            badge.textContent = '11. 월간공정보고';
+            badge.style.background = 'rgba(16, 185, 129, 0.18)';
+            badge.style.color = '#047857';
         }
     } else if (viewType === 'ADMIN_MODE') {
         if (badge) {
@@ -3844,7 +3854,8 @@ function calcYieldBlockSeries(blockName) {
  * - 유수율: (부과량 / 공급량) * 100
  * - 야간최소유량: 0초과 10,000미만 평균(nightMin)
  */
-function computeDynamicYieldSeries(blockName) {
+// months 를 주면 리포트 달 목록 대신 그 달들만 계산 (11.월간공정보고: 리포트에 아직 없는 달도 같은 식으로)
+function computeDynamicYieldSeries(blockName, months) {
     if (!window.GlobalWaterData) return null;
 
     const isSpecial = blockName.includes('배수지') || blockName.includes('정수장');
@@ -3852,10 +3863,11 @@ function computeDynamicYieldSeries(blockName) {
     const billed = [];
     const yields = [];
     const mnf = [];
+    const rawSupply = [], rawBilled = [], supplyDays = [];   // 반올림 전 일평균과 쓴 날 수 (월 합계용)
     const covered = [];   // 그 달에 일자료(0·마이너스 포함)가 있었던 날 수 - 0 이면 검증값으로 대신함
 
     const calculateAll = () => {
-        YIELD_REPORT_MONTHS.forEach(m => {
+        (months || YIELD_REPORT_MONTHS).forEach(m => {
             const mMatch = m.label.match(/(\d+)년\s+(\d+)월/);
             if (!mMatch) {
                 supply.push(null); billed.push(null); yields.push(null); mnf.push(null); covered.push(0);
@@ -3908,10 +3920,11 @@ function computeDynamicYieldSeries(blockName) {
             const nmfVal = nmfCount > 0 ? parseFloat((nmfSum / nmfCount).toFixed(1)) : null;
 
             // 2. 부과량(급수량) 계산
-            let billVal = null;
+            let billVal = null, billRaw = null;
             if (window.getEffectiveCharge) {
                 const chgRes = window.getEffectiveCharge(m.label, blockName);
                 if (chgRes && typeof chgRes.avg === 'number' && chgRes.avg > 0) {
+                    billRaw = chgRes.avg;
                     billVal = Math.round(chgRes.avg);
                 }
             }
@@ -3927,6 +3940,7 @@ function computeDynamicYieldSeries(blockName) {
             yields.push(yieldVal);
             mnf.push(nmfVal);
             covered.push(cov);
+            rawSupply.push(sCount > 0 ? sSum / sCount : null); rawBilled.push(billRaw); supplyDays.push(sCount);
         });
     };
 
@@ -3936,7 +3950,7 @@ function computeDynamicYieldSeries(blockName) {
         calculateAll();
     }
 
-    return { supply, billed, yield: yields, mnf, covered };
+    return { supply, billed, yield: yields, mnf, covered, rawSupply, rawBilled, supplyDays };
 }
 
 /**
@@ -6116,6 +6130,10 @@ function initUIEvents() {
             switchMainView('STANDARDS');
         });
     }
+
+    // [대메뉴 11: 월간공정보고]
+    const btnMenuMonthly = document.getElementById('btnMenuMonthly');
+    if (btnMenuMonthly) btnMenuMonthly.addEventListener('click', () => switchMainView('MONTHLY_REPORT'));
 
     // 관리자 모드 내부의 '기초자료 배포 센터 열기' 버튼 연동
     const btnAdminLaunchBaseData = document.getElementById('btnAdminLaunchBaseData');
