@@ -1038,8 +1038,10 @@
     function toast(t) {
         let e = $('crToast'); if (e) e.remove();
         e = document.createElement('div'); e.id = 'crToast'; e.textContent = t;
-        document.querySelector('#mapViewContainer .main-content').appendChild(e);
-        setTimeout(() => e.remove(), 2600);
+        const mc = document.querySelector('#mapViewContainer .main-content'), hid = !mc || !mc.offsetParent;
+        if (hid) e.className = 'cr-over';           // 지도 화면이 아니면(관리자 창) 창 위에 띄움
+        (hid ? document.body : mc).appendChild(e);
+        setTimeout(() => e.remove(), hid ? 6000 : 2600);
     }
     // 지도에서 네모로 고르기: 지도 위 투명 판에서 끌기 (휠 확대는 그대로, Shift = 더하기, Ctrl = 빼기)
     let rectOn = false, rectEl = null;
@@ -1382,11 +1384,18 @@
     // 유수율분석 부과량 월 이름 = 파일 달의 한 달 전 사용분 (baseData.js readChargeFile 과 같음: 2612 → '26년 11월')
     const chargeKey = (ym) => { let y = +ym.slice(2, 4), m = +ym.slice(5) - 1; if (!m) { m = 12; y--; } return `${y}년 ${m}월`; };
     const wm = (b) => (window.BaseData && window.BaseData.wmBlockName ? window.BaseData.wmBlockName(b) : b);
+    /** 파일의 블록명 칸 그대로 더한 블록별 부과량 (cs = 엑셀 읽기 도구의 sums) */
+    function fileBlocks(cs, days) {
+        const o = {};
+        cs.forEach(([b, u]) => { const w = wm(b), k = !w || w === 'null' || w === 'undefined' ? '비어있음' : w; (o[k] = o[k] || { usage: 0, avg: 0 }).usage += u; });
+        Object.values(o).forEach(v => { v.avg = v.usage / days; });
+        return o;
+    }
     /** 블록별 부과량 {블록:{usage, avg}} */
     function chargeBlocks(cb) {
+        if (cb !== 'map') return fileBlocks(W.cs, W.days);
         const o = {}, add = (b, u) => { (o[b] = o[b] || { usage: 0, avg: 0 }).usage += u; };
-        if (cb !== 'map') W.cs.forEach(([b, u]) => { const k = wm(b); add(!k || k === 'null' || k === 'undefined' ? '비어있음' : k, u); });
-        else {
+        {
             // 관망도 블록명 → 지금까지 쓰던 부과자료 이름 (같은 이름이 있으면 그대로, 없으면 그 블록 수용가의 엑셀 이름 중 가장 많은 것)
             const G = window.GlobalWaterData || {}, known = new Set();
             Object.values(G.chargeData || {}).forEach(m => Object.keys(m || {}).forEach(k => known.add(k)));
@@ -1408,16 +1417,23 @@
     }
     const sumU = (o) => Object.values(o || {}).reduce((t, v) => t + (v.usage || 0), 0);
     /** 블록별 확인표: 앞 달 · (이미 있으면) 같은 달 · 이번 */
-    function chargeCheck(cb) {
-        const G = (window.GlobalWaterData || {}).chargeData || {}, key = chargeKey(W.ym), y0 = `${W.ym}-01`, d = new Date(Date.UTC(+y0.slice(0, 4), +y0.slice(5, 7) - 2, 1));
+    const chargeCheck = (cb) => checkOf(W.ym, chargeBlocks(cb));
+    function checkOf(ym, now) {
+        const G = (window.GlobalWaterData || {}).chargeData || {}, key = chargeKey(ym), y0 = `${ym}-01`, d = new Date(Date.UTC(+y0.slice(0, 4), +y0.slice(5, 7) - 2, 1));
         const pk = chargeKey(`${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`);
-        const now = chargeBlocks(cb), prev = G[pk] || null, same = G[key] || null;
+        const prev = G[pk] || null, same = G[key] || null;
         const rows = [...new Set([...Object.keys(now), ...Object.keys(prev || {})])].map(b => {
             const n = (now[b] || {}).usage || 0, p0 = prev ? (prev[b] || {}).usage || 0 : null, sm = same ? (same[b] || {}).usage || 0 : null;
             const pct = p0 ? (n - p0) / p0 * 100 : null;
             return { b, n, p: p0, s: sm, pct, warn: prev && (!p0 !== !n || (pct !== null && Math.abs(pct) >= 30 && Math.abs(n - p0) > 300)) };
         }).sort((a, b) => (b.warn ? 1 : 0) - (a.warn ? 1 : 0) || a.b.localeCompare(b.b, 'ko', { numeric: true }));
         return { key, pk, now, prev, same, rows, total: sumU(now), pTotal: prev ? sumU(prev) : null, sTotal: same ? sumU(same) : null };
+    }
+    function checkHtml(k) {
+        const nW = k.rows.filter(x => x.warn).length, r0 = (v) => num(Math.round(v)), warn = (t) => `<div class="cr-warn">${t}</div>`;
+        return `<div class="svm-note">합계 <b>${r0(k.total)}m³</b>${k.prev ? ` · 앞 달(${esc(k.pk)}) ${r0(k.pTotal)}m³ (${((k.total - k.pTotal) / k.pTotal * 100).toFixed(1)}%)` : ` · 앞 달(${esc(k.pk)}) 자료 없음`}</div>
+            ${k.same ? warn(`${esc(k.key)} 자료가 이미 있습니다 (합계 ${r0(k.sTotal)}m³). 올리면 이번 내용으로 바뀝니다.`) : ''}
+            <details class="ca-tb"><summary>블록별 확인 (${num(k.rows.length)}개${nW ? ` · <b>크게 다른 블록 ${nW}개</b>` : ''})</summary><div><table><tr><th>블록</th><th>${esc(k.pk)}</th>${k.same ? `<th>지금 ${esc(k.key)}</th>` : ''}<th>이번</th><th>변화</th></tr>${k.rows.map(x => `<tr class="${x.warn ? 'w' : ''}"><td>${esc(x.b)}</td><td>${x.p === null ? '-' : r0(x.p)}</td>${k.same ? `<td>${r0(x.s)}</td>` : ''}<td>${r0(x.n)}</td><td>${x.pct === null ? '-' : x.pct.toFixed(0) + '%'}</td></tr>`).join('')}</table></div></details>`;
     }
     function openApply() {
         const c = counts(), was = layerName(), to = layerNameOf(W.ym);
@@ -1441,12 +1457,7 @@
             <div class="cs-msg bad" id="caMsg"></div></div>
             <div class="svm-foot"><button type="button" class="svm-btn" id="caNo">취소</button><button type="button" class="svm-btn primary" id="caGo">올리기</button></div></div>`;
         document.body.appendChild(bk);
-        const chk = () => {
-            const k = chargeCheck($('caCb').value), nW = k.rows.filter(x => x.warn).length, r0 = (v) => num(Math.round(v));
-            $('caChk').innerHTML = `<div class="svm-note">합계 <b>${r0(k.total)}m³</b>${k.prev ? ` · 앞 달(${esc(k.pk)}) ${r0(k.pTotal)}m³ (${((k.total - k.pTotal) / k.pTotal * 100).toFixed(1)}%)` : ` · 앞 달(${esc(k.pk)}) 자료 없음`}</div>
-                ${k.same ? w(`${esc(k.key)} 자료가 이미 있습니다 (합계 ${r0(k.sTotal)}m³). 올리면 이번 내용으로 바뀝니다.`) : ''}
-                <details class="ca-tb"><summary>블록별 확인 (${num(k.rows.length)}개${nW ? ` · <b>크게 다른 블록 ${nW}개</b>` : ''})</summary><div><table><tr><th>블록</th><th>${esc(k.pk)}</th>${k.same ? `<th>지금 ${esc(k.key)}</th>` : ''}<th>이번</th><th>변화</th></tr>${k.rows.map(x => `<tr class="${x.warn ? 'w' : ''}"><td>${esc(x.b)}</td><td>${x.p === null ? '-' : r0(x.p)}</td>${k.same ? `<td>${r0(x.s)}</td>` : ''}<td>${r0(x.n)}</td><td>${x.pct === null ? '-' : x.pct.toFixed(0) + '%'}</td></tr>`).join('')}</table></div></details>`;
-        };
+        const chk = () => { $('caChk').innerHTML = checkHtml(chargeCheck($('caCb').value)); };
         chk(); $('caCb').onchange = () => { W.cb = $('caCb').value; saveDraft(); chk(); };
         $('caX').onclick = $('caNo').onclick = () => bk.remove();
         $('caGo').onclick = async () => {
@@ -1675,13 +1686,98 @@
         if (typeof window.switchMainView === 'function') window.switchMainView('CHARGE_REVIEW');
         openSetup(file);
     }
+    // ───────────────────────── 유수율분석에만 올리기 (2026-12-23 사용자 요청) ─────────────────────────
+    // 관리자 '기초자료 관리' 2-1번. 파일의 소블럭 칸 그대로 더해 유수율 부과량 한 달만 바꿈.
+    // 관망도 레이어·블록경계·이 화면의 검토 내용(W, fixes, 보관한 칸 이름)은 읽지도 고치지도 않음
+    const YF = [{ k: 'blk', n: '소블럭' }, { k: 'use', n: '사용량(부과량)' }];
+    async function openYieldOnly(file) {
+        if (!file) return;
+        if (!/\.(xlsx|xlsm|xls|csv)$/i.test(file.name)) { alert('엑셀(.xlsx · .xls) 또는 .csv 파일을 골라 주세요.'); return; }
+        const old = $('cyBox'); if (old) old.remove();
+        const bk = document.createElement('div');
+        bk.id = 'cyBox'; bk.className = 'svm-backdrop cy-back';
+        bk.innerHTML = `<div class="svm-card cr-apply"><div class="svm-head"><b><i class="fa-solid fa-chart-line"></i> 유수율분석에만 올리기</b><button type="button" class="svm-x" id="cyX">×</button></div>
+            <div class="svm-body"><div class="svm-note"><b>${esc(file.name)}</b><br>파일의 소블럭 그대로 더합니다. 관망도 지도와 1.부과량검토는 바뀌지 않습니다.</div><div id="cyMap"></div><div id="cyChk"></div>
+            <div class="svm-row"><span class="svm-lbl">올리는 사람</span><input class="svm-input" id="cyBy" placeholder="이름"></div><div class="cs-msg" id="cyMsg"></div></div>
+            <div class="svm-foot"><button type="button" class="svm-btn" id="cyNo">취소</button><button type="button" class="svm-btn" id="cyView" disabled title="클라우드에 올리지 않고 이 컴퓨터 화면에서만 확인">이 화면에서 먼저 보기</button><button type="button" class="svm-btn primary" id="cyGo" disabled>유수율에 올리기</button></div></div>`;
+        document.body.appendChild(bk);
+        try { $('cyBy').value = localStorage.getItem('last_surveyor_name') || ''; } catch (e) {}
+        const live = () => document.body.contains(bk), say = (t, bad) => { if (live()) { $('cyMsg').textContent = t || ''; $('cyMsg').classList.toggle('bad', !!bad); } };
+        let info = null, map = null, cs = null, rd = null, seq = 0, sending = false;
+        const close = () => { if (sending) return; bk.remove(); if (rd) rd.end(); if (reader === rd) reader = null; };
+        $('cyX').onclick = $('cyNo').onclick = close;
+        const ready = (v) => { $('cyView').disabled = $('cyGo').disabled = !v; };
+        const now = () => fileBlocks(cs, +$('cyDays').value || daysOf($('cyYm').value));
+        const check = () => {
+            const ym = $('cyYm').value, ok = !!cs && /^\d{4}-\d{2}$/.test(ym);
+            ready(ok);
+            if (!ok) { $('cyChk').innerHTML = ''; if (cs) say('기준 월을 골라 주세요.', true); return; }
+            const k = checkOf(ym, now()), no = cs.filter(x => !wm(x[0])), n = no.reduce((t, x) => t + x[2], 0), u = no.reduce((t, x) => t + x[1], 0);
+            $('cyChk').innerHTML = `<div class="svm-note"><b>${esc(k.key)}</b> 사용분으로 들어갑니다.</div>${checkHtml(k)}${n ? `<div class="cr-warn">소블럭이 빈 수용가가 ${num(n)}곳(${num(Math.round(u))}m³) 있습니다. 어느 블록에도 들어가지 않습니다.</div>` : ''}`;
+        };
+        const sum = async () => {
+            const my = ++seq; cs = null; ready(false); $('cyChk').innerHTML = '';
+            const miss = YF.filter(f => !(map[f.k] >= 0)).map(f => f.n);
+            if (miss.length) { say(`${miss.join(', ')} 칸을 골라 주세요.`, true); return; }
+            say('더하는 중…');
+            try { const r = await rd.call('sums', info.sheet, map); if (my !== seq || !live()) return; cs = r; say(''); check(); }
+            catch (e) { if (my === seq) say(e.message, true); }
+        };
+        const draw = () => {
+            const kind = monthKinds(info.cols), ym = ymFrom(info.cols, map.use, file.name);
+            $('cyMap').innerHTML = `<div class="cs-line">시트 <select class="svm-input" id="cySheet" style="width:auto">${info.sheets.map(x => `<option ${x === info.sheet ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select> <b>${num(info.count)}</b>줄</div>
+                <div class="cs-grid">${YF.map(f => `<label class="cs-f"><span>${f.n}</span><select class="svm-input" data-y="${f.k}"><option value="-1">선택 안 함</option>${info.cols.map(c => `<option value="${c.i}" ${map[f.k] === c.i ? 'selected' : ''}>${colLet(c.i)}열 ${esc(c.h)}${kind.has(c.i) ? ` ${kind.get(c.i)}` : ''}</option>`).join('')}</select></label>`).join('')}</div>
+                <div class="cs-line">기준 월 <input type="month" class="svm-input" id="cyYm" value="${ym}" style="width:150px"> 일평균 일수 <input type="number" class="svm-input" id="cyDays" min="1" max="62" value="${daysOf(ym)}" style="width:64px" title="검침 기간(전전월 16일~전월 15일) 일수"></div>`;
+            $('cySheet').onchange = async () => { say('시트 읽는 중…'); ready(false); try { info = { ...info, ...(await rd.call('info', $('cySheet').value)) }; map = guessCols(info.cols); draw(); } catch (e) { say(e.message, true); } };
+            $('cyMap').querySelectorAll('[data-y]').forEach(x => { x.onchange = () => { map[x.dataset.y] = +x.value; if (x.dataset.y === 'use') { const y = ymFrom(info.cols, map.use, file.name); if (y) { $('cyYm').value = y; $('cyDays').value = daysOf(y); } } sum(); }; });
+            $('cyYm').onchange = () => { $('cyDays').value = daysOf($('cyYm').value); check(); };
+            $('cyDays').onchange = check;
+            sum();
+        };
+        $('cyView').onclick = () => {
+            const key = chargeKey($('cyYm').value);
+            try { window.BaseData.stageCharge(key, now(), file.name); } catch (e) { say(e.message, true); return; }
+            close(); toast(`${key} 부과량을 이 화면에 넣었습니다. 유수율분석에서 확인한 뒤 [부과량만 배포]를 누르면 모두에게 올라갑니다.`);
+        };
+        $('cyGo').onclick = async () => {
+            const nm = S($('cyBy').value), key = chargeKey($('cyYm').value);
+            if (!nm) { say('이름을 입력해 주세요.', true); return; }
+            try { localStorage.setItem('last_surveyor_name', nm); } catch (e) {}
+            sending = true; ready(false); say('유수율분석에 올리는 중…');
+            try {
+                window.BaseData.stageCharge(key, now(), file.name);
+                const r = await window.BaseData.deploy(['charge'], { noConfirm: true });
+                sending = false;
+                if (!r || !r.ok) throw new Error((r && r.err) || '클라우드에 저장하지 못했습니다.');
+                close(); toast(`${key} 부과량을 유수율분석에 올렸습니다.`);
+            } catch (e) { sending = false; ready(true); say(`올리지 못했습니다: ${e.message} (이 화면에만 들어가 있습니다)`, true); }
+        };
+        say('파일 읽는 중… (큰 파일은 10초 안팎)');
+        try {
+            const csv = /\.csv$/i.test(file.name), buf = await file.arrayBuffer();
+            let got;
+            try { rd = startReader(); got = await rd.call('open', buf, csv); }
+            catch (e) { console.warn('[ChargeReview] 작업자 대신 화면에서 읽음:', e); rd = reader = directReader(); got = await rd.call('open', buf, csv); }
+            if (!live()) { rd.end(); return; }
+            if (!got.cols.length) { say('파일에서 칸 이름을 찾지 못했습니다.', true); return; }
+            info = got; map = guessCols(info.cols); draw();
+        } catch (e) { say(`파일을 읽지 못했습니다: ${e.message}`, true); }
+    }
+    function bindYieldOnly() {
+        const inp = $('fileYieldInput'), dz = $('dropZoneYield');
+        const go = (l) => { const f = [...(l || [])].filter(x => !/^~\$/.test(x.name)); if (inp) inp.value = ''; if (f.length > 1) alert('한 번에 한 달씩 올립니다. 첫 파일만 엽니다: ' + f[0].name); if (f[0]) openYieldOnly(f[0]); };
+        if (inp) inp.addEventListener('change', () => go(inp.files));
+        if (dz) ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(ev => dz.addEventListener(ev, (e) => { e.preventDefault(); e.stopPropagation(); dz.classList.toggle('drag-active', /enter|over/.test(ev)); if (ev === 'drop') go(e.dataTransfer.files); }));
+    }
+    bindYieldOnly();
+
     // 원본 DB 형식 내보내기(origExport.js)용: 지금 레이어의 달과 원본에서 바뀐 칸
     function exportInfo() {
         if (!doc) return null;
         return { label: doc.ym.slice(2).replace('-', '.'), isNew: (it) => /^BIL-\d{12}/.test(it.id), changed: (it) => { const n = +String(it.id).slice(4) - 1; return Object.keys((B && B.ov.get(n)) || {}); } };
     }
 
-    window.ChargeReview = { exportInfo, openUpload,
+    window.ChargeReview = { exportInfo, openUpload, openYieldOnly,
         setView, onMapClick, esc: escKey, keepPos, layerName, monthLabel: () => ymLabel(layerYm()),
         _t: { onMeta, roadOf, jibOf, keysOf, guessCols, ymFrom, daysOf, applyDoc, buildDoc, rowsFromDoc, counts, run, chargeBlocks, chargeCheck, chargeKey, exportShp, publishCharge, picked, setRect, startReader, loadPublic, openSetup, kget, kput, publish, undo, openHist, viewMonth, leaveView, blockLabels, state: () => ({ doc, meta, W, B, F, pub, fixes }), setTab: (t) => { tab = t; render(); } }
     };

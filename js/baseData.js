@@ -775,8 +775,20 @@
         return r || { ok: false, err: '배포하지 못했습니다.' };
     }
 
+    // 유수율분석에만 올리기 (2026-12-23 사용자 요청): 읽은 한 달을 이 화면에 먼저 넣어 둠 → [부과량만 배포] 또는 바로 deploy
+    function stageCharge(month, blocks, fileName) {
+        if (!/^\d{2}년 \d{1,2}월$/.test(month) || !Object.keys(blocks || {}).length) throw new Error('부과량 월 또는 블록 자료가 비어 있습니다.');
+        snapshotSeed();
+        pending.charge = { [month]: blocks };      // 한 번에 한 달 (앞에 넣어 둔 것은 바뀜)
+        pending.files.charge = [fileName || month];
+        const ord = k => { const m = String(k).match(/^(\d{2})년\s*(\d{1,2})월$/); return m ? (+m[1]) * 12 + (+m[2]) : -1; };
+        delete pending.notes.charge;
+        if (!Object.keys(G().chargeData || {}).some(k => ord(k) > ord(month))) pending.notes.charge = { file: fileName || '', month, at: Date.now() };
+        apply();
+    }
+
     window.BaseData = {
-        putCharge, sync, hasCache, deploy, addFiles, discard, compose,
+        putCharge, stageCharge, sync, hasCache, deploy, addFiles, discard, compose,
         wmBlockName, readSupplyFile, readChargeFile, readRepairFile, readTargetFile, parseRepairDate,
         pendingSummary, pendingCount,
         _state: () => ({ legacy, legacyMeta, parts, partsMeta, pending, seed }),

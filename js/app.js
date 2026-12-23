@@ -17,6 +17,7 @@ document.addEventListener('libs-ready', () => { if (currentMainView === 'DASHBOA
 
 // 클라우드 데이터 수신/동기화 시 자동 화면 리프레시 콜백
 window.onCloudDataRefreshed = function() {
+    syncYieldMonths();
     console.log("[App] 클라우드 최신 데이터가 반영되어 화면을 즉시 갱신합니다.");
     if (currentMainView === 'DASHBOARD') {
         const activeBtn = document.querySelector('.dash-tab-btn.active');
@@ -917,7 +918,7 @@ function computeYieldAnomalies(monthKey) {
         ? getAllYieldReportBlocks(true) 
         : getOverviewAllBlocks();
 
-    let targetIdx = YIELD_REPORT_MONTHS.length - 1; // 기본 2026-09
+    let targetIdx = YIELD_REPORT_MONTHS.length - 1; // 기본 = 가장 최근 달
     if (monthKey) {
         const fIdx = YIELD_REPORT_MONTHS.findIndex(m => m.key === monthKey);
         if (fIdx >= 1) targetIdx = fIdx;
@@ -3734,7 +3735,7 @@ function exportConsumerChargeExcel() {
  * ==============================================================
  */
 
-// 18개월 분석 기간 정의 (2025년 4월 ~ 2026년 9월)
+// 분석 기간: 2025년 4월 ~ 2026년 9월은 늘 있고, 그 뒤는 올라온 부과량의 가장 최근 달까지 저절로 늘어남 (syncYieldMonths, 2026-12-23)
 const YIELD_REPORT_MONTHS = [
     { key: '2025-04', label: '25년 4월' },
     { key: '2025-05', label: '25년 5월' },
@@ -3758,9 +3759,42 @@ const YIELD_REPORT_MONTHS = [
 
 let currentYieldSelectedBlock = '구산1';
 let currentYieldStartIdx = 0;   // 25년 4월
-let currentYieldEndIdx = 17;    // 26년 9월
+let currentYieldEndIdx = YIELD_REPORT_MONTHS.length - 1;    // 가장 최근 달
 let chartYieldMnfTrendInstance = null;
 let isYieldReportControlsInitialized = false;
+
+const YIELD_BASE_MONTHS = YIELD_REPORT_MONTHS.length;
+/**
+ * 유수율 리포트 달 목록을 올라온 부과량에 맞춤 (자료가 새로 올 때마다, 배열은 그대로 두고 길이만 바꿈)
+ * 블록이 몇 개뿐인 덜 올라온 달은 마지막 달로 보지 않음
+ */
+function syncYieldMonths() {
+    const cd = (window.GlobalWaterData && window.GlobalWaterData.chargeData) || {}, L = YIELD_REPORT_MONTHS;
+    const no = (y, m) => y * 12 + m - 1, [by, bm] = L[YIELD_BASE_MONTHS - 1].key.split('-').map(Number), base = no(by, bm);
+    let last = base;
+    Object.keys(cd).forEach(k => {
+        const t = k.match(/^(\d{2})년\s*(\d{1,2})월$/);
+        if (t && no(2000 + +t[1], +t[2]) > last && Object.values(cd[k] || {}).filter(v => v && v.usage > 0).length >= 40) last = no(2000 + +t[1], +t[2]);
+    });
+    const len = YIELD_BASE_MONTHS + last - base, was = L.length;
+    if (len === was) return;
+    const follow = currentYieldEndIdx >= was - 1;       // 끝 달을 가장 최근으로 두고 보던 중이면 새 달로 따라감
+    L.length = Math.min(was, len);
+    for (let i = L.length; i < len; i++) {
+        const n = base + i - YIELD_BASE_MONTHS + 1, y = Math.floor(n / 12), m = n % 12 + 1;
+        L.push({ key: `${y}-${String(m).padStart(2, '0')}`, label: `${y - 2000}년 ${m}월` });
+    }
+    currentYieldEndIdx = follow ? len - 1 : Math.min(currentYieldEndIdx, len - 1);
+    currentYieldStartIdx = Math.min(currentYieldStartIdx, currentYieldEndIdx);
+    if (isYieldReportControlsInitialized) fillYieldMonthSelects();
+}
+function fillYieldMonthSelects() {
+    const h = YIELD_REPORT_MONTHS.map((m, idx) => `<option value="${idx}">${m.label}</option>`).join('');
+    [['selectYieldStartMonth', currentYieldStartIdx], ['selectYieldEndMonth', currentYieldEndIdx]].forEach(([id, v]) => {
+        const s = document.getElementById(id);
+        if (s) { s.innerHTML = h; s.value = String(v); }
+    });
+}
 
 // ==============================================================
 // 1. 유량 및 유수율 관리(수정작업) 100% 호환 계산 및 검증 엔진
@@ -3773,7 +3807,7 @@ let isYieldReportControlsInitialized = false;
 let _yieldSeriesCache = new Map(), _yieldSeriesSrc = [];
 function getYieldBlockSeries(blockName) {
     const g = window.GlobalWaterData || {};
-    const src = [g.supplyData, g.supplyDeps, g.chargeData, g.chargeDeps, window.VERIFIED_YIELD_DATA, window.SUPPLY_GAP_FILL, window.__supplyDataVer, window.__supplyReviewVer, window.SupplyReview];
+    const src = [g.supplyData, g.supplyDeps, g.chargeData, g.chargeDeps, window.VERIFIED_YIELD_DATA, window.SUPPLY_GAP_FILL, window.__supplyDataVer, window.__supplyReviewVer, window.SupplyReview, YIELD_REPORT_MONTHS.length];
     if (src.some((x, i) => x !== _yieldSeriesSrc[i])) { _yieldSeriesCache = new Map(); _yieldSeriesSrc = src; }
     let s = _yieldSeriesCache.get(blockName);
     if (!s) { s = calcYieldBlockSeries(blockName); _yieldSeriesCache.set(blockName, s); }
@@ -3784,10 +3818,10 @@ function getYieldBlockSeries(blockName) {
 function calcYieldBlockSeries(blockName) {
     if (!blockName) {
         return {
-            supply: Array(18).fill(null),
-            billed: Array(18).fill(null),
-            yield:  Array(18).fill(null),
-            mnf:    Array(18).fill(null)
+            supply: Array(YIELD_REPORT_MONTHS.length).fill(null),
+            billed: Array(YIELD_REPORT_MONTHS.length).fill(null),
+            yield:  Array(YIELD_REPORT_MONTHS.length).fill(null),
+            mnf:    Array(YIELD_REPORT_MONTHS.length).fill(null)
         };
     }
 
@@ -3814,13 +3848,14 @@ function calcYieldBlockSeries(blockName) {
                 const finalBilled = [];
                 const finalYield = [];
                 const finalMnf = [];
-                for (let i = 0; i < 18; i++) {
+                const old = (k, i) => (cachedSeries[k][i] === undefined ? null : cachedSeries[k][i]);   // 검증값은 26년 9월까지만 있음
+                for (let i = 0; i < YIELD_REPORT_MONTHS.length; i++) {
                     // 그 달에 일자료가 있었는데 모두 걸러졌으면(되돌아간 값 등) 예전 검증값으로 대신하지 않음 - 검증값도 같은 오류를 품고 있을 수 있음
                     const hadDaily = dynamicSeries.covered && dynamicSeries.covered[i] > 0;
-                    finalSupply.push(dynamicSeries.supply[i] !== null ? dynamicSeries.supply[i] : (hadDaily ? null : cachedSeries.supply[i]));
-                    finalBilled.push(dynamicSeries.billed[i] !== null ? dynamicSeries.billed[i] : cachedSeries.billed[i]);
-                    finalYield.push(dynamicSeries.yield[i] !== null ? dynamicSeries.yield[i] : (hadDaily && dynamicSeries.supply[i] === null ? null : cachedSeries.yield[i]));
-                    finalMnf.push(dynamicSeries.mnf[i] !== null ? dynamicSeries.mnf[i] : cachedSeries.mnf[i]);
+                    finalSupply.push(dynamicSeries.supply[i] !== null ? dynamicSeries.supply[i] : (hadDaily ? null : old('supply', i)));
+                    finalBilled.push(dynamicSeries.billed[i] !== null ? dynamicSeries.billed[i] : old('billed', i));
+                    finalYield.push(dynamicSeries.yield[i] !== null ? dynamicSeries.yield[i] : (hadDaily && dynamicSeries.supply[i] === null ? null : old('yield', i)));
+                    finalMnf.push(dynamicSeries.mnf[i] !== null ? dynamicSeries.mnf[i] : old('mnf', i));
                 }
                 return {
                     supply: finalSupply,
@@ -3839,10 +3874,10 @@ function calcYieldBlockSeries(blockName) {
 
     // 데이터가 없는 블록인 경우 빈 배열 반환
     return {
-        supply: Array(18).fill(null),
-        billed: Array(18).fill(null),
-        yield:  Array(18).fill(null),
-        mnf:    Array(18).fill(null)
+        supply: Array(YIELD_REPORT_MONTHS.length).fill(null),
+        billed: Array(YIELD_REPORT_MONTHS.length).fill(null),
+        yield:  Array(YIELD_REPORT_MONTHS.length).fill(null),
+        mnf:    Array(YIELD_REPORT_MONTHS.length).fill(null)
     };
 }
 
@@ -4014,10 +4049,7 @@ function initYieldReportControls() {
     const endSel = document.getElementById('selectYieldEndMonth');
 
     if (startSel && endSel) {
-        startSel.innerHTML = YIELD_REPORT_MONTHS.map((m, idx) => `<option value="${idx}">${m.label}</option>`).join('');
-        endSel.innerHTML = YIELD_REPORT_MONTHS.map((m, idx) => `<option value="${idx}">${m.label}</option>`).join('');
-        startSel.value = '0';   // 25년 4월
-        endSel.value = '17';    // 26년 9월
+        fillYieldMonthSelects();
 
         startSel.addEventListener('change', () => {
             const sVal = parseInt(startSel.value, 10);
@@ -4052,12 +4084,12 @@ function initYieldReportControls() {
     if (btnReset) {
         btnReset.addEventListener('click', () => {
             currentYieldStartIdx = 0;
-            currentYieldEndIdx = 17;
+            currentYieldEndIdx = YIELD_REPORT_MONTHS.length - 1;
             currentYieldSelectedBlock = '구산1';
             setYieldRegion('all');
             setYieldSearch('');
             if (startSel) startSel.value = '0';
-            if (endSel) endSel.value = '17';
+            if (endSel) endSel.value = String(currentYieldEndIdx);
             const viewport = document.getElementById('yieldTableViewport');
             if (viewport) {
                 viewport.scrollTop = 0;

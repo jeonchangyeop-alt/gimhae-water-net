@@ -28,26 +28,28 @@
         return '삼계권역';
     }
 
+    // 달 목록: 부과량이 새로 올라와 리포트 달이 늘면 다시 채우고, 가장 최근 달을 보던 중이면 새 달로 따라감 (2026-12-23)
+    let shownMonths = 0;
+    function fillMonths() {
+        const months = monthLabels(), sel = document.getElementById('targetMonthSelect');
+        if (currentTargetMonthIdx < 0 || currentTargetMonthIdx >= shownMonths - 1) currentTargetMonthIdx = months.length - 1;
+        if (!sel || shownMonths === months.length) return;
+        shownMonths = months.length;
+        sel.innerHTML = months.map((m, i) => `<option value="${i}">${m}${i === months.length - 1 ? ' (최신)' : ''}</option>`).join('');
+        sel.value = String(currentTargetMonthIdx);
+    }
+
     /**
      * 목표유수율 모듈 초기화
      */
     function initTargetYieldManager() {
         // 단추·검색칸 연결은 한 번만 (자료가 새로 오거나 탭을 다시 열 때는 다시 계산만)
-        if (isTargetReady) { updateTargetYieldDashboard(true); return; }
+        if (isTargetReady) { fillMonths(); updateTargetYieldDashboard(true); return; }
         isTargetReady = true;
 
-        const months = monthLabels();
-        if (currentTargetMonthIdx < 0) currentTargetMonthIdx = months.length - 1;
+        fillMonths();
         const selectMonth = document.getElementById('targetMonthSelect');
-        if (selectMonth && selectMonth.options.length === 0) {
-            months.forEach((m, idx) => {
-                const opt = document.createElement('option');
-                opt.value = idx;
-                opt.textContent = idx === months.length - 1 ? `${m} (최신)` : m;
-                if (idx === currentTargetMonthIdx) opt.selected = true;
-                selectMonth.appendChild(opt);
-            });
-
+        if (selectMonth) {
             selectMonth.addEventListener('change', (e) => {
                 currentTargetMonthIdx = parseInt(e.target.value, 10);
                 updateTargetYieldDashboard();

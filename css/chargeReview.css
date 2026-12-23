@@ -246,3 +246,10 @@ body.theme-navy .bb-head button { background: #1E293B; border-color: #475569; co
 .cr-view small, .cr-view span { display: block; font-size: 12px; }
 .cr-view b { font-size: 16px; }
 #crBody > #cvBack, #crBody > #cvShp, #crBody > #cvHist { flex: 0 0 auto; min-height: 42px; }
+
+/* 유수율분석에만 올리기: 기초자료 관리 창 위에 뜸 */
+#crToast.cr-over { position: fixed; z-index: 3100; max-width: min(560px, 92vw); }
+#cyMap:empty, #cyChk:empty { display: none; }
+#cyMap, #cyChk { display: flex; flex-direction: column; gap: 8px; }
+#cyBox .svm-foot { flex-wrap: wrap; }
+#cyBox .svm-foot .svm-btn { white-space: nowrap; }
