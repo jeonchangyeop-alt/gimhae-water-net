@@ -673,17 +673,30 @@
     }
     const RE_YM = /(20\d\d)\s*[.\-년/]\s*(\d{1,2})/;
     const RE_YS = /^(\d\d)\.(0[1-9]|1[0-2])$/;
+    // 제목이 '2026.12.' 처럼 달만 적힌 칸: 같은 달이 세 칸이면 앞에서부터 검침량·사용량·요금 (한 달치 파일도, 여러 달치 파일도 이 차례)
+    const ymNo = (h) => { const m = RE_YM.exec(h || ''); return m ? +m[1] * 12 + +m[2] : 0; };
+    function monthKinds(cols) {
+        const by = new Map(), o = new Map();
+        cols.forEach(x => { const y = ymNo(x.h); if (y) by.set(y, [...(by.get(y) || []), x]); });
+        by.forEach(l => { if (l.length === 3) l.forEach((x, i) => { if (!/검침|지침|사용량|부과량|금액|요금/.test(x.h)) o.set(x.i, ['검침량', '사용량', '요금'][i]); }); });
+        return o;
+    }
+    // 여러 달이 든 파일이면 가장 최근 달(값이 있는 달)의 사용량 (2026-12-23 사용자 요청)
+    function latestUse(cols) {
+        const kind = monthKinds(cols), ms = cols.filter(x => ymNo(x.h) && !/검침|지침|금액|요금/.test(x.h)), has = ms.filter(x => x.s && x.s.length), l = has.length ? has : ms;
+        if (!l.length) return -1;
+        const y = Math.max(...l.map(x => ymNo(x.h))), c = ms.filter(x => ymNo(x.h) === y);
+        return (c.find(x => /사용량|부과량/.test(x.h)) || c.find(x => kind.get(x.i) === '사용량') || c[0]).i;
+    }
     function guessCols(cols) {
         const f = (re, not) => { const c = cols.find(x => re.test(x.h) && !(not && not.test(x.h))); return c ? c.i : -1; };
         const g = {
-            no: f(/수용가\s*번호|고객\s*번호/), addr: f(/도로명|신\s*주소/), oaddr: f(/구\s*주소|지번/), use: f(/사용량|부과량/),
-            blk: f(/소\s*블[럭록]/), name: f(/수용가\s*명|성명|고객명/), mno: f(/계량기\s*번호/), cat: f(/업종/), dia: f(/구경/)
+            no: f(/수용가\s*번호|고객\s*번호/), addr: f(/도로명|신\s*주소/), oaddr: f(/구\s*주소|지번/), use: latestUse(cols),
+            blk: f(/소\s*블[럭록]/, /변경/), name: f(/수용가\s*명|성명|고객명/), mno: f(/계량기\s*번호/), cat: f(/업종/), dia: f(/구경/)
         };
         if (g.addr < 0) g.addr = f(/주소/, /구\s*주소|지번/);
-        if (g.use < 0) {        // '2026.07.' 세 칸(지침·사용량·금액)이면 가운데
-            const ms = cols.filter(x => RE_YM.test(x.h) && !/지침|금액|요금/.test(x.h));
-            if (ms.length) g.use = (ms.length >= 3 ? ms[1] : ms[0]).i;
-        }
+        if (g.use < 0) g.use = f(/사용량|부과량/);
+        if (g.blk < 0) g.blk = f(/소\s*블[럭록]/);
         if (g.use < 0) { const c = cols.filter(x => RE_YS.test(x.h)); if (c.length) g.use = c[c.length - 1].i; }      // SHP 의 '26.12' 칸
         return g;
     }
@@ -1284,7 +1297,8 @@
         const say = (t, bad) => { const e = $('csMsg'); if (e) { e.textContent = t || ''; e.classList.toggle('bad', !!bad); } };
         let info = null, map = null, fname = '', loading = 0;
         const drawMap = () => {
-            const o = (f) => `<label class="cs-f"><span>${f.n}${f.req ? ' *' : ''}</span><select class="svm-input" data-f="${f.k}"><option value="-1">선택 안 함</option>${info.cols.map(c => `<option value="${c.i}" ${map[f.k] === c.i ? 'selected' : ''}>${colLet(c.i)}열 ${esc(c.h)}${c.s.length && f.k !== 'name' ? ` · 예: ${esc(c.s[c.s.length - 1])}` : ''}</option>`).join('')}</select></label>`;
+            const kind = monthKinds(info.cols);
+            const o = (f) => `<label class="cs-f"><span>${f.n}${f.req ? ' *' : ''}</span><select class="svm-input" data-f="${f.k}"><option value="-1">선택 안 함</option>${info.cols.map(c => `<option value="${c.i}" ${map[f.k] === c.i ? 'selected' : ''}>${colLet(c.i)}열 ${esc(c.h)}${kind.has(c.i) ? ` ${kind.get(c.i)}` : ''}${c.s.length && f.k !== 'name' ? ` · 예: ${esc(c.s[c.s.length - 1])}` : ''}</option>`).join('')}</select></label>`;
             const ym = ymFrom(info.cols, map.use, fname);
             $('csMap').innerHTML = `<div class="cs-line">시트 <select class="svm-input" id="csSheet" style="width:auto">${info.sheets.map(s => `<option ${s === info.sheet ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select> 제목 줄 <input type="number" class="svm-input" id="csHead" min="1" max="30" value="${info.head || 1}" style="width:58px" title="칸 이름이 적힌 줄 번호"> <b>${num(info.count)}</b>줄</div>
                 ${info.cols.length ? `<div class="cs-grid">${FIELDS.map(o).join('')}</div><div class="cs-line">기준 월 <input type="month" class="svm-input" id="csYm" value="${ym}" style="width:150px"> 일평균 일수 <input type="number" class="svm-input" id="csDays" min="1" max="62" value="${daysOf(ym)}" style="width:64px" title="검침 기간(전전월 16일~전월 15일) 일수. 유수율 부과량과 같은 방식"></div><div class="cs-line cs-msg" id="csYmNote"></div>` : '<div class="cr-warn">이 시트에서 \'수용가번호\' 머리글을 찾지 못했습니다. 다른 시트를 골라 주세요.</div>'}`;
