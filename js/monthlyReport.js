@@ -191,12 +191,12 @@
                     const sum = (r) => { let t = 0; for (let i = 3; i <= c; i++) t += num(mod.get(r, i)) || 0; return t; }, s1 = sum(at[b]), b1 = sum(at[b] + 1);
                     put(mod, at[b], 2, fmt(s1, 0)); put(mod, at[b] + 1, 2, fmt(b1, 0)); put(mod, at[b] + 2, 2, s1 && b1 ? fmt(b1 / s1 * 100, 1) : '');
                 });
-                // 진영3-7 통합 유량계: 구역외(블록외) = 3-7 − 소블록 합. 구역외 부과량은 26년 11월 부과 자료부터 규칙이 정해지지 않아 비움
-                const j = val('진영3-7', y, m), js = j.rs == null ? null : j.rs * days, oc = window.getEffectiveCharge && (y < 2026 || (y === 2026 && m <= 10)) ? getEffectiveCharge(`${y % 100}년 ${m}월`, '진영배수지') : null;
-                const ob = oc && oc.avg > 0 && oc.avg < 20000 ? oc.avg * days : null;
+                // 진영3-7 통합 유량계: 구역외(블록외) = 3-7 − 소블록 합. 구역외 부과량은 현대화관리와 같은 규칙(부과자료의 진영3-7, 없으면 진영배수지)
+                const j = val('진영3-7', y, m), js = j.rs == null ? null : j.rs * days, MM = window.ModernManage, oc = MM ? MM.outsideBilled(MM.GROUPS[0], y, m).v : null;
+                const ob = oc != null ? oc * days : null;
                 if (at['진영3-7']) setM(at['진영3-7'], js, full && ob != null ? bb + ob : null);
                 if (at['블록외']) setM(at['블록외'], js != null && full ? js - ss : null, ob);
-                if (ob == null) note.push('진영 블록외(구역외) 부과량은 26년 11월 자료부터 기준이 정해지지 않아 비워 두었습니다');
+                if (ob == null) note.push('진영 블록외(구역외) 부과량은 부과자료에 진영3-7·진영배수지 블록이 없어 비워 두었습니다');
             }
         }
 

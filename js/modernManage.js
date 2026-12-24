@@ -13,15 +13,15 @@
  *  - 통합유수율 = 부과량 합 ÷ 공급량 합 × 100,  1년 평균 = 값이 있는 달의 평균 (유수율은 평균 부과량 ÷ 평균 공급량)
  *  - 관리 기간(2026-12-21 사용자 요청): 진영현대화는 사업 기간 2026.07 ~ 2027.06 고정(`period`, 연도 선택과 무관),
  *    구산현대화는 고른 연도 1월~12월. 기간을 바꾸려면 GROUPS 의 period 를 고침
- *  - 구역외 부과량(2026-12-21 사용자 요청): 부과자료 '26년 10월'(= 부과량 파일 2611)까지는 '진영배수지' 블록 사용량이
- *    진영3-7 자체(구역외) 사용량 → outsideCharge {block, until}. 파일 2612('26년 11월')부터는 블록이 많이 바뀌어 나중에 고침(지금은 비움)
+ *  - 구역외 부과량(2026-12-21 사용자 요청, 2026-12-24 고침): 그 달 부과자료에 '진영3-7' 블록이 있으면 그 사용량,
+ *    없으면 '진영배수지' 블록 사용량 → outsideCharge (앞의 것부터). 소블록 이름을 바꾼 부과량 파일부터는 '진영3-7'로 들어옴
  *    진영3-7 줄 부과량 = 진영3~7 + 구역외 부과량(구역외 부과량이 있는 달만), 유수율 = 그 부과량 ÷ 진영3-7 공급량
  */
 (function () {
     'use strict';
 
     const GROUPS = [
-        { name: '진영현대화', total: '진영총괄', master: '진영3-7', outside: '구역외', blocks: ['진영3', '진영4', '진영5', '진영6', '진영7'], color: '#2563EB', period: { y: 2026, m: 7, n: 12 }, outsideCharge: { block: '진영배수지', until: { y: 2026, m: 10 } } },
+        { name: '진영현대화', total: '진영총괄', master: '진영3-7', outside: '구역외', blocks: ['진영3', '진영4', '진영5', '진영6', '진영7'], color: '#2563EB', period: { y: 2026, m: 7, n: 12 }, outsideCharge: ['진영3-7', '진영배수지'] },
         { name: '구산현대화', total: '구산총괄', blocks: ['구산2', '구산3', '구산4'], color: '#7C3AED' }
     ];
     const $ = (id) => document.getElementById(id);
@@ -77,7 +77,11 @@
         memo.set(key, out);
         return out;
     }
-    const oc_ = (g, y, m) => { const oc = g.outsideCharge; return !!oc && (y < oc.until.y || (y === oc.until.y && m <= oc.until.m)); };
+    // 구역외 부과량 → {v, block} (2만 이상은 25년 12월처럼 깨진 부과 자료라 버림)
+    function outsideBilled(g, y, m) {
+        for (const b of (g.outsideCharge || [g.outside])) { const v = billedOf(b, y, m); if (has(v)) return v < 20000 ? { v, block: b } : { v: null, block: '' }; }
+        return { v: null, block: '' };
+    }
     // 진영3-7(총괄 유량계)과 구역외: 같은 날짜에 3-7 과 소블록 5개가 모두 있는 날만 빼서 평균
     function masterMonth(g, y, m) {
         const ds = periodDates(y, m);
@@ -100,11 +104,8 @@
             }
         });
         const master = { supply: avg(ms), billed: null, mnf: avg(mn), days: ms.length, total: ds.length, ext };
-        // 구역외 부과량: outsideCharge 기간이면 그 블록(진영배수지) 사용량, 아니면 부과자료의 '구역외' 블록(지금은 없음)
-        const oc = g.outsideCharge;
-        let outBilled = oc && (y < oc.until.y || (y === oc.until.y && m <= oc.until.m)) ? billedOf(oc.block, y, m) : billedOf(g.outside, y, m);
-        if (has(outBilled) && outBilled >= 20000) outBilled = null;   // 25년 12월처럼 깨진 부과 자료 막음
-        const outside = { supply: os.length ? os.reduce((s, x) => s + x, 0) / os.length : null, billed: outBilled, mnf: on.length ? on.reduce((s, x) => s + x, 0) / on.length : null, days: os.length };
+        const ob = outsideBilled(g, y, m);
+        const outside = { supply: os.length ? os.reduce((s, x) => s + x, 0) / os.length : null, billed: ob.v, block: ob.block, mnf: on.length ? on.reduce((s, x) => s + x, 0) / on.length : null, days: os.length };
         return { master, outside };
     }
 
@@ -144,8 +145,8 @@
                 // 진영3-7 부과량 = 진영3~7 + 구역외 (구역외 부과량이 있고 소블록이 다 있는 달만)
                 const subB = subs.every(s => has(s.billed)) ? sum('billed') : null;
                 const mB = has(subB) && has(mm.outside.billed) && has(mm.master.supply) ? subB + mm.outside.billed : null;
-                master.months.push({ ...mm.master, billed: mB, yield: mB && mm.master.supply > 0 ? mB / mm.master.supply * 100 : null, note: mm.master.days ? `${mm.master.days}/${mm.master.total}일 자료${mm.master.ext ? ` (그중 ${mm.master.ext}일은 일단위 보고서 값, 야간최소 없음)` : ''}${has(mB) ? ' · 부과량 = 진영3~7 + 구역외(진영배수지)' : ''}` : '' });
-                outside.months.push({ ...mm.outside, yield: mm.outside.supply > 0 && mm.outside.billed ? mm.outside.billed / mm.outside.supply * 100 : null, note: mm.outside.days ? `${mm.outside.days}일 비교${has(mm.outside.billed) && oc_(g, y, m) ? ` · 부과량 = ${g.outsideCharge.block} 사용량` : ''}` : '' });
+                master.months.push({ ...mm.master, billed: mB, yield: mB && mm.master.supply > 0 ? mB / mm.master.supply * 100 : null, note: mm.master.days ? `${mm.master.days}/${mm.master.total}일 자료${mm.master.ext ? ` (그중 ${mm.master.ext}일은 일단위 보고서 값, 야간최소 없음)` : ''}${has(mB) ? ` · 부과량 = 진영3~7 + 구역외(${mm.outside.block})` : ''}` : '' });
+                outside.months.push({ ...mm.outside, yield: mm.outside.supply > 0 && mm.outside.billed ? mm.outside.billed / mm.outside.supply * 100 : null, note: mm.outside.days ? `${mm.outside.days}일 비교${has(mm.outside.billed) ? ` · 부과량 = 부과자료 '${mm.outside.block}' 사용량` : ''}` : '' });
                 if (has(mm.outside.supply)) {
                     // 3-7 자료가 있는 달: 진영3~7 + 구역외
                     tS = (tS || 0) + mm.outside.supply;
@@ -449,7 +450,7 @@
         const lab = { supply: '공급량 (적산차)', billed: '부과량 (일평균)', yield: isTotal ? '통합유수율 (%)' : '유수율 (%)', mnf: '야간최소 (평균)' };
         const cls = { supply: 'val-supply', billed: 'val-billed', yield: 'val-yield', mnf: 'val-mnf' };
         const keys = ['supply', 'billed', 'yield', 'mnf'];
-        const sub = r.kind === 'master' ? '<small>총괄 유량계</small>' : r.kind === 'outside' ? '<small>3-7 − 소블록 합<br>부과 = 진영배수지</small>' : '';
+        const sub = r.kind === 'master' ? '<small>총괄 유량계</small>' : r.kind === 'outside' ? '<small>3-7 − 소블록 합<br>부과 = 진영3-7 직접</small>' : '';
         return keys.map((k, j) => `<tr class="mm-${r.kind}-row ${j === 3 ? 'block-row-last' : ''}">
             ${j === 0 ? `<td rowspan="4" class="col-block mm-${r.kind}-block mm-cw-cell" data-mm-g="${gi}" data-mm-r="${esc(r.name)}" data-mm-k="${r.kind}" title="눌러서 ${esc(r.name)} 일공급량 그래프 보기">${esc(r.name)}${sub ? '<br>' + sub : ''}</td>` : ''}
             <td class="col-type">${lab[k]}</td>
@@ -527,5 +528,5 @@
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
     else init();
 
-    window.ModernManage = { render, GROUPS, groupYear, groupRows, monthsOf, openChart, closeChart: closeWin, setYear: (y) => { year = y; render(); } };
+    window.ModernManage = { render, outsideBilled, GROUPS, groupYear, groupRows, monthsOf, openChart, closeChart: closeWin, setYear: (y) => { year = y; render(); } };
 })();
