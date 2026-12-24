@@ -213,7 +213,7 @@
     }
     const lastFlag = (paras) => paras.forEach((p, i) => { const v = dv(p.d), n = v.getUint32(0, true) & 0x7FFFFFFF; v.setUint32(0, (i === paras.length - 1 ? n | 0x80000000 : n) >>> 0, true); });
 
-    const T_BIN = 18, T_IDMAP = 17; let seq = 0;
+    const T_BIN = 18, T_IDMAP = 17, T_BORDER = 20, T_CHAR = 21; let seq = 0;
 
     // ── 표 ──
     class Table {
@@ -287,6 +287,17 @@
         _height() { return dv(this.ctrl.d).getUint32(20, true); }
         /** 칸을 그림까지 모두 비움 (글꼴·정렬은 그대로) */
         clear(r, c) { const x = this.cell(r, c); x.paras = [blankPara(x.paras[0])]; lastFlag(x.paras); dv(x.lh.d).setUint16(0, 1, true); this.write(); this.moved(); }
+        /** 칸 모양: bf 테두리·음영 번호, cs 글자 모양 번호(칸 전체) */
+        style(r, c, bf, cs) {
+            const x = this.cell(r, c); if (!x) return; if (bf) dv(x.lh.d).setUint16(32, bf, true);
+            if (cs != null) x.paras.forEach((p) => { const s = kid(p, T_SHAPE); if (!s) return; s.d = new Uint8Array(8); dv(s.d).setUint32(4, cs, true); dv(p.d).setUint16(12, 1, true); dropLines(p); });
+        }
+        /** 줄 높이를 정함 (표 높이도 맞춤) */
+        heights(a) {
+            const was = this._height(), old = Array(this.rows).fill(0); this.cells.forEach((x) => { if (x.rs === 1) old[x.r] = Math.max(old[x.r], x.h); });
+            this.cells.forEach((x) => { x.h = a.slice(x.r, x.r + x.rs).reduce((p, q) => p + q, 0); this._put(x); });
+            const sum = (q) => q.reduce((p, v) => p + v, 0); dv(this.ctrl.d).setUint32(20, Math.max(0, was + sum(a) - sum(old)), true); this.moved();
+        }
         delRow(r) {
             const own = this.cells.filter((x) => x.r === r && x.rs === 1), h = own.length ? own[0].h : 0, sizes = this._sizes();
             this.cells = this.cells.filter((x) => !own.includes(x));
@@ -336,6 +347,38 @@
             while (out.length < n) { const src = out[out.length - 1], q = clone(src); q.ch.forEach((c) => { if (kid(c, T_TABLE)) dv(c.d).setUint32(36, 0x10000000 + (Date.now() % 0x8000000) + (++seq) * 4, true); }); q.d[11] = 0; ch.splice(ch.indexOf(src) + 1, 0, q); out.push(q); }
             lastFlag(ch.filter((x) => x.t === T_HEAD)); sec.moved = true; return out;
         }
+        // ── 글자 모양·테두리 목록(DocInfo) ── 같은 것이 있으면 그것을 씀
+        _map() { const e = this.ole.path.DocInfo; this.info = this.info || toTree(this.zip ? inflate(e.data) : e.data); return this.info.ch.find((x) => x.t === T_IDMAP); }
+        _list(t) { return this._map().ch.filter((x) => x.t === t); }
+        _add(t, at, d) {
+            const im = this._map(), L = this._list(t), i = L.findIndex((x) => x.d.length === d.length && x.d.every((v, k) => v === d[k])); if (i >= 0) return i;
+            im.ch.splice(im.ch.indexOf(L[L.length - 1]) + 1, 0, { t, l: L[0].l, d, ch: [] }); dv(im.d).setUint32(at, L.length + 1, true); return L.length;
+        }
+        /** 글자 모양 id 를 색(0xBBGGRR)·굵게·크기(1/100pt)만 바꾼 것의 번호 */
+        shape(id, o) {
+            const x = this._list(T_CHAR)[id]; if (!x) return id; const d = x.d.slice(), v = dv(d);
+            if (o.color != null) v.setUint32(52, o.color, true); if (o.bold != null) v.setUint32(46, o.bold ? v.getUint32(46, true) | 2 : v.getUint32(46, true) & ~2, true); if (o.size) v.setInt32(42, o.size, true);
+            return this._add(T_CHAR, 36, d);
+        }
+        /** 테두리·음영 번호. 왼·오른·위·아래 = [굵기 번호, 색] 또는 null, fill = 색 또는 null */
+        border(sides, fill) {
+            const d = new Uint8Array(fill == null ? 40 : 53), v = dv(d); v.setUint16(0, 0x40, true); d.set([0xFF, 0xFF, 0xFF], 28);
+            sides.forEach((s, i) => { if (s) { d[2 + i * 6] = 1; d[3 + i * 6] = s[0]; v.setUint32(4 + i * 6, s[1], true); } });
+            if (fill != null) { v.setUint32(32, 1, true); v.setUint32(36, fill, true); v.setUint32(44, 0xFFFFFFFF, true); }
+            return this._add(T_BORDER, 32, d) + 1;
+        }
+        isRed(id) { const x = this._list(T_CHAR)[id]; return !!x && x.d[52] > 150 && x.d[53] < 90 && x.d[54] < 90; }
+        /** 문서 전체의 빨간 글자를 검정으로 (색만 다른 같은 모양이 있으면 그것으로 바꿔 씀) */
+        unred() {
+            const L = this._list(T_CHAR), to = new Map(); let n = 0;
+            L.forEach((x, i) => { if (!this.isRed(i)) return; const d = x.d.slice(); d[52] = d[53] = d[54] = 0; const k = L.findIndex((y) => y.d.length === d.length && y.d.every((v, q) => v === d[q])); if (k >= 0) to.set(i, k); else x.d = d; });
+            const walk = (p) => p.ch.forEach((c) => { if (c.t === T_SHAPE) { const v = dv(c.d); for (let i = 4; i + 4 <= c.d.length; i += 8) { const k = to.get(v.getUint32(i, true)); if (k != null) { v.setUint32(i, k, true); n++; } } } else walk(c); });
+            if (to.size) this.secs.forEach((s) => walk(s.root)); return n;
+        }
+        /** 칸 글자색을 빨강/검정으로 */
+        tint(x, red) { x.paras.forEach((p) => { const s = kid(p, T_SHAPE); if (!s) return; const v = dv(s.d); for (let i = 4; i + 4 <= s.d.length; i += 8) { const id = v.getUint32(i, true); if (red !== this.isRed(id)) v.setUint32(i, this.shape(id, { color: red ? 0x0000FF : 0 }), true); } }); }
+        cellRed(x) { return x.paras.some((p) => { const s = kid(p, T_SHAPE); return s && textOf(p).trim() && this.isRed(dv(s.d).getUint32(4, true)); }); }
+        shapeOf(x) { const s = kid(x.paras[0], T_SHAPE); return s ? dv(s.d).getUint32(4, true) : 0; }
         /** 문서에 들어 있는 그림 파일을 모두 지움 (그림을 쓰던 칸은 먼저 비워 둘 것) */
         clearImages() {
             const O = this.ole, box = O.path.BinData, e = O.path.DocInfo, L = Object.keys(O.path).filter((k) => k.startsWith('BinData/')); if (!L.length) return;

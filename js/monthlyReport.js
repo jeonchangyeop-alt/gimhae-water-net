@@ -5,7 +5,7 @@
  *  - 한글 파일 읽기·쓰기는 js/hwpDoc.js. 보고서 내용은 클라우드·공개 저장소로 나가지 않고 이 PC 폴더에만 저장됨.
  *  - 사업소 엑셀(권역별 유수율 정리)의 블록별 값과 프로그램 값이 다르면 보고서 옆에 메모(2026-12-24 사용자 요청): [엑셀 값]/[프로그램 값]을 고르거나 칸을 직접 고침. 메모는 화면에만 있고 한글 파일에는 들어가지 않음
  *  - 누수수리 대장 엑셀을 고르면 그 달(달력 월) 탐사일시 = 누수탐사, 수리일자 = 누수수리 입회 건수·블록명을 권역별로 추진내역에 넣음
- *  - 현대화블록(진영) 표는 26.07부터 현대화관리 표와 같은 줄·값(일평균)
+ *  - 현대화블록(진영) 표는 26.07부터 현대화관리와 같은 값(일평균), 진영총괄은 빼고 진영3-7 에 목표
  *  - 전월 칸은 다시 계산하지 않고 지난달 보고서에 적힌 값을 그대로 옮김(이미 낸 보고서와 어긋나지 않게).
  */
 (function () {
@@ -68,6 +68,7 @@
         const keep = ctx.keep, mine = (n) => keep && keep.get(n) === 'user' && (mark.set(n, 'user'), true);      // 직접 고친 칸은 그대로
         const put = (t, r, c, s, how) => { if (!t.cell(r, c) || mine(t.cell(r, c).lh)) return; t.set(r, c, s); mark.set(t.cell(r, c).lh, how || 'auto'); };
         const para = (p, s, how) => { if (mine(p)) return; if (HwpDoc.setText(p, s) || how === 'check') mark.set(p, how || 'auto'); };
+        if (!same || ctx.black) D.unred();                 // 빨간 글자는 모두 검정으로, 크게 변한 블록만 끝에서 다시 빨강
         const T = D.tables(), F = () => D.flow(), M = p2(m) + '월';
         const like = (t, r, c, v, d) => fmt(v, num(t.get(r, c)) != null ? dec(t.get(r, c)) : d);
         const gap = new Set();
@@ -87,21 +88,16 @@
         // 공정율
         const rate = T.find((t) => t.cols === 4 && sq(t.get(0, 1)) === '전월(%)');
         if (rate && !same) { [1, 2, 3].forEach((r) => { put(rate, r, 1, next ? rate.get(r, 2) : ''); put(rate, r, 2, '', 'check'); }); }
-        if (rate && ctx.work) { if (ctx.work.plan != null) put(rate, 1, 2, fmt(ctx.work.plan, 2)); if (ctx.work.real != null) put(rate, 2, 2, fmt(ctx.work.real, 2)); }
         if (rate) calcRate(rate, put);
 
         // 과업수행결과
         const work = T.find((t) => sq(t.get(0, 0)) === '구분' && sq(t.get(0, 2)) === '수량' && sq(t.get(0, 4)) === '금월');
         if (work) {
-            const seen = new Set();
             for (let r = 1; r < work.rows; r++) {
                 if (num(work.get(r, 2)) == null || (!sq(work.get(r, 5)) && !sq(work.get(r, 6)))) continue;
                 if (!same) { put(work, r, 3, next ? work.get(r, 5) : ''); put(work, r, 4, '-', 'check'); }
-                const k = item(work.get(r, 0));
-                if (ctx.work && k in ctx.work.item) { const v = ctx.work.item[k]; put(work, r, 4, v ? short(v) : '-'); seen.add(k); }
                 calcWork(work, r, put);
             }
-            if (ctx.work) { const miss = Object.keys(ctx.work.item).filter((k) => ctx.work.item[k] && !seen.has(k)); if (miss.length) note.push(`공정율 엑셀의 '${miss.join(', ')}'은 보고서 표에 같은 이름이 없어 넣지 못했습니다`); }
         }
 
         // 추진내역: 지난달 '진행 계획'을 이번 달 '추진 현황'으로 옮겨 두고 직접 고침
@@ -113,6 +109,7 @@
         }
 
         if (plan && !same && ctx.leak) leakText(D, ctx.leak, y, m, mark, note);
+        if (ctx.work) applyWork(D, ctx.work, m, put, note, { text: !same, leak: ctx.leak && leakOf(ctx.leak, y, m) });
 
         // 정수장별 유수율 (회사 엑셀 '전체유수율')
         const plant = T.find((t) => t.cols === 9 && /정수생산량/.test(t.get(0, 2) || ''));
@@ -189,29 +186,33 @@
             if (x && w.s && w.b) { const s = HwpDoc.textOf(x.p), g = s.match(/\((\d+(?:\.\d+)?)%\)/); if (g) para(x.p, s.replace(/:\s*-?[\d.,]+/, `: ${fmt(save(+g[1], w.s, w.b), 0)}`)); }
         }
 
-        // 현대화블록(진영): 26.07부터 현대화관리 표와 같은 줄·값(일평균). 예전 양식(26.01~, 월 합계)이면 표를 바꿔 만듦
+        // 현대화블록(진영): 26.07부터 현대화관리와 같은 값(일평균). 진영총괄은 빼고(진영3-7 이 통합 유량계) 진영3-7 에 목표를 넣음. 예전 양식이면 표를 바꿔 만듦
         const mod = T.find((t) => t.cols === 15 && /^\d\d\.\d\d월/.test(sq(t.get(0, 3)))), MM = window.ModernManage;
         if (mod && MM) {
             const g = { ...MM.GROUPS[0], over: (b, yy, mm) => { const o = OV.get(`${b}|${yy}-${mm}`); return o ? { supply: o.s, billed: o.b, mnf: prog(b, yy, mm).m } : null; } }, all = MM.monthsOf(g, y), k = all.findIndex((x) => x.y === y && x.m === m), ymt = (x) => `${x.y % 100}.${p2(x.m)}월`;
             if (k < 0) { if (y * 12 + m > all[0].y * 12 + all[0].m) note.push('현대화 사업 기간(26.07~27.06)이 지나 현대화블록 표를 채우지 않았습니다'); }
             else {
-                const list = all.slice(0, k + 1), rows = MM.groupRows(g, list), old = sq(mod.get(1, 0)) !== sq(rows[0].name), force = (r, c, v, how) => { if (!old && mine(mod.cell(r, c).lh)) return; mod.set(r, c, v); mark.set(mod.cell(r, c).lh, how || 'auto'); };
-                if (old) { for (let i = 0; i < 6; i++) mod.addRow(1); mod.splitCell(1, 0, 6); }
+                const list = all.slice(0, k + 1), full = MM.groupRows(g, list), rows = full.slice(1), old = mod.rows !== 31 || sq(mod.get(0, 3)) !== ymt(all[0]), force = (r, c, v, how) => { if (!old && mine(mod.cell(r, c).lh)) return; mod.set(r, c, v); mark.set(mod.cell(r, c).lh, how || 'auto'); };
+                const top = rows[0]; top.months.forEach((x) => MM.addGoal(x, g.goal, x.supply, x.billed)); MM.addGoal(top.avg, g.goal, top.avg.supply, top.avg.billed);
+                { const a = top.months.filter((x, i) => full.avgIdx.includes(i) && x.goalMnf != null).map((x) => x.goalMnf); top.avg.goalMnf = a.length ? a.reduce((p, q) => p + q, 0) / a.length : null; }
+                if (mod.rows === 35) for (let i = 0; i < 6; i++) mod.delRow(1);                       // 진영총괄 6줄
+                if (mod.rows === 29) { mod.addRow(1); mod.addRow(1); }                                // 진영3-7 에 목표 두 줄
                 if (mod.rows !== 1 + rows.length * 4 + 2) note.push('현대화블록 표의 줄 수가 달라 채우지 못했습니다. 한글에서 확인해 주세요');
                 else {
-                    const lb = MM.avgLabel(g, list, rows), moved = [];
-                    force(0, 2, `평균\n${(lb || '-').replace('~', '~\n')}`); all.forEach((x, i) => force(0, 3 + i, ymt(x)));
+                    const moved = [];
+                    force(0, 2, `평균\n${shortAvg(MM.avgLabel(g, list, full))}`); all.forEach((x, i) => force(0, 3 + i, ymt(x)));
                     let r = 1;
                     rows.forEach((w, n) => {
                         force(r, 0, w.name);
-                        const L = [['공급량(㎥/일)', 'supply', 0], ['부과량(㎥/일)', 'billed', 0], [n ? '유수율(%)' : '통합유수율(%)', 'yield', 1], ['야간최소유량(㎥/h)', 'mnf', 1]].concat(n ? [] : [['목표절감량(㎥/h)', 'cut', 1], ['목표야간최소(㎥/h)', 'goalMnf', 1]]);
+                        const L = [['공급량(㎥/일)', 'supply', 0], ['부과량(㎥/일)', 'billed', 0], ['유수율(%)', 'yield', 1], ['야간최소유량(㎥/h)', 'mnf', 1]].concat(n ? [] : [['목표절감량(㎥/h)', 'cut', 1], ['목표야간최소(㎥/h)', 'goalMnf', 1]]);
                         L.forEach(([t, f, d]) => {
                             const tx = (x) => (f === 'cut' && x.cut != null && x.cut <= 0 ? '달성' : fmt(x[f], d));
                             force(r, 1, t); force(r, 2, tx(w.avg));
-                            all.forEach((x, i) => { const v = i <= k ? tx(w.months[i]) : '', was = mod.get(r, 3 + i); if (!old && i < k && was !== v && num(was) != null && n + 1) moved.push(`${w.name} ${ymt(x)}`); force(r, 3 + i, v, i === k && v === '-' && f !== 'goalMnf' ? 'check' : 'auto'); });
+                            all.forEach((x, i) => { const v = i <= k ? tx(w.months[i]) : '', was = mod.get(r, 3 + i); if (!old && i < k && was !== v && num(was) != null) moved.push(`${w.name} ${ymt(x)}`); force(r, 3 + i, v, i === k && v === '-' && f !== 'goalMnf' ? 'check' : 'auto'); });
                             r++;
                         });
                     });
+                    dressModern(D, mod);
                     if (moved.length) note.push(`현대화블록 표에서 지난 보고서와 값이 달라진 달: ${[...new Set(moved)].join(', ')}`);
                     if (rows[rows.length - 1].months[k].billed == null) note.push(`진영 구역외 부과량이 ${m}월 부과자료에 없습니다`);
                 }
@@ -275,8 +276,27 @@
             else if (L.length && !S) L.forEach((p) => mark.set(p, 'check'));
         }
         if (keep) keep.forEach((v, n) => { if (!mark.has(n)) mark.set(n, v); });
+        paintYield(D);
         return { mark, note, gap: [...gap], from, same, next, rank, list };
     }
+    // ── 색과 표 모양 ──
+    let RED = 5; try { RED = +localStorage.getItem('mr_red_th_v1') || 5; } catch (e) { /* 없으면 5 */ }
+    /** 계통별 유수율 표: 전월보다 RED %p 이상 오르거나 떨어진 블록의 전월·금월 유수율만 빨강 → 블록 수 */
+    function paintYield(D) { return yieldRows(D).filter((x) => paintRow(D, x.t, x.r)).length; }
+    function paintRow(D, t, r) { const a = num(t.get(r, 5)), b = num(t.get(r, 6)), on = !!sq(t.get(r, 2)) && a != null && b != null && Math.abs(b - a) >= RED - 1e-6; [5, 6].forEach((c) => { const x = t.cell(r, c); if (x) D.tint(x, on); }); return on; }
+    /** '26.07~26.11 중 4개월' → '7~11월\n중 4개월' */
+    const shortAvg = (s) => String(s || '-').replace(/\d\d\.0?(\d+)~\d\d\.0?(\d+)/, '$1~$2월').replace(/^\d\d\.0?(\d+)$/, '$1월').replace(/\s*중\s*/, '\n중 ');
+    /** 현대화블록 표 모양: 테두리·음영·글꼴·줄 높이를 통일 (31줄이 가로 한 쪽에 들어가게 9pt) */
+    function dressModern(D, t) {
+        const K = 0, G = 0xA6A6A6, bold = [5, K], thin = [1, G], out = [6, K], base = D.shape(D.shapeOf(t.cell(1, 1)), { color: 0, bold: false, size: 900 }), strong = D.shape(base, { bold: true });
+        for (const x of t.cells) {
+            const first = x.r === 0 || x.c === 0 || /^공급량/.test(sq(t.get(x.r, 1))), end = x.r + x.rs === t.rows, next = end || /^공급량/.test(sq(t.get(x.r + x.rs, 1))), last = x.c + x.cs === t.cols, yr = /^유수율/.test(sq(t.get(x.r, 1))) && x.c > 0;
+            const fill = x.r === 0 ? 0xD9D9D9 : x.c === 2 ? 0xF2F2F2 : x.c === 0 && x.r === 1 ? 0xF2F2F2 : null;
+            t.style(x.r, x.c, D.border([x.c === 0 ? null : thin, last ? null : thin, x.r === 0 ? out : first ? bold : thin, end ? out : next ? bold : thin], fill), x.r === 0 || x.c === 0 || yr ? strong : base);
+        }
+        t.heights(Array.from({ length: t.rows }, (_, r) => (r ? 1190 : 2300)));
+    }
+
     // ── 누수수리 대장 → 추진내역 '누수관리' 칸 ──
     const yieldRows = (D) => D.tables().filter((t) => t.cols === 8 && sq(t.get(0, 2)) === '소블록').flatMap((t) => { const L = []; let z = null; for (let r = 1; r < t.rows; r++) { const a = t.get(r, 0); if (a) z = REG.find((q) => a.includes(q)) || z; const b = sq(t.get(r, 2)); if (b) L.push({ t, r, b, z }); } return L; });
     function leakOf(K, y, m) {
@@ -351,18 +371,84 @@
 
     // ── 엑셀 읽기 ──
     const rowsOf = (wb, nm) => XLSX.utils.sheet_to_json(wb.Sheets[nm], { header: 1, raw: true, defval: null });
-    function readWork(ab) {                                 // 월간공정율(김해관망)-N월.xlsx
-        const wb = XLSX.read(ab, { type: 'array' });
+    /** 월간공정율(김해관망)-N월.xlsx → {item·prev·all{공종: 금월·전월누계·수량}, who{공종: 수행한 블록 이름}, real·total·last(금월·누계·전월 공정률 %), plan} */
+    function readWork(ab, name) {
+        const wb = XLSX.read(ab, { type: 'array' }), r2 = (v) => Math.round(v * 1000) / 1000, isN = (v) => typeof v === 'number';
         for (const nm of wb.SheetNames) {
             const R = rowsOf(wb, nm), h = R.findIndex((r) => r && r.some((c) => sq(c) === '금월실행')); if (h < 0) continue;
-            const c = R[h].findIndex((x) => sq(x) === '금월실행'), a = R[h].findIndex((x) => sq(x) === '공종'), o = { item: {}, plan: null, real: null };
+            const at = (k) => R[h].findIndex((x) => sq(x) === k), c = at('금월실행'), a = at('공종'), q = at('수량'), l = at('전월누계'), o = { name: name || '', item: {}, prev: {}, all: {}, who: {}, plan: null, real: null, total: null, last: null };
+            // 공정률: 머리 두 줄의 '금월'·'전월'·'실행' 오른쪽 숫자 (계산식이라 늘 이번 달 값)
+            [h, h + 1].forEach((i) => (R[i] || []).forEach((x, k) => { const w = { 금월: 'real', 전월: 'last', 실행: 'total' }[sq(x)], v = R[i][k + 1]; if (w && isN(v)) o[w] = Math.round(v * 1e8) / 1e6; }));
+            const pair = [];                                // 옆에 손으로 적어 둔 계획·실행 (지난달 것과 나란히 있고 순서가 달마다 다름)
             for (let i = h + 1; i < R.length; i++) {
-                const r = R[i] || [], k = item(r[a] || ''); if (k && typeof r[c] === 'number' && !(k in o.item)) o.item[k] = Math.round(r[c] * 1000) / 1000;
-                r.forEach((x, j) => { if (sq(x) === '계획' && typeof r[j + 1] === 'number') { o.plan = r[j + 1]; const n = R[i + 1] || []; if (sq(n[j]) === '실행' && typeof n[j + 1] === 'number') o.real = n[j + 1]; } });
+                const r = R[i] || [], n = R[i + 1] || [], k = item(r[a] || '');
+                if (k && !(k in o.item) && isN(r[q])) {
+                    o.item[k] = isN(r[c]) ? r2(r[c]) : 0; o.all[k] = r2(r[q]); if (isN(r[l])) o.prev[k] = r2(r[l]);
+                    const w = r.slice(c + 1).find((x) => typeof x === 'string' && /[가-힣]/.test(x) && !/^(계획|실행)$/.test(sq(x))); if (w) o.who[k] = w.split(/[,·/\n]+/).map((x) => x.trim()).filter(Boolean);
+                }
+                r.forEach((x, g) => { if (sq(x) === '계획' && sq(n[g]) === '실행') for (let e = g + 1; e < r.length; e++) if (isN(r[e]) && isN(n[e])) pair.push([r[e], n[e]]); });
             }
+            if (o.real == null && pair.length === 1) o.real = pair[0][1];
+            const p = pair.find((x) => o.real != null && Math.abs(x[1] - o.real) < 0.015); if (p) o.plan = p[0];
             return o;
         }
         throw new Error("'금월실행' 칸이 있는 시트를 찾지 못했습니다");
+    }
+    /** 공정율 엑셀 → 공정률 표 · 과업수행결과 표(전월누계·금월·누계·잔여·첨부 번호) · 추진 현황 글. o = {text: 글도 고침, leak: 누수대장의 이번 달} → 채운 칸 수 */
+    function applyWork(D, W, m, put, note, o) {
+        const T = D.tables(), rate = T.find((t) => t.cols === 4 && sq(t.get(0, 1)) === '전월(%)'), t = T.find((x) => sq(x.get(0, 0)) === '구분' && sq(x.get(0, 2)) === '수량' && sq(x.get(0, 4)) === '금월'); let n = 0;
+        const g = (W.name || '').match(/(?:^|\D)(\d{1,2})월/); if (g && +g[1] !== m) note.push(`${m}월 보고서인데 ${+g[1]}월 공정율 엑셀(${W.name})입니다`);
+        if (rate) {
+            if (W.real != null) { put(rate, 2, 2, fmt(W.real, 2)); n++; }
+            if (W.plan != null) { put(rate, 1, 2, fmt(W.plan, 2)); n++; } else note.push('공정율 엑셀에서 이번 달 계획 공정률을 찾지 못했습니다. 직접 넣어 주세요');
+            const b = num(rate.get(3, 1)); if (b == null && W.last != null) put(rate, 3, 1, fmt(W.last, 2));
+            if (b != null && W.last != null && Math.abs(b - W.last) > 0.011) note.push(`전월 누계 공정률이 보고서 ${fmt(b, 2)}%, 엑셀 ${fmt(W.last, 2)}%로 다릅니다. 이번 달 엑셀이 맞는지 확인해 주세요`);
+            calcRate(rate, put); if (W.total != null) { put(rate, 3, 2, fmt(W.total, 2)); n++; }
+        }
+        if (t) {
+            const seen = new Set(), was = [], qty = [];
+            for (let r = 1; r < t.rows; r++) {
+                const k = item(t.get(r, 0)), all = num(t.get(r, 2)); if (all == null || !(k in W.item)) continue;
+                const v = W.item[k], a = k in W.prev ? W.prev[k] : num(t.get(r, 3)) || 0, old = num(t.get(r, 3)) || 0, nm = String(t.get(r, 0)).trim().replace(/^\S+\)\s*|^\S+\.\s*/, ''), left = W.all[k] - a - v; seen.add(k); n++;
+                if (Math.abs(all - W.all[k]) > 0.05) { qty.push(`${nm} ${short(all)} → ${short(W.all[k])}`); put(t, r, 2, short(W.all[k])); }
+                if (Math.abs(old - a) > 0.06) was.push(`${nm} ${short(old)} → ${short(a)}`);
+                put(t, r, 3, a ? short(a) : '-'); put(t, r, 4, v ? short(v) : '-'); put(t, r, 5, a + v ? short(a + v) : '-'); put(t, r, 6, left > 0.04 ? short(left) : '-');
+            }
+            attach(t, put);
+            const miss = Object.keys(W.item).filter((k) => W.item[k] && !seen.has(k)); if (miss.length) note.push(`공정율 엑셀의 '${miss.join(', ')}'은 보고서 표에 같은 이름이 없어 넣지 못했습니다`);
+            if (was.length) note.push(`전월누계가 지난 보고서와 달라 엑셀 값으로 바꿨습니다: ${was.join(', ')}`);
+            if (qty.length) note.push(`수량이 달라 엑셀 값으로 바꿨습니다: ${qty.join(', ')}`);
+        }
+        if (o.leak) [['누수확인조사', o.leak.a.length], ['누수복구입회', o.leak.z.length]].forEach(([k, v]) => { if (k in W.item && W.item[k] !== v) note.push(`${k}는 공정율 엑셀 ${W.item[k]}건, 누수수리 대장 ${v}건으로 다릅니다`); });
+        if (o.text) n += workText(T, W, put, note, o.leak);
+        return n;
+    }
+    /** 과업수행결과 비고: 금월 수행한 항목에 위에서부터 첨부1, 첨부2 … (유량·수압분석은 한 칸) */
+    function attach(t, put) {
+        let n = 0;
+        for (let r = 1; r < t.rows; r++) { if (!t.cell(r, 7) || num(t.get(r, 2)) == null) continue; const on = num(t.get(r, 4)) > 0, s = sq(t.get(r, 7)), w = on ? `첨부${++n}` : ''; if (s !== w && /^([첨참]부\d*)?$/.test(s)) put(t, r, 7, w); }
+    }
+    /** 추진 현황: 엑셀에 적힌 수행 블록을 항목 아래에 넣고, 금월 0인 항목은 뺌 (다른 글은 그대로) */
+    const DONE = [['기구축블록점검', '경계밸브조사', /경계\s*밸브\s*조사/, '경계밸브조사'], ['기구축블록점검', '블록고립확인', /고립\s*확인/, '블록고립확인'], ['누수관리', '단계시험', /단계\s*시험/, '단계시험'], ['누수관리', '원격누수감시', /원격\s*누수\s*감시/, '원격누수감시(i-LMS)'], ['누수관리', '상관식누수탐사', /상관식\s*누수\s*탐사/, '상관식누수탐사']];
+    function workText(T, W, put, note, leak) {
+        const t = T.find((x) => x.cols === 4 && /추진\s*현황/.test(x.get(0, 1) || '')), gone = [], odd = []; let n = 0;
+        for (let r = 1; t && r < t.rows; r++) {
+            const z = sq(t.get(r, 0)), D = DONE.filter((d) => d[0] === z && d[1] in W.item); if (!D.length) continue;
+            let L = (t.get(r, 1) || '').split('\n').filter((x) => x.trim() && x.trim() !== '-'), chk = false;
+            const find = (re) => { const i = L.findIndex((x) => /^\s*•/.test(x) && re.test(x)); let j = i + 1; while (i >= 0 && j < L.length && !/^\s*•/.test(L[j])) j++; return [i, j]; };
+            D.forEach(([, k, re, name]) => {
+                const v = W.item[k], w = W.who[k] || [], [i, j] = find(re), body = [];
+                if (!v) { if (i >= 0) { L.splice(i, j - i); gone.push(name); } return; }
+                for (let q = 0; q < w.length; q += 5) body.push((q ? '   ' : ' - ') + w.slice(q, q + 5).join(', ') + (q + 5 < w.length ? ',' : ''));
+                if (!w.length || (k !== '상관식누수탐사' && w.length !== v)) { chk = true; odd.push(`${name} 수량 ${short(v)}, 적힌 블록 ${w.length}개`); }
+                if (i < 0) L.push(`• ${name}`, ...body); else if (body.length) L.splice(i + 1, j - i - 1, ...body); n++;
+            });
+            if (z === '누수관리' && !leak) [['누수확인조사', /^\s*•\s*누수\s*탐사/], ['누수복구입회', /^\s*•\s*누수\s*수리/]].forEach(([k, re]) => { const [i] = find(re); chk = true; if (i >= 0 && W.item[k]) { L[i] = `${L[i].replace(/\s*\([^)]*건\)|\s+$/g, '')} (${short(W.item[k])}건)`; n++; } });
+            put(t, r, 1, L.join('\n') || '-', chk ? 'check' : 'auto');
+        }
+        if (gone.length) note.push(`금월 수행이 없어 추진 현황에서 뺀 항목: ${gone.join(', ')}`);
+        if (odd.length) note.push(`수행 블록 확인 필요: ${odd.join(' · ')}`);
+        return n;
     }
     function readPlant(ab, name) {                          // 2026년 권역별 유수율 정리.xlsx → '전체유수율'
         const wb = XLSX.read(ab, { type: 'array' }), nm = wb.SheetNames.find((n) => sq(n) === '전체유수율') || wb.SheetNames.find((n) => rowsOf(wb, n).slice(0, 8).some((r) => r && r.some((c) => /정수생산량/.test(sq(c)))));
@@ -423,7 +509,7 @@
           <aside class="mr-side" id="mrSide"></aside>
           <section class="mr-main">
             <div class="mr-bar"><div class="mr-title" id="mrTitle">월간공정보고</div>
-              <div class="mr-legend" id="mrLegend" hidden><span class="a">자동으로 채움</span><span class="c">확인·직접 입력</span><span class="u">내가 고침</span></div>
+              <div class="mr-legend" id="mrLegend" hidden><span class="a">자동으로 채움</span><span class="c">확인·직접 입력</span><span class="u">내가 고침</span><label class="r" title="계통별 유수율 표에서 전월보다 이만큼 오르거나 떨어진 블록의 유수율을 빨간색으로 씁니다">유수율이 전월보다 <select id="mrRed">${[3, 5, 7, 10, 15].map((v) => `<option value="${v}"${v === RED ? ' selected' : ''}>${v}</option>`).join('')}</select>%p 이상 변한 블록 <b id="mrRedN"></b></label></div>
               <div class="mr-rows" id="mrRows" hidden><button type="button" data-row="add">아래에 줄 추가</button><button type="button" data-row="del">이 줄 지우기</button></div>
               <button type="button" class="mr-save" id="mrSave" disabled><i class="fa-solid fa-floppy-disk"></i> 한글 파일로 저장</button></div>
             <div class="mr-msg" id="mrMsg" hidden></div>
@@ -432,6 +518,7 @@
         side(); empty();
         $('mrSave').onclick = saveFile;
         $('mrSide').addEventListener('click', onSide); $('mrSide').addEventListener('change', onSideChange);
+        $('mrRed').onchange = (e) => { RED = +e.target.value; try { localStorage.setItem('mr_red_th_v1', RED); } catch (q) { /* 기억만 못 함 */ } if (S.doc) { commitAll(); paintYield(S.doc); S.dirty = true; redraw(); } };
         const sc = $('mrScroll');
         sc.addEventListener('focusin', (e) => { const c = e.target.closest('[data-c]'); S.at = c; $('mrRows').hidden = !c; });
         sc.addEventListener('focusout', (e) => { const x = e.target.closest('[data-e]'); if (x) commit(x); setTimeout(() => { if (!sc.contains(document.activeElement)) $('mrRows').hidden = true; }, 0); });
@@ -468,7 +555,7 @@
           ${q ? `<div class="mr-card"><h4>3. 자료 확인</h4><ul class="mr-ck">
             ${li(last >= need, last >= need ? `공급량 ${need.slice(5).replace('-', '/')}까지 있음` : `공급량이 ${last ? last.slice(5).replace('-', '/') : '없음'}까지만 있음 (${need.slice(5).replace('-', '/')} 필요)`)}
             ${li(!!has, has ? `부과량 ${q.y % 100}년 ${q.m}월 있음` : `부과량 ${q.y % 100}년 ${q.m}월이 아직 없음. 1.부과량검토에서 올려 주세요`)}
-            ${li(!!S.work, S.work ? `공정율 엑셀: ${esc(S.workName)}` : `공정율 엑셀이 없음 (금월 수량은 직접 입력)`, '<button type="button" data-a="work">고르기</button>')}
+            ${li(!!S.work, S.work ? `공정율 엑셀: ${esc(S.workName)}${S.work.real != null ? `<b class="mr-sub">계획 ${S.work.plan == null ? '-' : fmt(S.work.plan, 2)}% / 실행 ${fmt(S.work.real, 2)}%</b><small class="mr-sub">누계 ${S.work.total == null ? '-' : fmt(S.work.total, 2)}% · 금월 수행 ${Object.values(S.work.item).filter(Boolean).length}개 항목</small>` : ''}` : `공정율 엑셀이 없음 (금월 수량은 직접 입력)`, '<button type="button" data-a="work">고르기</button>')}
             ${li(!!S.plant && S.plant.y === q.y && !!S.plant.row[q.m], S.plant ? (S.plant.y === q.y && S.plant.row[q.m] ? `정수생산량: ${esc(S.plant.name)}` : `${esc(S.plant.name)}에 ${q.m}월 값이 없음`) : '정수생산량 엑셀(권역별 유수율 정리)을 골라 주세요', '<button type="button" data-a="plant">고르기</button>')}
             ${(() => { const k = S.lk && leakOf(S.lk, q.y, q.m); return li(!!k && !!(k.a.length || k.z.length), S.lk ? `누수수리 대장: ${esc(S.lk.name)}<b class="mr-sub">${q.m}월 적출 ${k.a.length}건 / 수리 ${k.z.length}건${k.a.length ? ' <button type="button" class="mr-ns" data-a="noise" title="노면음청조사 보고서 만들기" aria-label="노면음청조사 보고서 만들기"><i class="fa-solid fa-ear-listen"></i></button>' : ''}</b>${k.kinds ? `<small class="mr-sub">적출 구분: ${esc(k.kinds)}</small>` : ''}${S.lk.bad ? `<small class="mr-sub">날짜를 읽지 못한 줄 ${S.lk.bad}개</small>` : ''}` : '누수수리 대장 엑셀을 고르면 누수관리 칸의 건수와 블록명을 넣습니다', '<button type="button" data-a="lk">고르기</button>'); })()}
             ${S.doc && lk.length ? `<li class="opt"><i class="fa-solid fa-droplet"></i><span>5.관망관리의 미수리 누수 ${lk.length}건</span><button type="button" data-a="leak">미수리 현황에 넣기</button></li>` : ''}
@@ -526,7 +613,7 @@
         kv('put', 'm' + S.ym.y + p2(S.ym.m), dir);
         // 공정율·정수장 엑셀이 폴더 안에 있으면 함께 읽음
         const files = (await entries(dir)).f.filter(([n]) => /\.xls[xm]$/i.test(n) && !n.startsWith('~$'));
-        const w = files.find(([n]) => /공정율/.test(n) && new RegExp(`(^|\\D)0?${S.ym.m}월`).test(n)); if (w) try { S.work = readWork(await (await w[1].getFile()).arrayBuffer()); S.workName = w[0]; } catch (e) { console.warn('[월간공정보고]', w[0], e.message); }
+        const wx = files.filter(([n]) => /공정[율률].*\.xls/.test(n)), w = wx.find(([n]) => new RegExp(`(^|\\D)0?${S.ym.m}월`).test(n)) || (wx.length === 1 && !/\d월/.test(wx[0][0]) ? wx[0] : null); if (w) try { S.work = readWork(await (await w[1].getFile()).arrayBuffer(), w[0]); S.workName = w[0]; } catch (e) { console.warn('[월간공정보고]', w[0], e.message); }
         const g = files.find(([n]) => /권역별\s*유수율/.test(n)); if (g) try { S.plant = readPlant(await (await g[1].getFile()).arrayBuffer(), g[0]); } catch (e) { console.warn('[월간공정보고]', g[0], e.message); }
         const lx = files.find(([n]) => /누수/.test(n) && /대장|수리/.test(n)); if (lx) try { S.lk = readLeak(await (await lx[1].getFile()).arrayBuffer(), lx[0]); } catch (e) { console.warn('[월간공정보고]', lx[0], e.message); }
         S.base = S.mine || S.prev;
@@ -546,25 +633,23 @@
         const f = await pickFile('.xlsx,.xlsm'); if (!f) return;
         busy('엑셀을 읽는 중…', async () => {
             const ab = await f.arrayBuffer(); if (k === 'lk') { S.lk = readLeak(ab, f.name); if (!S.doc) { side(); msg(''); return; } commitAll(); const n = [], ok = leakText(S.doc, S.lk, S.ym.y, S.ym.m, S.res.mark, n), c = leakOf(S.lk, S.ym.y, S.ym.m); if (ok) { S.dirty = true; redraw(); } side(); msg([...(ok ? [`누수관리 칸에 적출 ${c.a.length}건, 수리 ${c.z.length}건을 넣었습니다`] : []), ...n].join(' · '), n.length ? 'warn' : 'ok'); return; }
-            if (k === 'work') { S.work = readWork(ab); S.workName = f.name; } else S.plant = readPlant(ab, f.name);
+            if (k === 'work') { const w = readWork(ab, f.name), g = f.name.match(/(?:^|\D)(\d{1,2})월/); if (g && S.ym && +g[1] !== S.ym.m && !confirm(`${S.ym.m}월 보고서인데 ${+g[1]}월 공정율 엑셀입니다. 그래도 넣을까요?`)) { msg(''); return; } S.work = w; S.workName = f.name; } else S.plant = readPlant(ab, f.name);
             if (!S.doc) { side(); msg(''); return; }
             commitAll(); refill(k); });
     }
     /** 고친 내용은 두고 엑셀에서 온 칸만 다시 채움 */
     function refill(k) {
-        const D = S.doc, R = S.res, put = (t, r, c, s) => { if (!t.cell(r, c)) return; t.set(r, c, s); R.mark.set(t.cell(r, c).lh, 'auto'); }, T = D.tables(); let n = 0;
+        const D = S.doc, R = S.res, put = (t, r, c, s, how) => { if (!t.cell(r, c)) return; t.set(r, c, s); R.mark.set(t.cell(r, c).lh, how || 'auto'); }, T = D.tables(), note = []; let n = 0;
         if (k === 'plant') {
             const t = T.find((x) => x.cols === 9 && /정수생산량/.test(x.get(0, 2) || '')), P = S.plant;
             if (P.y !== S.ym.y) throw new Error(`${P.y || '연도 모름'}년 자료입니다. ${S.ym.y}년 파일을 골라 주세요`);
             for (let r = 3; t && r < t.rows; r++) { const x = P.row[parseInt(t.get(r, 1), 10)]; if (x) for (let c = 2; c < 8; c++) { const s = fmt(x[c - 2], c < 4 ? 0 : 1); if (sq(t.get(r, c)) !== s) { put(t, r, c, s); n++; } } }
             const x = P.sum(S.ym.m); if (t && x) { for (let c = 2; c < 8; c++) put(t, 2, c, fmt(x[c - 2], c < 4 ? 0 : 1)); put(t, 2, 8, `01월~${p2(S.ym.m)}월`); }
         } else {
-            const a = T.find((x) => x.cols === 4 && sq(x.get(0, 1)) === '전월(%)'), w = T.find((x) => sq(x.get(0, 0)) === '구분' && sq(x.get(0, 2)) === '수량' && sq(x.get(0, 4)) === '금월');
-            if (a) { if (S.work.plan != null) put(a, 1, 2, fmt(S.work.plan, 2)); if (S.work.real != null) put(a, 2, 2, fmt(S.work.real, 2)); calcRate(a, put); }
-            for (let r = 1; w && r < w.rows; r++) { const q = item(w.get(r, 0)); if (num(w.get(r, 2)) != null && q in S.work.item) { put(w, r, 4, S.work.item[q] ? short(S.work.item[q]) : '-'); calcWork(w, r, put); n++; } }
+            n = applyWork(D, S.work, S.ym.m, put, note, { text: true, leak: S.lk && leakOf(S.lk, S.ym.y, S.ym.m) });
         }
         const df = k === 'plant' ? diffs().length : 0;
-        S.dirty = true; redraw(); side(); msg(`엑셀 값으로 ${n}칸을 채웠습니다${k === 'plant' ? ` · 블록별 값을 프로그램과 견주어 ${df ? `다른 곳 ${df}개를 보고서 옆에 적었습니다` : '보니 크게 다른 곳이 없습니다'}` : ''}`, 'ok');
+        S.dirty = true; redraw(); side(); msg([`엑셀 값으로 ${n}칸을 채웠습니다${k === 'plant' ? ` · 블록별 값을 프로그램과 견주어 ${df ? `다른 곳 ${df}개를 보고서 옆에 적었습니다` : '보니 크게 다른 곳이 없습니다'}` : ''}`, ...note].join(' · '), note.length ? 'warn' : 'ok');
     }
     async function newFolder() {
         const l = S.subs[0].ym, q = step(l.y, l.m, 1), w = step(q.y, q.m, 1), n = `${w.y % 100}년${p2(w.m)}월(${p2(q.m)}월 공정보고)`;
@@ -588,10 +673,10 @@
     }
     /** 지금 열린 보고서의 유수율·공급량 칸만 최신 프로그램 값으로 (직접 쓴 글은 그대로) */
     function again() {
-        if (!confirm('유수율·공급량·부과량 칸과 80% 미만 블록 표를 프로그램 값으로 다시 채울까요? 이 칸에서 직접 고친 숫자와 엑셀 값으로 바꾼 칸은 바뀝니다. 직접 쓴 글은 그대로 둡니다.')) return;
+        if (!confirm('유수율·공급량·부과량 칸과 80% 미만 블록 표를 프로그램 값으로 다시 채울까요? 빨간 글자는 검정으로 바꾸고 유수율이 크게 변한 블록만 빨갛게 표시합니다. 이 칸에서 직접 고친 숫자와 엑셀 값으로 바꾼 칸은 바뀝니다. 직접 쓴 글은 그대로 둡니다.')) return;
         commitAll();
         const next = docYM(S.doc); if (next.y !== S.ym.y || next.m !== S.ym.m) { msg('보고 월이 문서와 다릅니다', 'warn'); return; }
-        OV.clear(); const R = build(S.doc, S.ym.y, S.ym.m, { plant: S.plant, work: S.work }); S.res = R; S.dirty = true; draw(); side();
+        OV.clear(); const R = build(S.doc, S.ym.y, S.ym.m, { plant: S.plant, work: S.work, black: true }); S.res = R; S.dirty = true; draw(); side();
         msg(['유수율 값을 다시 채웠습니다', ...(R.gap.length ? [`값이 없는 블록 ${R.gap.length}개`] : []), ...R.note].join(' · '), R.gap.length || R.note.length ? 'warn' : 'ok');
     }
 
@@ -611,7 +696,7 @@
             h += '<tr>';
             (by[r] || []).sort((a, b) => a.c - b.c).forEach((x) => {
                 const sub = HwpDoc.cellTables(x, sec), s = cellText(x), pic = x.paras.some((p) => p.ch.some((c) => c.t === 71 && c.d[0] === 0x20 && c.d[3] === 0x67));
-                h += `<td${x.cs > 1 ? ` colspan="${x.cs}"` : ''}${x.rs > 1 ? ` rowspan="${x.rs}"` : ''} class="${(r === 0 && t.rows > 2 ? 'h' : '') + (/\n/.test(s) || s.length > 26 ? ' l' : '')}">${pic ? '<div class="mr-pic">그림 (한글에서 바꿔 주세요)</div>' : ''}<div class="mr-c${cls(x.lh)}" contenteditable="plaintext-only" spellcheck="false" data-c data-e="${ref({ t, r: x.r, c: x.c, was: s })}">${show(s)}</div>${sub.map((q) => tableHtml(q, sec)).join('')}</td>`;
+                h += `<td${x.cs > 1 ? ` colspan="${x.cs}"` : ''}${x.rs > 1 ? ` rowspan="${x.rs}"` : ''} class="${(r === 0 && t.rows > 2 ? 'h' : '') + (/\n/.test(s) || s.length > 26 ? ' l' : '')}">${pic ? '<div class="mr-pic">그림 (한글에서 바꿔 주세요)</div>' : ''}<div class="mr-c${cls(x.lh)}${S.doc.cellRed(x) ? ' rd' : ''}" contenteditable="plaintext-only" spellcheck="false" data-c data-e="${ref({ t, r: x.r, c: x.c, was: s })}">${show(s)}</div>${sub.map((q) => tableHtml(q, sec)).join('')}</td>`;
             });
             h += '</tr>';
         }
@@ -632,7 +717,7 @@
             run = run || { sec: x.sec, list: [] }; run.list.push(x.p);
         });
         flush();
-        $('mrScroll').innerHTML = `<div class="mr-sheet"><div class="mr-paper">${h}</div><aside class="mr-notes" id="mrNotes"></aside></div>`; notes();
+        $('mrScroll').innerHTML = `<div class="mr-sheet"><div class="mr-paper">${h}</div><aside class="mr-notes" id="mrNotes"></aside></div>`; notes(); redCount();
     }
     function redraw() { const y = $('mrScroll').scrollTop; draw(); $('mrScroll').scrollTop = y; }
 
@@ -712,12 +797,15 @@
             o.t.set(o.r, o.c, s); mk.set(o.t.cell(o.r, o.c).lh, 'user'); o.was = cellText(o.t.cell(o.r, o.c)); el.className = 'mr-c u';
             const t = o.t, put = (q, r, c, v) => { if (mk.get(q.cell(r, c).lh) === 'user' && !(r === o.r && c === o.c) && num(q.get(r, c)) == null) return; q.set(r, c, v); mk.set(q.cell(r, c).lh, 'auto'); paint(q, r, c); };
             if (t.cols === 4 && sq(t.get(0, 1)) === '전월(%)' && o.c < 3 && !(o.r === 3 && o.c === 2)) calcRate(t, put);
-            else if (sq(t.get(0, 2)) === '수량' && sq(t.get(0, 4)) === '금월' && (o.c === 3 || o.c === 4) && num(t.get(o.r, 2)) != null) calcWork(t, o.r, put);
+            else if (sq(t.get(0, 2)) === '수량' && sq(t.get(0, 4)) === '금월' && (o.c === 3 || o.c === 4) && num(t.get(o.r, 2)) != null) { calcWork(t, o.r, put); attach(t, (q, r, c, v) => { if (mk.get(q.cell(r, c).lh) !== 'user') put(q, r, c, v); }); }
+            if (t.cols === 8 && sq(t.get(0, 2)) === '소블록' && (o.c === 5 || o.c === 6)) { paintRow(S.doc, t, o.r); [5, 6].forEach((c) => { const q = elAt(t, o.r, c); if (q) q.classList.toggle('rd', S.doc.cellRed(t.cell(o.r, c))); }); redCount(); }
             if (t.cols === 8 && o.c === 6) setTimeout(notes, 0);
         } else {
             o.list = S.doc.setParas(o.sec, o.list, s.split('\n')); o.list.forEach((p) => mk.set(p, 'user')); o.was = o.list.map(HwpDoc.textOf).join('\n'); el.className = 'mr-pg u';
         }
     }
+    const elAt = (t, r, c) => { const i = refs.findIndex((q) => q.t === t && q.r === r && q.c === c); return i >= 0 ? $('mrScroll').querySelector(`[data-e="${i}"]`) : null; };
+    const redCount = () => { const b = $('mrRedN'); if (b) b.textContent = `${yieldRows(S.doc).filter((x) => S.doc.cellRed(x.t.cell(x.r, 6))).length}개`; };
     function paint(t, r, c) { const i = refs.findIndex((q) => q.t === t && q.r === r && q.c === c), el = i >= 0 && $('mrScroll').querySelector(`[data-e="${i}"]`); if (el) { refs[i].was = cellText(t.cell(r, c)); el.textContent = show2(refs[i].was); el.className = 'mr-c a'; } }
     const show2 = (s) => s.split(SQ).join('▣').replace(/\v/g, '\n');
     const commitAll = () => $('mrScroll').querySelectorAll('[data-e]').forEach(commit);

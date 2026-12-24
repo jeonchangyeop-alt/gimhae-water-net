@@ -595,5 +595,5 @@
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
     else init();
 
-    window.ModernManage = { render, outsideBilled, GROUPS, groupYear, groupRows, monthsOf, avgLabel, openChart, closeChart: closeWin, setYear: (y) => { year = y; render(); } };
+    window.ModernManage = { render, outsideBilled, GROUPS, groupYear, groupRows, monthsOf, avgLabel, addGoal, openChart, closeChart: closeWin, setYear: (y) => { year = y; render(); } };
 })();
