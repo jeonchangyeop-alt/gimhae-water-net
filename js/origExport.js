@@ -116,6 +116,19 @@
         return out;
     }
 
+    // 원본 DBF 하나를 묻지 않고 조용히 읽음 (기기 보관 → 작업 폴더 → 클라우드 묶음, 없으면 null) - 블록현황도 유량계 구경
+    async function quietDbf(name) {
+        const DF = window.DataFiles;
+        const own = await idbGet(name) || (DF && DF.SITE ? await fetchLocal(name) : null);
+        if (own) return parseDbf(own);
+        if (!DF) return null;
+        const r = await DF.get('orig_dbf.zip');
+        if (!r || !r.ok || typeof JSZip === 'undefined') return null;
+        const zip = await JSZip.loadAsync(await r.arrayBuffer());
+        const p = Object.keys(zip.files).find(k => k.replace(/\0+$/, '').normalize('NFC').split('/').pop() === (name + '.dbf').normalize('NFC'));
+        return p ? parseDbf(await zip.files[p].async('arraybuffer')) : null;
+    }
+
     // ── DBF 읽기·쓰기 (원본 바이트 그대로) ──
     function parseDbf(buf) {
         const u8 = new Uint8Array(buf), dv = new DataView(buf);
@@ -374,5 +387,5 @@
         return { stat, changes: log.length - 1, size: blob.size, miss };
     }
 
-    window.OrigExport = { run, LAYERS, parseDbf, _matCodes: matCodes, _clear: async () => { try { indexedDB.deleteDatabase(IDB); } catch (e) {} } };
+    window.OrigExport = { run, LAYERS, parseDbf, quietDbf, getStr, recOf, _matCodes: matCodes, _clear: async () => { try { indexedDB.deleteDatabase(IDB); } catch (e) {} } };
 })();

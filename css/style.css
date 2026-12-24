@@ -13404,12 +13404,14 @@ body.theme-navy .blk-sec::after { background: #334155; }
 .bs-empty { grid-column: 1 / -1; align-self: center; text-align: center; color: #6B7280; font-size: 13px; line-height: 1.7; }
 .bs-side { width: 330px; flex: 0 0 330px; margin: 10px; display: flex; flex-direction: column; gap: 6px; overflow: hidden; }
 .bs-title { font-size: 26px; font-weight: 900; text-align: center; color: #111827; border: 2px solid #111827; border-radius: 12px; padding: 8px 4px; box-shadow: 3px 3px 0 #111827; }
-.bs-key { position: relative; border: 2px solid #111827; height: 200px; background: #FFFFFF; padding: 4px; }
+.bs-side > * { flex-shrink: 0; }
+/* KEY-MAP: 표가 길어지면 그만큼만 줄어 범례·날짜가 잘리지 않음 (2026-12-24) */
+.bs-side > .bs-key { position: relative; border: 2px solid #111827; flex: 0 1 200px; min-height: 110px; background: #FFFFFF; padding: 4px; }
 .bs-key-tag { position: absolute; left: 6px; top: 4px; font-size: 11px; font-style: italic; font-weight: 900; background: #E5E7EB; border: 1px solid #111827; border-radius: 4px; padding: 0 6px; }
 .bs-sec { text-align: center; font-size: 15px; font-weight: 900; color: #FFFFFF; background: linear-gradient(#6B7280, #374151); padding: 4px; border-radius: 3px 3px 0 0; margin-top: 2px; }
 .bs-tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
-.bs-tbl th { width: 42%; background: #E5E7EB; border: 1px solid #9CA3AF; padding: 3px 6px; text-align: center; font-weight: 800; white-space: nowrap; }
-.bs-tbl td { border: 1px solid #9CA3AF; padding: 3px 6px; text-align: center; }
+.bs-tbl th { width: 42%; background: #E5E7EB; border: 1px solid #9CA3AF; padding: 2px 6px; text-align: center; font-weight: 800; white-space: nowrap; }
+.bs-tbl td { border: 1px solid #9CA3AF; padding: 2px 6px; text-align: center; }
 .bs-v[contenteditable]:hover { background: #FEFCE8; outline: 1px dashed #F59E0B; }
 .bs-v[contenteditable]:focus { background: #FFFBEB; outline: 2px solid #F59E0B; }
 .bs-legend { display: grid; grid-template-columns: 1fr; border: 1px solid #9CA3AF; font-size: 12px; }

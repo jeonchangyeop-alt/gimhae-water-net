@@ -150,7 +150,12 @@
             if (!own.has(ow)) return false;
             return inside(r.lat, r.lng) || edgeInfo(r.lat, r.lng, cs).dist < 30;
         };
+        // 메인유량계 (2026-12-24 사용자 요청: 시설 현황 칸은 메인만): 이름이 '내외4메인'처럼 이 블록인 것. 경계에서 떨어져 있어도 이 블록 것으로 봄
+        const bare = (n) => normBlk(n).replace(/\(.*?\)|직결|_?수정$/g, '').replace(/블록$/, '').replace(/^칠산서부동?/, '칠산');
+        const me = new Set([yn && yn.how !== 'consumer' ? bare(yn.name) : '', bare(b.name)]);
+        const mains = (g.flowMeters || []).filter(r => /메인$/.test(r.name || '') && !r._deleted && me.has(bare(r.name.replace(/메인$/, ''))));
         const fac = {
+            mains,
             reservoirs: (g.reservoirs || []).filter(r => r.lat && inside(r.lat, r.lng)),
             boosters: (g.boosters || []).filter(r => r.lat && inside(r.lat, r.lng)),
             meters: (g.flowMeters || []).filter(r => r.lat && meterOk(r)),
@@ -409,6 +414,51 @@
         return `<svg viewBox="0 0 ${W} ${H}" width="100%" height="100%">${all.map(o => `<path d="${path(o.coordinates)}" fill="${o.id === b.id ? '#1E293B' : '#FFFFFF'}" stroke="#111827" stroke-width="${o.id === b.id ? 1.2 : 0.6}"/>`).join('')}</svg>`;
     }
 
+    // ───────────────────────── 표고차이 · 유량계 구경 (2026-12-24 사용자 요청) ─────────────────────────
+    // 표고차이 = 경계 안 수용가 표고(V-World 지형값, 관망도 표고 라벨과 같은 자료)의 최고 - 최저. 값을 모르는 수용가는 뺌
+    function elevText(S) {
+        const m = mm();
+        if (!m || !m.consumerElev) return null;     // 자료를 아직 안 받음
+        let lo = Infinity, hi = -Infinity;
+        S.st.consumers.forEach(c => { const v = m.elevOf(c); if (v !== undefined && v !== null) { if (v < lo) lo = v; if (v > hi) hi = v; } });
+        return hi >= lo ? `${num(hi - lo)}m (EL.${num(lo)}~${num(hi)})` : '-';
+    }
+    // 유량계 구경: 관망도 자료에는 없어 원본 DB(유량계.dbf STD_DIP)에서 읽음 → {FLOW-번호: 구경}
+    let meterDia = null, meterDiaP = null;
+    function loadMeterDia() {
+        const O = window.OrigExport;
+        if (!meterDiaP) meterDiaP = (O && O.quietDbf ? O.quietDbf('유량계') : Promise.resolve(null)).then(D => {
+            if (!D || !D.by.STD_DIP) { meterDiaP = null; return; }
+            const out = {};
+            for (let i = 0; i < D.n; i++) { const v = parseFloat(O.getStr(D, O.recOf(D, i), D.by.STD_DIP)); if (v > 0) out['FLOW-' + (i + 1)] = v; }
+            meterDia = out;
+        }).catch(e => { console.warn('[블록현황도] 유량계 구경을 읽지 못함', e); meterDiaP = null; });
+        return meterDiaP;
+    }
+    // '1곳 (Ø200)' · 구경이 다르면 '3곳 (Ø200×2, Ø150)' · 구경 없는 것이 섞이면 '미상 1'
+    function meterText(list) {
+        if (!list.length) return '-';
+        const cnt = new Map();
+        let none = 0;
+        list.forEach(r => { const d = +r.dia || (meterDia && meterDia[r.id]); if (d) cnt.set(d, (cnt.get(d) || 0) + 1); else none++; });
+        if (!cnt.size) return `${list.length}곳`;
+        const one = cnt.size === 1 && !none;
+        const t = [...cnt].sort((a, c) => c[0] - a[0]).map(([d, n]) => `Ø${d}${n > 1 && !one ? `×${n}` : ''}`);
+        if (none) t.push(`미상 ${none}`);
+        return `${list.length}곳 (${t.join(', ')})`;
+    }
+    // 처음 한 번은 자료를 받은 뒤 그 칸만 채움 (고쳐 둔 값·지금 고치는 칸은 그대로). 인쇄는 이것을 기다림
+    function fillLate(pg, b, S) {
+        const jobs = [], m = mm();
+        const put = (k, v) => {
+            const td = pg.querySelector(`.bs-v[data-k="${k}"]`);
+            if (td && v !== null && (edits[b.id] || {})[k] === undefined && document.activeElement !== td) td.textContent = v;
+        };
+        if (m && m.ensureConsumerElev && !m.consumerElev) jobs.push(m.ensureConsumerElev().then(() => put('elev', elevText(S))));
+        if (S.fac.mains.length && !meterDia) jobs.push(loadMeterDia().then(() => put('f_mtr', meterText(S.fac.mains))));
+        return Promise.all(jobs);
+    }
+
     // ───────────────────────── 오른쪽 정보란 ─────────────────────────
     function editVal(b, key, auto) {
         const e = (edits[b.id] || {})[key];
@@ -434,6 +484,7 @@
                 <tr><th>급 수 전 수</th>${ev('cons', `${num(S.st.consumers.length, 0)}전`)}</tr>
                 <tr><th>배 수 관 로</th>${ev('lm', `${num(S.lenLm / 1000, 1)}km`)}</tr>
                 <tr><th>급 수 관 로</th>${ev('sp', `${num(S.lenSp / 1000, 1)}km`)}</tr>
+                <tr><th>표 고 차 이</th>${ev('elev', elevText(S) || '-')}</tr>
                 <tr><th>면 적</th>${ev('area', `${num(S.area / 1e6, 2)}km²`)}</tr>
                 <tr><th>대 수 용 가</th>${ev('large', `${num((S.st.large || []).length, 0)}곳`)}</tr>
             </table>
@@ -441,7 +492,7 @@
             <table class="bs-tbl">
                 <tr><th>배수지·정수장</th>${ev('f_res', fl.reservoirs.length ? `${fl.reservoirs.length}곳 (${nm(fl.reservoirs, r => (r.info && r.info.srv) || r.name)})` : '-')}</tr>
                 <tr><th>가 압 장</th>${ev('f_bst', fl.boosters.length ? `${fl.boosters.length}곳` : '-')}</tr>
-                <tr><th>유 량 계</th>${ev('f_mtr', fl.meters.length ? `${fl.meters.length}곳` : '-')}</tr>
+                <tr><th>유 량 계</th>${ev('f_mtr', meterText(fl.mains))}</tr>
                 <tr><th>감 압 밸 브</th>${ev('f_prv', fl.prv.length ? `${fl.prv.length}곳` : '-')}</tr>
                 <tr><th>경 계 밸 브</th>${ev('f_bv', valves.length ? `${valves.length}곳` : '-')}</tr>
             </table>
@@ -536,6 +587,8 @@
         tmp.innerHTML = pages.join('');
         const els = [...tmp.children];
         els.forEach(el => container.appendChild(el));
+        const late = fillLate(els[0], b, S);
+        if (waits) waits.push(late);
         const main = buildMainMap(els[0].querySelector('.bs-map'), b, S, valves);
         if (keepView) main.setView(keepView.center, keepView.zoom, { animate: false });
         let ci = 0;
@@ -560,7 +613,10 @@
         const r = buildSheet(stage, b);
         // 오른쪽 표 고친 값 기억
         stage.querySelectorAll('.bs-v[contenteditable]').forEach(td => {
+            let was = td.textContent;
+            td.addEventListener('focus', () => { was = td.textContent; });
             td.addEventListener('blur', () => {
+                if (td.textContent === was) return;      // 눌러만 보고 안 고친 칸은 자동 값 그대로
                 const k = td.dataset.k;
                 (edits[b.id] = edits[b.id] || {})[k] = td.textContent.trim();
                 try { localStorage.setItem(LS_EDIT, JSON.stringify(edits)); } catch (e) {}
