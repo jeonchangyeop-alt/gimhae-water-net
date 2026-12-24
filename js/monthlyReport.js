@@ -284,13 +284,18 @@
         a.forEach((x) => { n[x.st || '구분 없음'] = (n[x.st || '구분 없음'] || 0) + 1; });
         return { a, z, kinds: Object.entries(n).sort((p, q) => q[1] - p[1]).map(([k, v]) => `${k} ${v}`).join(' · ') };
     }
+    /** 블록 → 계통(명동·삼계·덕산): 보고서 계통별 표 → 프로그램 권역 */
+    function zoneOf(D) {
+        const zone = {}; if (D) yieldRows(D).forEach((x) => { zone[x.b] = x.z; });
+        return (b) => zone[b] || zone[b.replace(/직결$/, '(직결)')] || zone[b.replace(/직결(?=\d)/, '')] || REG.find((q) => String(typeof getBlockRegion === 'function' ? getBlockRegion(b) : '').startsWith(q)) || null;
+    }
+    function leakCell(D) { const t = D && D.tables().find((x) => x.cols === 4 && /추진\s*현황/.test(x.get(0, 1) || '')); for (let i = 1; t && i < t.rows; i++) if (sq(t.get(i, 0)) === '누수관리') return t.get(i, 1) || ''; return ''; }
     function leakText(D, K, y, m, mark, note) {
         const t = D.tables().find((x) => x.cols === 4 && /추진\s*현황/.test(x.get(0, 1) || '')); let r = -1;
         for (let i = 1; t && i < t.rows; i++) if (sq(t.get(i, 0)) === '누수관리') r = i;
         if (r < 0) { note.push("보고서에서 '누수관리' 칸을 찾지 못했습니다"); return false; }
         const { a, z } = leakOf(K, y, m); if (!a.length && !z.length) { note.push(`${K.name}에 ${y}년 ${m}월 적출·수리 자료가 없습니다`); return false; }
-        const zone = {}; yieldRows(D).forEach((x) => { zone[x.b] = x.z; });
-        const lost = new Set(), of = (b) => zone[b] || zone[b.replace(/직결$/, '(직결)')] || zone[b.replace(/직결(?=\d)/, '')] || REG.find((q) => String(typeof getBlockRegion === 'function' ? getBlockRegion(b) : '').startsWith(q)) || (lost.add(b), null);
+        const lost = new Set(), zo = zoneOf(D), of = (b) => zo(b) || (lost.add(b), null);
         const block = (L) => REG.concat(null).flatMap((q) => {
             const N = [...new Set(L.map((x) => x.b).filter(Boolean))].filter((b) => of(b) === q).sort((p, w) => p.localeCompare(w, 'ko', { numeric: true })), o = []; if (!N.length) return [];
             for (let i = 0; i < N.length; i += 4) o.push((i ? ' '.repeat(13) : ` - ${q ? q + '계통' : '계통 확인'}: `) + N.slice(i, i + 4).join(', ') + (i + 4 < N.length ? ',' : ''));
@@ -465,7 +470,7 @@
             ${li(!!has, has ? `부과량 ${q.y % 100}년 ${q.m}월 있음` : `부과량 ${q.y % 100}년 ${q.m}월이 아직 없음. 1.부과량검토에서 올려 주세요`)}
             ${li(!!S.work, S.work ? `공정율 엑셀: ${esc(S.workName)}` : `공정율 엑셀이 없음 (금월 수량은 직접 입력)`, '<button type="button" data-a="work">고르기</button>')}
             ${li(!!S.plant && S.plant.y === q.y && !!S.plant.row[q.m], S.plant ? (S.plant.y === q.y && S.plant.row[q.m] ? `정수생산량: ${esc(S.plant.name)}` : `${esc(S.plant.name)}에 ${q.m}월 값이 없음`) : '정수생산량 엑셀(권역별 유수율 정리)을 골라 주세요', '<button type="button" data-a="plant">고르기</button>')}
-            ${(() => { const k = S.lk && leakOf(S.lk, q.y, q.m); return li(!!k && !!(k.a.length || k.z.length), S.lk ? `누수수리 대장: ${esc(S.lk.name)}<b class="mr-sub">${q.m}월 적출 ${k.a.length}건 / 수리 ${k.z.length}건</b>${k.kinds ? `<small class="mr-sub">적출 구분: ${esc(k.kinds)}</small>` : ''}${S.lk.bad ? `<small class="mr-sub">날짜를 읽지 못한 줄 ${S.lk.bad}개</small>` : ''}` : '누수수리 대장 엑셀을 고르면 누수관리 칸의 건수와 블록명을 넣습니다', '<button type="button" data-a="lk">고르기</button>'); })()}
+            ${(() => { const k = S.lk && leakOf(S.lk, q.y, q.m); return li(!!k && !!(k.a.length || k.z.length), S.lk ? `누수수리 대장: ${esc(S.lk.name)}<b class="mr-sub">${q.m}월 적출 ${k.a.length}건 / 수리 ${k.z.length}건${k.a.length ? ' <button type="button" class="mr-ns" data-a="noise" title="노면음청조사 보고서 만들기" aria-label="노면음청조사 보고서 만들기"><i class="fa-solid fa-ear-listen"></i></button>' : ''}</b>${k.kinds ? `<small class="mr-sub">적출 구분: ${esc(k.kinds)}</small>` : ''}${S.lk.bad ? `<small class="mr-sub">날짜를 읽지 못한 줄 ${S.lk.bad}개</small>` : ''}` : '누수수리 대장 엑셀을 고르면 누수관리 칸의 건수와 블록명을 넣습니다', '<button type="button" data-a="lk">고르기</button>'); })()}
             ${S.doc && lk.length ? `<li class="opt"><i class="fa-solid fa-droplet"></i><span>5.관망관리의 미수리 누수 ${lk.length}건</span><button type="button" data-a="leak">미수리 현황에 넣기</button></li>` : ''}
             </ul>${S.doc ? '<button type="button" class="mr-link" data-a="again">유수율 값 다시 채우기</button>' : ''}</div>` : ''}
           ${S.res ? `<div class="mr-card"><h4>4. 바로 가기</h4><div class="mr-nav" id="mrNav"></div></div>` : ''}`;
@@ -478,10 +483,22 @@
     const okLose = () => !S.dirty || confirm('저장하지 않은 내용이 있습니다. 지우고 새로 만들까요?');
     function onSide(e) {
         const b = e.target.closest('[data-a]'); if (!b) return; const a = b.dataset.a;
-        if (a === 'dir') { if (okLose()) pickDir(); } else if (a === 'base') { if (okLose()) pickBase(); } else if (a === 'work') pickXl('work'); else if (a === 'plant') pickXl('plant'); else if (a === 'lk') pickXl('lk');
+        if (a === 'dir') { if (okLose()) pickDir(); } else if (a === 'base') { if (okLose()) pickBase(); } else if (a === 'work') pickXl('work'); else if (a === 'plant') pickXl('plant'); else if (a === 'lk') pickXl('lk'); else if (a === 'noise') noise();
         else if (a === 'last') busy('폴더를 여는 중…', async () => { if ((await S.last.requestPermission({ mode: 'readwrite' })) !== 'granted') throw new Error('폴더 사용을 허용해 주세요'); await useDir(S.last); });
         else if (a === 'swap') { if (okLose()) { S.base = S.base === S.mine ? S.prev : S.mine; busy('보고서를 만드는 중…', make); } }
         else if (a === 'new') busy('폴더를 만드는 중…', newFolder); else if (a === 'leak') fillLeaks(); else if (a === 'again') again();
+    }
+    /** 노면음청조사 보고서 틀 (js/noiseSurvey.js): 누수수리 대장의 그 달 적출 블록·건수만 넣고 연장·비고·위치도는 빈칸 */
+    function noise() {
+        busy('노면음청조사 한글 파일을 만드는 중…', async () => {
+            await libs(); commitAll();
+            const { y, m } = S.ym, K = leakOf(S.lk, y, m), rp = leakCell(S.doc).match(/누수\s*탐사\s*및[^(\n]*\((\d+)\s*건/);
+            const r = await NoiseSurvey.make({ m, blocks: K.a.map((x) => x.b), zone: zoneOf(S.doc), save: put,
+                pick: async () => { if (!confirm('양식으로 쓸 지난 노면음청조사 한글 파일을 골라 주세요. 그 파일은 바뀌지 않습니다.')) return null; const f = await pickFile('.hwp'); return f ? new Uint8Array(await f.arrayBuffer()) : null; } });
+            if (!r.name) { msg(''); return; }
+            const w = []; if (rp && +rp[1] !== r.n) w.push(`월간공정보고 누수관리 칸에는 ${rp[1]}건으로 적혀 있습니다`); if (r.lost.length) w.push(`어느 계통인지 모르는 블록: ${r.lost.join(', ')}`);
+            msg([`'${r.name}' 파일을 ${S.dir ? `'${S.dir.name}' 폴더에 저장했습니다` : '내려받았습니다'} (${r.blocks}개 블록, 적출 ${r.n}건). 연장·비고·위치도는 한글에서 넣어 주세요`, ...w].join(' · '), w.length ? 'warn' : 'ok');
+        });
     }
     function onSideChange(e) {
         if (e.target.id === 'mrSub') { if (!okLose()) { side(); return; } const x = S.subs[+e.target.value]; busy('보고서를 찾는 중…', () => openMonth(x.h)); }
@@ -725,20 +742,27 @@
     }
 
     // ── 저장 ──
+    /** 지정한 폴더에 저장(같은 이름이 있으면 물음, 폴더가 없으면 내려받기) → 저장한 파일 이름, 취소하면 '' */
+    async function put(out, n0) {
+        let name = n0 + '.hwp';
+        if (!S.dir) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([out], { type: 'application/x-hwp' })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); return name; }
+        const names = new Set((await entries(S.dir)).f.map((x) => x[0]));
+        if (names.has(name)) { const ow = await ask(name); if (!ow) return ''; if (ow === 'new') { let i = 2; while (names.has(`${n0}_${i}.hwp`)) i++; name = `${n0}_${i}.hwp`; } }
+        try {
+            if ((await S.dir.requestPermission({ mode: 'readwrite' })) !== 'granted') throw new Error('폴더에 저장하도록 허용해 주세요');
+            const h = await S.dir.getFileHandle(name, { create: true }), w = await h.createWritable(); await w.write(out); await w.close();
+            const f = await h.getFile(); if (f.size !== out.length) throw new Error('파일이 온전히 저장되지 않았습니다');
+        } catch (e) { if (['NoModificationAllowedError', 'InvalidStateError', 'NotReadableError'].includes(e.name)) throw new Error(`'${name}'이 한글에서 열려 있으면 닫고 다시 저장해 주세요`); throw e; }
+        return name;
+    }
     async function saveFile() {
         if (!S.doc) return; if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); commitAll();
         busy('한글 파일을 저장하는 중…', async () => {
-            const out = await S.doc.save(), n0 = `1. 월간공정보고(${p2(S.ym.m)}월)`; let name = n0 + '.hwp';
+            const out = await S.doc.save(), n0 = `1. 월간공정보고(${p2(S.ym.m)}월)`; let name;
             const chk = docYM(HwpDoc.open(out)); if (!chk || chk.m !== S.ym.m) throw new Error('저장할 파일을 다시 읽어 보니 내용이 맞지 않아 저장하지 않았습니다');
-            if (!S.dir) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([out], { type: 'application/x-hwp' })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); S.dirty = false; msg(`'${name}' 파일을 내려받았습니다`, 'ok'); return; }
-            const names = new Set((await entries(S.dir)).f.map((x) => x[0]));
-            if (names.has(name)) { const ow = await ask(name); if (!ow) { msg(''); return; } if (ow === 'new') { let i = 2; while (names.has(`${n0}_${i}.hwp`)) i++; name = `${n0}_${i}.hwp`; } }
-            try {
-                if ((await S.dir.requestPermission({ mode: 'readwrite' })) !== 'granted') throw new Error('폴더에 저장하도록 허용해 주세요');
-                const h = await S.dir.getFileHandle(name, { create: true }), w = await h.createWritable(); await w.write(out); await w.close();
-                const f = await h.getFile(); if (f.size !== out.length) throw new Error('파일이 온전히 저장되지 않았습니다');
-            } catch (e) { if (['NoModificationAllowedError', 'InvalidStateError', 'NotReadableError'].includes(e.name)) throw new Error(`'${name}'이 한글에서 열려 있으면 닫고 다시 저장해 주세요`); throw e; }
-            S.dirty = false; S.mine = { name, u: out, ym: { ...S.ym } }; S.base = S.mine; side();
+            name = await put(out, n0); if (!name) { msg(''); return; }
+            S.dirty = false; if (!S.dir) { msg(`'${name}' 파일을 내려받았습니다`, 'ok'); return; }
+            S.mine = { name, u: out, ym: { ...S.ym } }; S.base = S.mine; side();
             msg(`'${S.dir.name}' 폴더에 '${name}' 파일을 저장했습니다`, 'ok');
         });
     }

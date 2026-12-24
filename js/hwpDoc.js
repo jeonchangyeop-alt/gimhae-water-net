@@ -213,6 +213,8 @@
     }
     const lastFlag = (paras) => paras.forEach((p, i) => { const v = dv(p.d), n = v.getUint32(0, true) & 0x7FFFFFFF; v.setUint32(0, (i === paras.length - 1 ? n | 0x80000000 : n) >>> 0, true); });
 
+    const T_BIN = 18, T_IDMAP = 17; let seq = 0;
+
     // ── 표 ──
     class Table {
         constructor(ctrl, host, sec) { this.ctrl = ctrl; this.host = host; this.sec = sec; this.read(); }
@@ -272,6 +274,19 @@
             this.cells = this.cells.concat(y).sort((a, b) => a.r - b.r || a.c - b.c); this.cells.forEach((z) => this._put(z));
             this._resize(sizes, 0); this.write(); this.read(); this.moved();
         }
+        /** r0 줄부터를 묶음(왼쪽 칸을 합친 덩어리)별 줄 수에 맞춰 다시 짬. 글은 비움. 표 높이가 max 를 넘으면 줄을 낮춤 */
+        regroup(r0, counts, max) {
+            const at = (r) => this.cells.filter((x) => x.r === r && x.c > 0), left = this.cells.filter((x) => x.c === 0 && x.r >= r0), end = this.rows - 1, mid = this.cell(r0 + 1, 0) ? r0 : Math.min(r0 + 1, end);
+            const top = this.cells.filter((x) => x.r < r0), h0 = at(r0)[0].h, n = counts.reduce((a, b) => a + b, 0), hh = left.reduce((a, x) => a + x.rs, 0) * h0, tall = this._height() - hh, h = Math.min(h0, Math.floor((max - tall) / n));
+            const copy = (x, r, rs) => { const p = blankPara(x.paras[0]), y = { lh: clone(x.lh), c: x.c, r, cs: x.cs, rs, w: x.w, h: h * rs, paras: [p] }; lastFlag(y.paras); dv(y.lh.d).setUint16(0, 1, true); return y; };
+            const cells = top.slice(); let r = r0;
+            counts.forEach((k, g) => { for (let i = 0; i < k; i++, r++) { if (!i) cells.push(copy(left[Math.min(g, left.length - 1)], r, k)); at(r === r0 ? r0 : r === r0 + n - 1 ? end : mid).forEach((x) => cells.push(copy(x, r, 1))); } });
+            this.cells = cells.sort((a, b) => a.r - b.r || a.c - b.c); this.cells.forEach((x) => this._put(x));
+            this._resize(Array.from({ length: r }, (_, k) => cells.filter((x) => x.r === k).length), n * h - hh); this.write(); this.read(); this.moved();
+        }
+        _height() { return dv(this.ctrl.d).getUint32(20, true); }
+        /** 칸을 그림까지 모두 비움 (글꼴·정렬은 그대로) */
+        clear(r, c) { const x = this.cell(r, c); x.paras = [blankPara(x.paras[0])]; lastFlag(x.paras); dv(x.lh.d).setUint16(0, 1, true); this.write(); this.moved(); }
         delRow(r) {
             const own = this.cells.filter((x) => x.r === r && x.rs === 1), h = own.length ? own[0].h : 0, sizes = this._sizes();
             this.cells = this.cells.filter((x) => !own.includes(x));
@@ -315,7 +330,22 @@
             if (now.length !== list.length) sec.moved = true;
             return now;
         }
+        /** 이 문단들을 n 개로 맞춤 (모자라면 마지막 것을 베낌) → 문단 배열 */
+        fitParas(sec, list, n) {
+            const ch = sec.root.ch, out = list.slice(0, n); list.slice(n).forEach((p) => ch.splice(ch.indexOf(p), 1));
+            while (out.length < n) { const src = out[out.length - 1], q = clone(src); q.ch.forEach((c) => { if (kid(c, T_TABLE)) dv(c.d).setUint32(36, 0x10000000 + (Date.now() % 0x8000000) + (++seq) * 4, true); }); q.d[11] = 0; ch.splice(ch.indexOf(src) + 1, 0, q); out.push(q); }
+            lastFlag(ch.filter((x) => x.t === T_HEAD)); sec.moved = true; return out;
+        }
+        /** 문서에 들어 있는 그림 파일을 모두 지움 (그림을 쓰던 칸은 먼저 비워 둘 것) */
+        clearImages() {
+            const O = this.ole, box = O.path.BinData, e = O.path.DocInfo, L = Object.keys(O.path).filter((k) => k.startsWith('BinData/')); if (!L.length) return;
+            this.info = this.info || toTree(this.zip ? inflate(e.data) : e.data);
+            const im = this.info.ch.find((x) => x.t === T_IDMAP); im.ch = im.ch.filter((x) => x.t !== T_BIN); dv(im.d).setUint32(0, 0, true);
+            L.forEach((k) => { const x = O.path[k], r = new Uint8Array(128), v = dv(r); [68, 72, 76].forEach((p) => v.setUint32(p, FREE, true)); x.type = 0; x.data = null; x.name = ''; x.raw = r; delete O.path[k]; });
+            box.C = FREE; dv(box.raw).setUint32(76, FREE, true);
+        }
         async save() {
+            if (this.info) { const b = toBytes(this.info); this.ole.path.DocInfo.data = this.zip ? await deflate(b) : b; }
             for (const s of this.secs) {
                 if (s.moved) s.root.ch.forEach((p) => { if (p.t === T_HEAD) dropLines(p); });      // 줄이 늘거나 줄면 그 구역은 한글이 처음부터 다시 배치
                 const b = toBytes(s.root); s.e.data = this.zip ? await deflate(b) : b;

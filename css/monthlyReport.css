@@ -84,7 +84,8 @@
 
 /* 자료 확인: 적출·수리 건수 */
 .mr-sub { display: block; margin-top: 2px; }
-b.mr-sub { font-size: 13px; color: #0F172A; }
+b.mr-sub { font-size: 13px; color: #0F172A; margin-right: -56px; white-space: nowrap; }
+.mr-ck li > span { min-width: 0; }
 small.mr-sub { font-size: 12px; color: #475569; }
 /* 보고서 옆 메모: 프로그램 값 ↔ 사업소 엑셀 값 (2026-12-24) */
 .mr-sheet { display: flex; justify-content: center; align-items: stretch; gap: 12px; padding: 0 14px; }
@@ -118,3 +119,6 @@ small.mr-sub { font-size: 12px; color: #475569; }
     .mr-notes { margin: 8px; max-width: 420px; position: static; }
     .mr-nh, .mr-note { position: static; margin-bottom: 7px; }
 }
+/* 노면음청조사 보고서 아이콘 (js/noiseSurvey.js, 2026-12-24) */
+.mr-ck .mr-ns { margin-left: 4px; padding: 4px 8px; border: 1px solid #0F766E; border-radius: 6px; background: #0F766E; color: #FFFFFF; font-size: 12px; font-weight: 700; cursor: pointer; white-space: nowrap; }
+.mr-ck .mr-ns:hover { background: #115E59; }

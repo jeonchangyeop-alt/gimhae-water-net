@@ -30,6 +30,7 @@
         { name: 'supply_extra.json', label: '공급량 외부 자료', url: 'data/supply_extra.json?v=20261221A', v: '20261221A' },
         { name: 'prv_press.json', label: '감압밸브 수압', url: 'data/prv_press.json?v=20261202I', v: '20261202I' },
         { name: 'ref_tables.json', label: '유수율·목표유수율·계통도 기준', url: 'data/ref_tables.json?v=20261221A', v: '20261221A' },    // js/refData.js
+        { name: 'survey_form.json', label: '노면음청조사 보고서 빈 양식', url: 'data/survey_form.json?v=20261225A', v: '20261225A', lazy: true },    // js/noiseSurvey.js
         // 원본 DBF 9개(김해(gis).zip 에서 .dbf 만, 약 6MB) → 3.관망도 '원본 DB 형식'·부과량 SHP 내보내기에서 고르지 않고 씀 (js/origExport.js, 2026-12-22 사용자 요청)
         //  만들기: data/gimhae_gis_extracted/김해(gis)/*.dbf 를 data/orig_dbf.zip 으로(작업 폴더). [파일 골라서 올리기]에서 김해(gis).zip 을 골라도 됨(.dbf 만 다시 묶음)
         { name: 'orig_dbf.zip', label: '원본 DB (DBF, 원본 형식 내보내기용)', url: 'data/orig_dbf.zip?v=20261222A', v: '20261222A', lazy: true, bin: true }
