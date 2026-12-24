@@ -13268,6 +13268,24 @@ body.theme-navy .mm-table td.mm-total-block { background: rgba(37, 99, 235, 0.3)
 .mm-table td.mm-neg { color: #DC2626 !important; }
 .mm-group-title small b.mm-period { color: var(--c); font-weight: 700; }   /* 진영현대화 사업 기간 (2026-12-21) */
 /* 현대화관리 블록 공급량 그래프 창 (2026-12-21) */
+.mm-table th.mm-avg small { display: block; font-size: 10.5px; font-weight: 600; color: #64748B; white-space: nowrap; }
+body.theme-navy .mm-table th.mm-avg small { color: #94A3B8; }
+/* 현대화 목표 (2026-12-24 사용자 요청): 표 위 요약 + 총괄 아래 두 줄 */
+.mm-goal { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 0 0 8px; font-size: 12.5px; color: #334155; }
+.mm-goal-it { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.mm-goal-it small { color: #64748B; font-size: 11.5px; }
+.mm-goal-chip { border: 1px solid #CBD5E1; border-radius: 6px; background: #F8FAFC; padding: 3px 9px; }
+.mm-goal-chip b { font-size: 13.5px; color: #0F172A; }
+.mm-goal-chip.ok b, .mm-goal-ok { color: #15803D; font-weight: 800; }
+.mm-goal-chip.ng b { color: #C2410C; }
+.mm-table tr.mm-total-row.mm-goal-row td { background: #F0FDF4; }
+.mm-table td.mm-goal-cut { color: #C2410C; }
+.mm-table td.mm-goal-mnf { color: #15803D; }
+body.theme-navy .mm-goal { color: #CBD5E1; } body.theme-navy .mm-goal-it small { color: #94A3B8; }
+body.theme-navy .mm-goal-chip { background: rgba(255, 255, 255, 0.05); border-color: rgba(255, 255, 255, 0.18); } body.theme-navy .mm-goal-chip b { color: #F1F5F9; }
+body.theme-navy .mm-goal-chip.ok b, body.theme-navy .mm-goal-ok, body.theme-navy .mm-table td.mm-goal-mnf { color: #4ADE80; }
+body.theme-navy .mm-goal-chip.ng b, body.theme-navy .mm-table td.mm-goal-cut { color: #FDBA74; }
+body.theme-navy .mm-table tr.mm-total-row.mm-goal-row td { background: rgba(34, 197, 94, 0.10); }
 .mm-table td.mm-cw-cell { cursor: pointer; }
 .mm-table td.mm-cw-cell:hover { outline: 2px solid #60A5FA; outline-offset: -2px; }
 .mm-table td.mm-cw-cell.mm-cw-on { outline: 2.5px solid #2563EB; outline-offset: -2.5px; }

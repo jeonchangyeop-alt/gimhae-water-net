@@ -43,7 +43,7 @@
         ]);
     </script>
     <!-- 커스텀 스타일 -->
-    <link rel="stylesheet" href="css/style.css?v=20261224A">
+    <link rel="stylesheet" href="css/style.css?v=20261224C">
     <link rel="stylesheet" href="css/chargeReview.css?v=20261223A">
     <link rel="stylesheet" href="css/monthlyReport.css?v=20261223A">
 </head>
@@ -1037,7 +1037,7 @@
                                 <div class="yhb-month-filter">
                                     <label for="mmYear">연도:</label>
                                     <select id="mmYear" class="yield-select-sm"></select>
-                                    <span class="mm-filter-note">진영현대화: 2026.07 ~ 2027.06 · 구산현대화: 1월~12월</span>
+                                    <span class="mm-filter-note">진영현대화: 2026.07 ~ 2027.06 · 구산현대화: 1월~12월 · 평균 = 부과량이 올라온 최신 달까지</span>
                                 </div>
                                 <div class="yhb-btn-group">
                                     <button type="button" id="mmExport" class="btn-yield-action success"><i class="fa-solid fa-file-excel"></i> 엑셀 내보내기</button>
@@ -1046,7 +1046,7 @@
                         </div>
                         <div id="mmTables" class="mm-tables"></div>
                         <div class="yield-table-footer"><span><i class="fa-solid fa-circle-info" style="color:#0284C7;"></i> 진영총괄: 진영3-7 자료가 있는 달은 진영3~7 + 구역외(진영3-7 − 소블록 합, 같은 날끼리 빼서 평균), 없는 달은 진영3~7 합. 통합유수율 = 부과량 합 ÷ 공급량 합 × 100.
-                            월 값은 유수율 리포트와 같이 공급량·야간최소는 검침 기간(전월 16일~당월 15일) 일평균입니다. 진영3-7 공급량은 계측 자료(2026-10-19부터)에 없는 날을 계측 시스템 일단위 보고서 값으로 채웠고(야간최소는 없음), 구역외 부과량은 부과 자료 '진영배수지' 사용량(26년 10월분 = 부과량 파일 2611 까지, 2612 부터는 블록이 바뀌어 나중에 고침)이고, 진영3-7 부과량 = 진영3~7 + 구역외입니다. 진영현대화는 사업 기간 2026.07 ~ 2027.06(연도 선택과 무관), 구산현대화는 고른 연도 1월~12월이고, 평균은 값이 있는 달만 냅니다. <b>*</b> = 그 달 자료가 없는 소블록이 있음. 칸에 마우스를 올리면 자료 일수가 보입니다.</span></div>
+                            월 값은 유수율 리포트와 같이 공급량·야간최소는 검침 기간(전월 16일~당월 15일) 일평균입니다. 진영3-7 공급량은 계측 자료(2026-10-19부터)에 없는 날을 계측 시스템 일단위 보고서 값으로 채웠고(야간최소는 없음), 구역외 부과량은 부과 자료의 '진영3-7' 블록(없는 달은 '진영배수지') 사용량이고, 진영3-7 부과량 = 진영3~7 + 구역외입니다. 진영현대화는 사업 기간 2026.07 ~ 2027.06(연도 선택과 무관), 구산현대화는 고른 연도 1월~12월이고, 평균은 부과량이 올라온 최신 달까지(공급량과 부과량이 함께 있는 달)만 냅니다. <b>*</b> = 그 달 자료가 없는 소블록이 있음. 칸에 마우스를 올리면 자료 일수가 보입니다. 목표절감량 = (목표유수율 × 공급량 − 부과량) ÷ 목표유수율 ÷ 24, 목표야간최소 = 야간최소 − 목표절감량입니다. 진영총괄 야간최소는 2026.07~10에 구역외 값이 없어 소블록 합만으로 계산했습니다.</span></div>
                     </div>
                 </section>
 
@@ -3381,7 +3381,7 @@
 <script src="js/surveyReport.js?v=20261222A"></script>
 <script src="js/layerApply.js?v=20261212B"></script>
 <script src="js/origExport.js?v=20261224A"></script>
-<script src="js/modernManage.js?v=20261224A"></script>
+<script src="js/modernManage.js?v=20261224D"></script>
 <script src="js/leakManage.js?v=20261217B"></script>
 <script src="js/supplyAudit.js?v=20261221B"></script>
 <script src="js/supplyReview.js?v=20261222A"></script>
