@@ -3583,6 +3583,9 @@ class WaterMapManager {
                 return;
             }
 
+            // 그린 구역을 누르면 관로 연장 정보창 (js/areaDraw.js)
+            if (!shift && window.AreaDraw && window.AreaDraw.onMapClick(e)) return;
+
             // 객체를 고른 뒤 빈 지도를 누르면 선택만 풂 (2026-12-12 사용자 요청). 다음 누르기부터 블록 선택
             if (!shift && this.releaseSelection()) return;
 
@@ -4117,6 +4120,15 @@ class WaterMapManager {
         if (this.hydrantElevLabel) await this.ensureHydrantElev();
         if (this.hydrantElevLabel && this.layerVisibility && !this.layerVisibility.valves) this.toggleGisLayer('valves', true);
         if (this.gisCanvasLayer) this.gisCanvasLayer.redraw();
+    }
+
+    /**
+     * 배수관로로 쓸 상수관로 레이어 하나 (2026-12-24 사용자 요청: 켜 둔 레이어로, 한 가닥만)
+     * LM 과 LM2 는 대부분 같은 관로라 둘을 더하면 두 배가 됨 → LM2 만 켰으면 LM2, 그 밖(LM 만·둘 다·둘 다 끔)은 LM
+     */
+    mainPipe() {
+        const v = this.layerVisibility || {}, two = !!v.pipesLm2 && !v.pipesLm;
+        return two ? { key: 'pipesLm2', name: 'LM2', ix: this.spatialIndexLm2 } : { key: 'pipesLm', name: 'LM', ix: this.spatialIndexLm };
     }
 
     _hasFacilityAt(ll) {
@@ -6345,6 +6357,7 @@ class WaterMapManager {
      */
     toggleGisLayer(layerKey, isVisible, syncSubcategories = false, skipRedraw = false) {
         this.layerVisibility[layerKey] = isVisible;
+        document.dispatchEvent(new CustomEvent('glc-layer-toggle', { detail: { key: layerKey } }));
         try {
             localStorage.setItem(`gis_layer_vis_${layerKey}`, isVisible ? 'true' : 'false');
         } catch (e) {}

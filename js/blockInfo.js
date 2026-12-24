@@ -46,7 +46,8 @@
             if (day >= 100 || (Number(c.dia) || 0) >= 75) { out.large.push(c); out.largeDay += day; }
         }
         out.large.sort((a, c) => (Number(c.day) || 0) - (Number(a.day) || 0));
-        // 배수관로(LM·LM2): 선분 가운데가 경계 안이면 연장에 넣고, 꼭지점은 표고 표본으로 씀
+        // 배수관로: 선분 가운데가 경계 안이면 연장에 넣음(켜 둔 상수관로 레이어 하나만, LM + LM2 는 두 배가 됨). 꼭지점은 둘 다 표고 표본으로 씀
+        const mainIx = m.mainPipe().ix;
         [m.spatialIndexLm, m.spatialIndexLm2].forEach(ix => {
             if (!ix) return;
             const ps = ix.query(bb[0], bb[1], bb[2], bb[3], []);
@@ -58,7 +59,7 @@
                     const mlat = (a[0] + c[0]) / 2, mlng = (a[1] + c[1]) / 2;
                     if (!le.pointInRing(mlat, mlng, cs)) continue;
                     const kx = 111320 * Math.cos(mlat * Math.PI / 180);
-                    out.pipeLen += Math.hypot((c[1] - a[1]) * kx, (c[0] - a[0]) * 110574);
+                    if (ix === mainIx) out.pipeLen += Math.hypot((c[1] - a[1]) * kx, (c[0] - a[0]) * 110574);
                     out.pipeVerts.push(a);
                 }
             }

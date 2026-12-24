@@ -271,7 +271,7 @@
         if (!S.line) {
             // 관망 캔버스 위에 보이도록 따로 칸(pane)·SVG 로 그림 (선 하나라 가벼움)
             const map = mapOf();
-            if (!map.getPane('navGoPane')) { const p = map.createPane('navGoPane'); p.style.zIndex = 590; p.style.pointerEvents = 'none'; }
+            if (!map.getPane('navGoPane')) { const p = map.createPane('navGoPane', map._rotatePane || undefined); p.style.zIndex = 590; p.style.pointerEvents = 'none'; }
             if (!S.rend) S.rend = L.svg({ pane: 'navGoPane', padding: 0.5 });
             S.line = L.polyline([S.me, [S.lat, S.lng]], { color: '#E11D48', weight: 4, opacity: 0.9, dashArray: '10 8', lineCap: 'round', interactive: false, renderer: S.rend, pane: 'navGoPane' }).addTo(S.layer);
         }

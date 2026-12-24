@@ -136,6 +136,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 function switchMainView(viewType, subTab = 'dash-overview') {
     const prevMainView = currentMainView;
     currentMainView = viewType;
+    if (window.AreaDraw) window.AreaDraw.viewChanged();   // 그리던 구역·정보창 닫기
     // 현장조사 모드 켜고 끄기 (지도·레이어는 관망도와 같음)
     if (window.SurveyTargets && typeof window.SurveyTargets.setMode === 'function') {
         window.SurveyTargets.setMode(viewType === 'SURVEY');

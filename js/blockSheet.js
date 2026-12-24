@@ -32,7 +32,7 @@
     let opt = { base: 'base', cand: false, pw: 1, pd: 1, ls: 1, ll: 1, tt: 0.15 };   // ll 대수용가 라벨 크기 배율   // pw 관 두께 배율, pd 관 진하기 배율, ls 라벨 크기 배율, tt 배경지도 투명도(0~0.95)
     try { opt = Object.assign(opt, JSON.parse(localStorage.getItem(LS_OPT) || '{}')); } catch (e) {}
     // 지도에 보일 것 (2026-12-12 사용자 요청): 대수용가 위치(빨간 점)·라벨, 정수·배수지, 가압장, 유량계, 감압밸브, 경계밸브, 소블록 경계
-    const SHOW_DEF = { large: true, largeLbl: true, res: true, bst: true, mtr: true, prv: true, bv: true, sub: true };
+    const SHOW_DEF = { large: true, largeLbl: true, res: true, bst: true, mtr: true, prv: true, bv: true, sub: true, area: true };   // area = 그린 구역 (js/areaDraw.js)
     opt.show = Object.assign({}, SHOW_DEF, opt.show || {});
     // 단수 안내문 위치도처럼 다른 설정으로 그릴 때만 잠깐 바꿈 (showOv = 보일 것, lcNameOnly = 대수용가 이름만·단지당 하나)
     let showOv = null, lcNameOnly = false;
@@ -126,7 +126,7 @@
         const cs = b.coordinates, bb = le.bboxOf(cs);
         const pad = 0.002;
         const q = (ix) => (ix ? ix.query(bb[0] - pad, bb[1] + pad, bb[2] - pad, bb[3] + pad, []) : []);
-        const lm = q(m.spatialIndexLm), lm2 = q(m.spatialIndexLm2), sp = q(m.spatialIndexSp);
+        const main = m.mainPipe(), lm = q(main.ix), sp = q(m.spatialIndexSp);      // 배수관로 = 켜 둔 상수관로 레이어 하나(LM 또는 LM2)
         const st = window.BlockInfo ? window.BlockInfo.insideStats(b) : { consumers: [], pipeLen: 0 };
         const yn = window.BlockInfo ? window.BlockInfo.yieldNameFor(b, st) : null;
         const y = yn ? window.BlockInfo.yieldInfo(yn.name) : null;
@@ -163,8 +163,8 @@
         };
         const mnf = yn && window.BlockInfo.recentMnf ? window.BlockInfo.recentMnf(yn.name) : null;
         return {
-            lm, lm2, sp, st, yn, y, tg, fac, subs, mnf, sys: yn ? supplySystem(yn.name) : '',
-            lenLm: lenInside(lm, cs) + lenInside(lm2, cs), lenSp: lenInside(sp, cs),
+            lm, main: main.name, sp, st, yn, y, tg, fac, subs, mnf, sys: yn ? supplySystem(yn.name) : '',
+            lenLm: lenInside(lm, cs), lenSp: lenInside(sp, cs),
             area: le.ringAreaM2(cs), region: typeof getBlockRegion === 'function' ? getBlockRegion(yn ? yn.name : b.name) : ''
         };
     }
@@ -214,7 +214,7 @@
         const list = map._bsPipes = map._bsPipes || [];
         const line = (cs, kind) => { const pl = L.polyline(cs, Object.assign({ renderer, interactive: false, lineCap: 'round' }, pipeStyle(kind, k))).addTo(map); list.push([pl, kind, k]); };
         S.sp.forEach(p => { if (!p._deleted) line(p.coordinates || p.c, 'sp'); });
-        [...S.lm2, ...S.lm].forEach(p => {
+        S.lm.forEach(p => {
             if (p._deleted) return;
             line(p.coordinates || p.c, (p.dia || 0) > 500 ? 'big' : 'lm');
         });
@@ -363,18 +363,22 @@
                 const c = LE().bboxOf(o.coordinates);
                 facMarker(map, [(c[0] + c[1]) / 2, (c[2] + c[3]) / 2], facIcon('', o.name, 'sub'), 9, 0);
             });
+            if (!showOv && shown('area') && window.AreaDraw) window.AreaDraw.drawSheet(subGroup, b, renderer);
             addFacilities(map, S);
             if (shown('bv')) valves.forEach(v => facMarker(map, [v.lat, v.lng], valveBadge(v.no, v.src === 'cand'), 5, 500));
         };
         overlays();
-        map._bsOverlays = () => { overlays(); declutter(map); };
+        if (!showOv) map.on('click', (e) => { if (window.AreaDraw) window.AreaDraw.onSheetClick(e, shown('area')); });
+        const areaLbl = () => { if (window.AreaDraw) window.AreaDraw.fitLabels(map, subGroup); };
+        map._bsOverlays = () => { overlays(); declutter(map); areaLbl(); };
         const fit = () => {
             map.invalidateSize();
             map.fitBounds(L.latLngBounds(b.coordinates), { paddingTopLeft: [padBR ? padBR[0] : 50, padBR ? padBR[1] : 50], paddingBottomRight: padBR || [50, STRIP_H + 40], animate: false });
         };
         fit();
         map._bsFit = fit;
-        map.on('zoomend', () => declutter(map));
+        map.on('zoomend', () => { declutter(map); areaLbl(); });
+        areaLbl();
         if (window.gisFineWheel) window.gisFineWheel(map, 0.05);   // Ctrl+휠 = 미세 조정
         declutter(map);
         track(map, t);
@@ -388,7 +392,7 @@
         const renderer = L.canvas({ padding: 0.1 });
         const m = mm(), d = 0.0006;
         const q = (ix) => (ix ? ix.query(v.lat - d, v.lat + d, v.lng - d, v.lng + d, []) : []);
-        drawPipes(map, { lm: q(m.spatialIndexLm), lm2: q(m.spatialIndexLm2), sp: q(m.spatialIndexSp) }, renderer, false);
+        drawPipes(map, { lm: q(m.mainPipe().ix), sp: q(m.spatialIndexSp) }, renderer, false);
         L.polygon(b.coordinates, { renderer, interactive: false, fill: false, color: '#FFFFFF', weight: 5, opacity: 0.9 }).addTo(map);
         L.polygon(b.coordinates, { renderer, interactive: false, fill: false, color: '#111827', weight: 2.2, dashArray: '8 5' }).addTo(map);
         // 주변 밸브 (작게), 해당 밸브는 크게
@@ -630,7 +634,8 @@
         });
         fitStage();
         const msg = $('bsMsg');
-        if (msg) msg.textContent = `${r.pages.length}장 · 경계밸브 ${r.valves.length}곳 · 배수관 ${r.S.lm.length + r.S.lm2.length}·급수관 ${r.S.sp.length}개 · ${Math.round(performance.now() - t0)}ms`;
+        if (msg) msg.textContent = `${r.pages.length}장 · 경계밸브 ${r.valves.length}곳 · 배수관(${r.S.main}) ${r.S.lm.length}·급수관 ${r.S.sp.length}개 · ${Math.round(performance.now() - t0)}ms`;
+        drawnMain = r.S.main;
         document.dispatchEvent(new CustomEvent('bs-rendered', { detail: { id: b.id, S: r.S } }));
     }
 
@@ -827,8 +832,10 @@
         };
         wait();
     }
+    let drawnMain = '';      // 지금 화면을 그린 상수관로 레이어. 관망도에서 LM ↔ LM2 를 바꿔 켜고 오면 다시 그림
     function onShow() {
         fillBlockSelect();
+        if (current && mm() && drawnMain && drawnMain !== mm().mainPipe().name) { setTimeout(render, 60); return; }
         if (!current) {
             let last = null;
             try { last = localStorage.getItem('bs_last_block'); } catch (e) {}
@@ -895,6 +902,9 @@
         // 나중에 경계밸브 SHP 를 넣을 때: [{lat, lng, id?, name?, dia?, note?}]
         setBoundaryValves: (list) => { extValves = list || null; if (current) render(); },
         applyShow,
+        // 구역 그리기(js/areaDraw.js)용: 화면의 큰 지도, 꺼 둔 '그린 구역 보기'를 다시 켜기
+        mainMap: () => maps[0],
+        showArea: () => { opt.show.area = true; saveOpt(); const c = document.querySelector('#bsArea input[data-show]'); if (c) c.checked = true; },
         // 단수 안내문(js/blockNotice.js)용: 블록 계산값과 현황도와 같은 위치도
         stats: (b) => gatherStats(b),
         current: () => current,
