@@ -153,7 +153,7 @@
         const outside = g.master ? { name: g.outside, kind: 'outside', months: [] } : null;
         const blocks = g.blocks.map(b => ({ name: b, kind: 'block', months: [] }));
         list.forEach(({ y, m }) => {
-            const subs = g.blocks.map(b => blockMonth(b, y, m));
+            const subs = g.blocks.map(b => (g.over && g.over(b, y, m)) || blockMonth(b, y, m));      // over = 월간공정보고에서 사업소 값으로 바꾼 블록
             subs.forEach((s, i) => blocks[i].months.push({ ...s, yield: s.supply && s.billed ? s.billed / s.supply * 100 : null }));
             const sum = (k) => { const a = subs.map(s => s[k]).filter(has); return a.length ? a.reduce((s, x) => s + x, 0) : null; };
             const missing = subs.some(s => !has(s.supply)) && subs.some(s => has(s.supply));
@@ -595,5 +595,5 @@
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
     else init();
 
-    window.ModernManage = { render, outsideBilled, GROUPS, groupYear, groupRows, monthsOf, openChart, closeChart: closeWin, setYear: (y) => { year = y; render(); } };
+    window.ModernManage = { render, outsideBilled, GROUPS, groupYear, groupRows, monthsOf, avgLabel, openChart, closeChart: closeWin, setYear: (y) => { year = y; render(); } };
 })();

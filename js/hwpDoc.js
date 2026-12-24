@@ -263,6 +263,15 @@
             this.cells = this.cells.concat(add).sort((a, b) => a.r - b.r || a.c - b.c); this.cells.forEach((x) => this._put(x));
             sizes.splice(r + 1, 0, add.length); this._resize(sizes, h); this.write(); this.read(); this.moved();
         }
+        /** 세로로 합친 칸을 위 n 줄과 나머지로 나눔. 아래 칸은 같은 모양의 빈 칸 */
+        splitCell(r, c, n) {
+            const x = this.cell(r, c); if (!x || x.rs <= n) return;
+            const hh = (k) => { const q = this.cells.find((z) => z.r === k && z.rs === 1); return q ? q.h : 0; }, sizes = this._sizes(); let h = 0; for (let k = 0; k < n; k++) h += hh(r + k);
+            const y = { lh: clone(x.lh), c, r: r + n, cs: x.cs, rs: x.rs - n, w: x.w, h: Math.max(0, x.h - h), paras: [blankPara(x.paras[0])] }; lastFlag(y.paras); dv(y.lh.d).setUint16(0, 1, true);
+            x.rs = n; x.h = h; sizes[r + n]++;
+            this.cells = this.cells.concat(y).sort((a, b) => a.r - b.r || a.c - b.c); this.cells.forEach((z) => this._put(z));
+            this._resize(sizes, 0); this.write(); this.read(); this.moved();
+        }
         delRow(r) {
             const own = this.cells.filter((x) => x.r === r && x.rs === 1), h = own.length ? own[0].h : 0, sizes = this._sizes();
             this.cells = this.cells.filter((x) => !own.includes(x));

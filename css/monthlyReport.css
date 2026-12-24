@@ -81,3 +81,40 @@
     .mr-empty { margin: 14px 10px 30px; padding: 22px 16px; }
 }
 .mr-gap { height: 22px; }
+
+/* 자료 확인: 적출·수리 건수 */
+.mr-sub { display: block; margin-top: 2px; }
+b.mr-sub { font-size: 13px; color: #0F172A; }
+small.mr-sub { font-size: 12px; color: #475569; }
+/* 보고서 옆 메모: 프로그램 값 ↔ 사업소 엑셀 값 (2026-12-24) */
+.mr-sheet { display: flex; justify-content: center; align-items: stretch; gap: 12px; padding: 0 14px; }
+.mr-sheet .mr-paper { flex: 0 1 860px; min-width: 700px; max-width: none; margin: 14px 0 60px; }
+.mr-notes { flex: 0 0 246px; position: relative; margin: 14px 0 60px; }
+.mr-notes[hidden] { display: none; }
+.mr-nh, .mr-note { position: absolute; left: 0; right: 0; box-sizing: border-box; border-radius: 8px; padding: 8px 10px; font-size: 12px; }
+.mr-nh { background: #FFFFFF; border: 1px solid #CBD5E1; }
+.mr-nh b { display: block; font-size: 13.5px; }
+.mr-nh span, .mr-nh small { display: block; color: #475569; line-height: 1.45; }
+.mr-nh label { display: block; margin: 5px 0; }
+.mr-nh select { border: 1px solid #94A3B8; border-radius: 6px; background: #FFFFFF; color: #0F172A; padding: 2px 4px; }
+.mr-note { background: #FEF3C7; border: 1px solid #F59E0B; color: #422006; box-shadow: 0 2px 6px rgba(120, 53, 15, 0.16); }
+.mr-note.x { background: #DBEAFE; border-color: #3B82F6; color: #172554; }
+.mr-note.u { background: #DCFCE7; border-color: #22C55E; color: #052E16; }
+.mr-note .t { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; cursor: pointer; }
+.mr-note .t b { font-size: 13.5px; }
+.mr-note .t em { font-style: normal; font-weight: 700; }
+.mr-note table { width: 100%; margin: 4px 0; border-collapse: collapse; }
+.mr-note th { text-align: left; font-weight: 600; }
+.mr-note td { text-align: right; padding: 1px 0 1px 6px; font-variant-numeric: tabular-nums; }
+.mr-note td.d { font-weight: 800; color: #B91C1C; }
+.mr-note .b { display: flex; gap: 5px; margin-top: 5px; }
+.mr-note .b button { flex: 1; padding: 4px 0; border: 1px solid #94A3B8; border-radius: 6px; background: #FFFFFF; color: #1E293B; font-size: 12px; font-weight: 700; cursor: pointer; }
+.mr-note .b button[aria-pressed="true"] { background: #1E293B; border-color: #1E293B; color: #FFFFFF; cursor: default; }
+.mr-note .b button:disabled { opacity: 0.45; cursor: default; }
+.mr-c.mr-df { box-shadow: inset 0 0 0 2px #F59E0B; }
+@media (max-width: 768px), (max-height: 540px) {
+    .mr-sheet { display: block; padding: 0; }
+    .mr-sheet .mr-paper { width: 860px; min-width: 0; margin: 8px; }
+    .mr-notes { margin: 8px; max-width: 420px; position: static; }
+    .mr-nh, .mr-note { position: static; margin-bottom: 7px; }
+}
