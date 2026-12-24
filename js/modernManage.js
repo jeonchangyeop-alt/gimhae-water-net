@@ -549,24 +549,39 @@
         console.debug(`[ModernManage] ${year}년 계산 ${Math.round(performance.now() - t0)}ms`);
     }
 
+    // 엑셀: 3.유수율 리포트와 같은 양식(js/blockExcel.js), 현대화 사업마다 시트 하나 (2026-12-24 사용자 요청)
     function exportXlsx() {
-        if (typeof XLSX === 'undefined') { alert('엑셀 도구를 불러오지 못했습니다.'); return; }
-        const wb = XLSX.utils.book_new();
-        GROUPS.forEach(g => {
-            const list = monthsOf(g, year), rows = groupRows(g, list);
-            const aoa = [[`${g.name} ${periodText(g, year)}`], ['블록명', '데이터 구분', ...list.map(x => colLabel(g, x)), `평균 (${avgLabel(g, list, rows)})`]];
-            const num = (v, k) => (has(v) ? (k === 'cut' && v <= 0 ? '달성' : k === 'yield' || k === 'mnf' || k === 'cut' || k === 'goalMnf' ? Math.round(v * 10) / 10 : Math.round(v)) : '');
-            if (g.goal) aoa[0].push('', `목표 통합유수율 ${g.goal}%`);
-            rows.forEach(r => {
-                [['공급량 (적산차)', 'supply'], ['부과량 (일평균)', 'billed'], [r.kind === 'total' ? '통합유수율 (%)' : '유수율 (%)', 'yield'], ['야간최소 (평균)', 'mnf'], ...(r.kind === 'total' && g.goal ? [['목표절감량 (m³/h)', 'cut'], ['목표야간최소 (m³/h)', 'goalMnf']] : [])].forEach(([lab, k], j) => {
-                    aoa.push([j === 0 ? r.name : '', lab, ...r.months.map(x => num(x[k], k)), num(r.avg[k], k)]);
-                });
-            });
-            const ws = XLSX.utils.aoa_to_sheet(aoa);
-            ws['!cols'] = [{ wch: 12 }, { wch: 20 }, ...Array.from({ length: 13 }, () => ({ wch: 10 }))];
-            XLSX.utils.book_append_sheet(wb, ws, g.name);
-        });
-        XLSX.writeFile(wb, `현대화관리_${year}년.xlsx`);
+        window.BlockExcel.run(() => {
+            let wb = null;
+            GROUPS.forEach(g => { wb = window.BlockExcel._build(sheetOf(g), wb); });
+            return wb;
+        }, `김해시_현대화관리_${year}년.xlsx`, $('mmExport'));
+    }
+    function sheetOf(g) {
+        const list = monthsOf(g, year), rows = groupRows(g, list), f = (v) => v.toFixed(1);
+        const label = (x) => `${String(x.y).slice(2)}년 ${x.m}월`, avgT = avgLabel(g, list, rows);
+        const num = (v, k) => (!has(v) ? null : k === 'cut' && v <= 0 ? '달성' : k === 'yield' ? Math.round(v * 10) / 1000 : v);
+        const items = [
+            { k: 'supply', name: '공급량 (m³/일)', fmt: '#,##0' },
+            { k: 'billed', name: '부과량 (m³/일)', fmt: '#,##0' },
+            { k: 'yield', name: '유수율 (%)', fmt: '0.0%', color: 'FF1F4E9E', bold: true },
+            { k: 'mnf', name: '야간최소 (m³/h)', fmt: '#,##0.0', color: 'FFC00000' }
+        ];
+        const goalItems = [...items.map(x => (x.k === 'yield' ? { ...x, name: '통합유수율 (%)' } : x)),
+            { k: 'cut', name: '목표절감량 (m³/h)', fmt: '#,##0.0', color: 'FFC2410C', bold: true },
+            { k: 'goalMnf', name: '목표야간최소 (m³/h)', fmt: '#,##0.0', color: 'FF15803D', bold: true }];
+        const x = lastGoal(rows[0]);
+        const info = [`기간: ${label(list[0])} ~ ${label(list[list.length - 1])}`, `목표 통합유수율: ${g.goal}%`];
+        if (x) info.push(x.cut > 0 ? `${label(x)} ${f(x.yield)}% → 목표절감량 ${f(x.cut)} m³/h${has(x.goalMnf) ? `, 목표야간최소 ${f(x.goalMnf)} m³/h` : ''}` : `${label(x)} ${f(x.yield)}% (목표 달성)`);
+        info.push('평균: 부과량이 올라온 최신 달까지');
+        return {
+            sheet: g.name, title: `김해시 ${g.name} 유수율`, info: info.join('   |   '),
+            cols: [...list.map(label), avgT ? `평균 (${avgT})` : '평균'], last: { fill: 'FFFFF8E1', width: 26 }, items,
+            blocks: rows.map(r => {
+                const it = r.kind === 'total' ? goalItems : items;
+                return { name: r.kind === 'master' ? `${r.name}\n(총괄 유량계)` : r.kind === 'outside' ? `${r.name}\n(3-7 − 소블록 합)` : r.name, items: it, rows: it.map(t => [...r.months.map(m => num(m[t.k], t.k)), num(r.avg[t.k], t.k)]) };
+            })
+        };
     }
 
     function init() {

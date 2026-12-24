@@ -25,11 +25,12 @@
 
     /**
      * o = { sheet, title, info, cols:[글자|Date], items:[{name, fmt, color?, bold?}], blocks:[{name, sub?, rows:[[값…]…]}] }
-     *  값이 없으면 null → '-'
+     *  값이 없으면 null → '-', 글자는 그대로('달성')
+     *  더 줄 수 있는 것(현대화관리, 2026-12-24): 블록마다 다른 항목 blocks[].items · 마지막 칸(평균) 바탕·너비 last:{fill, width}(이때는 한 폭에 맞춰 인쇄) · 다른 시트에 이어 넣기 build(o, wb)
      */
-    function build(o) {
-        const wb = new window.ExcelJS.Workbook();
-        const nCol = o.cols.length + 2, nItem = o.items.length, HEAD = 4;
+    function build(o, into) {
+        const wb = into || new window.ExcelJS.Workbook();
+        const nCol = o.cols.length + 2, HEAD = 4;
         const isDate = o.cols[0] instanceof Date, wName = 18, wVal = isDate ? 13 : 12;
         // 인쇄 배율: A3 가로 한 쪽에 35칸까지 한 폭으로, 더 많으면 31칸씩. ('한 폭에 맞춤'을 켜면 엑셀이 쪽 나눔을 무시하므로 배율을 직접 정함)
         const pt = (w) => (w * 7 + 5) * 0.75, perPage = o.cols.length <= 35 ? o.cols.length : 31;
@@ -37,13 +38,14 @@
         const pageH = 777 * 0.97 / (scale / 100), H_ROW = 17;
         const ws = wb.addWorksheet(o.sheet, {
             views: [{ state: 'frozen', xSplit: 2, ySplit: HEAD, showGridLines: false }],
-            pageSetup: { paperSize: 8, orientation: 'landscape', scale, horizontalCentered: true,
+            pageSetup: { paperSize: 8, orientation: 'landscape', ...(o.last ? { fitToPage: true, fitToWidth: 1, fitToHeight: 0 } : { scale }), horizontalCentered: true,
                 margins: { left: 0.3, right: 0.3, top: 0.4, bottom: 0.5, header: 0.2, footer: 0.25 }, printTitlesRow: `${HEAD}:${HEAD}`, printTitlesColumn: 'A:B' },
             headerFooter: { oddFooter: '&C&P / &N' }
         });
         ws.getColumn(1).width = wName;
         ws.getColumn(2).width = wName;
         for (let c = 3; c <= nCol; c++) ws.getColumn(c).width = wVal;
+        if (o.last) ws.getColumn(nCol).width = o.last.width;
 
         const t = ws.getCell(1, 1);
         t.value = o.title; t.font = { name: FONT, size: 16, bold: true }; t.alignment = { vertical: 'middle' };
@@ -66,20 +68,22 @@
 
         // 같은 모양의 칸은 서식 하나를 함께 씀 (칸이 많아도 빠름)
         const cache = {};
-        const border = (r, c) => ({ top: thin, bottom: r === nItem - 1 || c === 1 ? mid : thin, left: c === 1 ? mid : thin, right: c === nCol ? mid : thin });
-        const styleOf = (r, c, sub) => {
-            const key = `${r}|${c === 1 ? 'n' : c === 2 ? 'i' : c === nCol ? 'e' : 'v'}|${sub ? 1 : 0}`;
+        const border = (r, c, n) => ({ top: thin, bottom: r === n - 1 || c === 1 ? mid : thin, left: c === 1 ? mid : thin, right: c === nCol ? mid : thin });
+        const styleOf = (r, c, sub, items) => {
+            const key = `${items === o.items ? '' : items.map(x => x.name).join()}|${r}|${c === 1 ? 'n' : c === 2 ? 'i' : c === nCol ? 'e' : 'v'}|${sub ? 1 : 0}`;
             if (cache[key]) return cache[key];
-            const it = o.items[r], color = it.color ? { argb: it.color } : { argb: 'FF262626' };
+            const it = items[r], color = it.color ? { argb: it.color } : { argb: 'FF262626' };
             let s;
             if (c === 1) s = { font: { name: FONT, size: 11, bold: true, color: { argb: sub ? 'FF595959' : 'FF000000' } }, fill: solid('FFF7F7F7'), alignment: { horizontal: 'center', vertical: 'middle', wrapText: true } };
             else if (c === 2) s = { font: { name: FONT, size: 10, bold: !!it.bold, color }, alignment: { horizontal: 'center', vertical: 'middle' } };
             else s = { font: { name: FONT, size: 10, bold: !!it.bold, color }, alignment: { horizontal: 'right', vertical: 'middle', indent: 1 }, numFmt: it.fmt };
-            s.border = border(r, c);
+            if (o.last && c === nCol) s.fill = solid(o.last.fill);
+            s.border = border(r, c, items.length);
             return (cache[key] = s);
         };
         let row = HEAD + 1, used = 28 + 18 + 6 + 26;
         o.blocks.forEach(b => {
+            const items = b.items || o.items, nItem = items.length;
             // 한 블록이 두 쪽으로 잘리지 않게 블록 사이에서 쪽을 나눔
             if (used + nItem * H_ROW > pageH) { ws.getRow(row - 1).addPageBreak(); used = 26; }
             used += nItem * H_ROW;
@@ -88,10 +92,10 @@
                 R.height = H_ROW;
                 for (let c = 1; c <= nCol; c++) {
                     const cell = R.getCell(c);
-                    cell.style = styleOf(r, c, b.sub);
+                    cell.style = styleOf(r, c, b.sub, items);
                     if (c === 1) { if (r === 0) cell.value = b.name; }
-                    else if (c === 2) cell.value = o.items[r].name;
-                    else { const v = b.rows[r][c - 3]; cell.value = typeof v === 'number' && isFinite(v) ? v : '-'; }
+                    else if (c === 2) cell.value = items[r].name;
+                    else { const v = b.rows[r][c - 3]; cell.value = (typeof v === 'number' && isFinite(v)) || (typeof v === 'string' && v) ? v : '-'; }
                 }
             }
             ws.mergeCells(row, 1, row + nItem - 1, 1);
