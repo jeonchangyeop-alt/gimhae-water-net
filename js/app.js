@@ -2316,7 +2316,7 @@ function renderSupplyAnalyticsChart(blockName, availableDates) {
                     // 야간최소유량 포인트 바로 위에 빨간색 숫자로 표출 (기존 규격)
                     datalabels: {
                         display: true,
-                        color: cs.mnf,
+                        color: cs.lab,
                         anchor: 'end',
                         align: 'top',
                         offset: 8,

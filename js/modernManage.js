@@ -448,7 +448,7 @@
         if (showN) ds.push({
             label: '야간최소유량', type: 'line', data: rows.map(r => (has(r.mnf) ? +r.mnf.toFixed(1) : null)),
             borderColor: cs.mnf, backgroundColor: cs.mnf, borderWidth: 2, pointRadius: 4, pointHoverRadius: 6, fill: false, yAxisID: 'y1', order: 0,
-            datalabels: { display: true, color: cs.mnf, anchor: 'end', align: 'top', offset: 8, font: { weight: 'bold', size: 11 }, formatter: v => (typeof v === 'number' && v > 0 ? v.toFixed(1) : '') }
+            datalabels: { display: true, color: cs.lab, anchor: 'end', align: 'top', offset: 8, font: { weight: 'bold', size: 11 }, formatter: v => (typeof v === 'number' && v > 0 ? v.toFixed(1) : '') }
         });
         // 누수 수리일: 소블록은 그 블록, 총괄은 소블록 모두(이름 함께)
         const ann = {};
