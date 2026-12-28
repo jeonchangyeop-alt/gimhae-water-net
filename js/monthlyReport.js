@@ -61,10 +61,33 @@
         return { y: m > wm ? wy - 1 : wy, m };
     }
 
+    const hm = (t, c) => { const g = String((t && t.get(0, c)) || '').match(/(\d{1,2})\s*월/); return g ? +g[1] : null; };          // 머리 칸에 적힌 달
+    const find3 = (T) => T.find((t) => t.cols === 6 && t.rows === 17 && sq(t.get(1, 0)) === '총괄' && !/초기/.test(t.get(0, 2)));
+    /** 표지는 이 달인데 표가 어긋난 파일: 'late' = 표가 아직 지난달 것(지난달 파일의 표지만 바꾼 것), 'broke' = 최근 3개월 표에 가운데 달이 빠짐(8·9·11월) */
+    function stateOf(D, y, m) {
+        const f = docYM(D), t = find3(D.tables()); if (!t || !f || f.y !== y || f.m !== m) return '';
+        const p = step(y, m, -1).m, h = [2, 3, 4].map((c) => hm(t, c)); if (h.some((v) => v == null)) return '';
+        return h[2] === p ? 'late' : h[2] === m && (h[1] !== p || h[0] !== step(y, m, -2).m) ? 'broke' : '';
+    }
+    /** 지난달 보고서의 값: 최근 3개월 표(달·줄) · 계통별 유수율(블록·권역) · 구산(줄) */
+    function prevOf(u, m) {
+        let D = null; try { D = u && HwpDoc.open(u); } catch (e) { /* 없으면 엑셀·프로그램 값 */ } if (!D) return null;
+        const T = D.tables(), t = find3(T), g = T.find((q) => q.cols === 6 && q.rows === 17 && /초기/.test(q.get(0, 2) || '')), y = {}; let z = null;
+        T.filter((q) => q.cols === 8 && sq(q.get(0, 2)) === '소블록').forEach((q) => { for (let r = 1; r < q.rows; r++) { const a = q.get(r, 0); if (a) z = REG.find((w) => a.includes(w)) || z; y[sq(q.get(r, 2)) || '권역' + z] = q.get(r, 6); } });
+        return { three: (k, r) => { const c = t ? [2, 3, 4].find((i) => hm(t, i) === k) : 0; return c ? t.get(r, c) : null; }, yield: (b) => y[b], gu: (r) => (g ? g.get(r, 4) : null) };
+    }
+
     function build(D, y, m, ctx) {
         const from = docYM(D), mark = new Map(), note = [], pv = step(y, m, -1), p2v = step(y, m, -2), nx = step(y, m, 1);
         if (!from) throw new Error('월간공정보고 한글 파일이 아닌 것 같습니다 (표지에서 \'월간공정보고서(○월)\'을 찾지 못함)');
-        const same = from.y === y && from.m === m, next = from.y === pv.y && from.m === pv.m;
+        const st = stateOf(D, y, m), P0 = st ? prevOf(ctx.prev, pv.m) : null, plan0 = D.tables().find((t) => t.cols === 4 && /추진\s*현황/.test(t.get(0, 1) || ''));
+        // 표지만 이 달로 바꾼 지난달 파일은 지난달 파일로 봄 (추진내역 제목까지 이 달로 고쳤으면 글·수행 수량은 그대로 두고 유수율 표만 옮김)
+        const moved0 = st === 'late' && hm(plan0, 1) === pv.m; if (moved0) { from.y = pv.y; from.m = pv.m; }
+        const same = from.y === y && from.m === m, next = from.y === pv.y && from.m === pv.m, redo = !same || !!st;
+        const isOld = (t, c) => (st === 'late' ? hm(t, c) !== m : hm(t, c) === pv.m);       // 이 표의 이번 달 칸이 아직 지난달 값인지 (머리 칸 달을 잘못 적은 보고서도 있음)
+        /** 전월 칸: 표의 이번 달 칸이 지난달 것이면 그것을 옮김 → 지난달 보고서 → 엑셀·프로그램 값 */
+        const last = (t, r, c, other, calc) => { if (st ? isOld(t, c) : next) return t.get(r, c); const v = P0 && other(P0); return v != null && num(v) != null ? v : calc(); };
+        const old1 = (b, q) => ({ ...val(b, q.y, q.m), ...(st && !OV.has(`${b}|${q.y}-${q.m}`) ? xlOf(ctx.plant, b, q.y, q.m) || {} : {}) });
         const keep = ctx.keep, mine = (n) => keep && keep.get(n) === 'user' && (mark.set(n, 'user'), true);      // 직접 고친 칸은 그대로
         const put = (t, r, c, s, how) => { if (!t.cell(r, c) || mine(t.cell(r, c).lh)) return; t.set(r, c, s); mark.set(t.cell(r, c).lh, how || 'auto'); };
         const para = (p, s, how) => { if (mine(p)) return; if (HwpDoc.setText(p, s) || how === 'check') mark.set(p, how || 'auto'); };
@@ -132,7 +155,9 @@
         // 계통별 유수율 표에서 블록 목록(권역·기준·목표)을 읽고 이번 달 칸을 채움
         const list = [], byName = {}, yt = T.filter((t) => t.cols === 8 && sq(t.get(0, 2)) === '소블록'), regRow = [];
         yt.forEach((t) => {
-            let z = null;
+            let z = null; const A = [];                      // 머리 칸을 바꾸기 전에 전월 값을 먼저 읽음
+            if (redo) for (let r = 1; r < t.rows; r++) { const b = sq(t.get(r, 2)); A[r] = b ? last(t, r, 6, (p) => p.yield(b), () => fmt(old1(b, pv).y, 1)) : null; }
+            t.own = st ? isOld(t, 6) : next;
             put(t, 0, 5, `유수율(%)\n(${p2(pv.m)}월)`); put(t, 0, 6, `유수율(%)\n(${M})`);
             for (let r = 1; r < t.rows; r++) {
                 const a = t.get(r, 0); if (a) z = REG.find((q) => a.includes(q)) || z;
@@ -140,7 +165,7 @@
                 if (!b) { regRow.push([t, r, z]); continue; }
                 const std = t.get(r, 3), tg = sq(t.get(r, 4)), g = tg.match(/^(\d+(?:\.\d+)?)/);
                 const o = { b, z, std, tg: g ? (+g[1]).toFixed(1) : '' }; list.push(o); byName[b] = o;
-                if (!same) put(t, r, 5, next ? t.get(r, 6) : fmt(V(b, pv, 'y'), 1));
+                if (redo) put(t, r, 5, A[r]);
                 put(t, r, 6, fmt(V(b, cur, 'y'), 1), val(b, y, m).est ? 'check' : 'auto');
             }
         });
@@ -149,7 +174,7 @@
         const reg = (z, q) => {
             const k = z + q.y + q.m; if (sums[k]) return sums[k];
             const o = { s: 0, b: 0, m: 0 };
-            (z === '총괄' ? REG.map((w) => reg(w, q)) : list.filter((x) => x.z === z && !NO_SUM.includes(x.b)).map((x) => val(x.b, q.y, q.m))).forEach((v) => { ['s', 'b', 'm'].forEach((f) => { o[f] += v[f] || 0; }); });
+            (z === '총괄' ? REG.map((w) => reg(w, q)) : list.filter((x) => x.z === z && !NO_SUM.includes(x.b)).map((x) => (q === cur ? val(x.b, q.y, q.m) : old1(x.b, q)))).forEach((v) => { ['s', 'b', 'm'].forEach((f) => { o[f] += v[f] || 0; }); });
             ['s', 'b', 'm'].forEach((f) => { if (!o[f]) o[f] = null; });
             o.y = o.s && o.b ? o.b / o.s * 100 : null;
             return (sums[k] = o);
@@ -157,29 +182,32 @@
         const KS = ['s', 'b', 'y', 'm'], D0 = { s: 0, b: 0, y: 1, m: 0 };
 
         // 과업대상지역 최근 3개월
-        const three = T.find((t) => t.cols === 6 && t.rows === 17 && sq(t.get(1, 0)) === '총괄' && !/초기/.test(t.get(0, 2)));
+        const three = find3(T);
         const before = {};
         if (three) {
             const qs = [p2v, pv, cur];
-            const was = {}; for (let r = 1; r < 17; r++) was[r] = [2, 3, 4].map((c) => three.get(r, c));
-            qs.forEach((q, i) => { if (!same || i === 2) put(three, 0, 2 + i, `${q.m}월`); });
+            const was = {}, H = [2, 3, 4].map((c) => hm(three, c)); for (let r = 1; r < 17; r++) was[r] = [2, 3, 4].map((c) => three.get(r, c));
+            // 지난 두 달: 표에 그 달 칸이 있으면 그대로 옮김 → 지난달 보고서 → 엑셀·프로그램 값 (달 이름으로 맞추므로 가운데 달이 빠지지 않음)
+            const got = (q, r, z, k) => { const i = H.indexOf(q.m); if (i >= 0 && num(was[r][i]) != null) return was[r][i]; const v = P0 && P0.three(q.m, r); return v != null && num(v) != null ? v : fmt(reg(z, q)[k], z === '덕산' && k === 'm' ? 1 : D0[k]); };
+            qs.forEach((q, i) => { if (redo || i === 2) put(three, 0, 2 + i, `${q.m}월`); });
             ['총괄', ...REG].forEach((z, g) => KS.forEach((k, j) => {
                 const r = 1 + g * 4 + j;
-                if (!same) { put(three, r, 2, next ? was[r][1] : fmt(reg(z, p2v)[k], z === '덕산' && k === 'm' ? 1 : D0[k])); put(three, r, 3, next ? was[r][2] : fmt(reg(z, pv)[k], z === '덕산' && k === 'm' ? 1 : D0[k])); }
+                if (redo) { put(three, r, 2, got(p2v, r, z, k)); put(three, r, 3, got(pv, r, z, k)); }
                 put(three, r, 4, fmt(reg(z, cur)[k], z === '덕산' && k === 'm' ? 1 : D0[k]));
-                (before[z] = before[z] || {})[k] = num(three.get(r, 3)); (before[z].now = before[z].now || {})[k] = num(three.get(r, 4));
+                (before[z] = before[z] || {})[k] = num(three.get(r, 3)); (before[z].old = before[z].old || {})[k] = num(three.get(r, 2)); (before[z].now = before[z].now || {})[k] = num(three.get(r, 4));
             }));
         }
-        regRow.forEach(([t, r, z]) => { if (!same) put(t, r, 5, next ? t.get(r, 6) : fmt(reg(z, pv).y, 1)); put(t, r, 6, fmt(reg(z, cur).y, 1)); });
+        regRow.forEach(([t, r, z]) => { if (redo) { const v = P0 && P0.yield('권역' + z); put(t, r, 5, t.own ? t.get(r, 6) : v != null && num(v) != null ? v : fmt(reg(z, pv).y, 1)); } put(t, r, 6, fmt(reg(z, cur).y, 1)); });
 
         // 구산2·3·4
         const gu = T.find((t) => t.cols === 6 && t.rows === 17 && /초기/.test(t.get(0, 2) || ''));
         if (gu) {
             const bs = ['구산2', '구산3', '구산4'], tot = (q) => { const o = { s: 0, b: 0, m: 0 }; bs.forEach((b) => ['s', 'b', 'm'].forEach((k) => { o[k] += val(b, q.y, q.m)[k] || 0; })); o.y = o.s ? o.b / o.s * 100 : null; if (!o.b) { o.b = null; o.y = null; } if (!o.s) o.s = o.m = null; return o; };
-            if (!same) put(gu, 0, 3, `${pv.y % 100}.${p2(pv.m)}월`); put(gu, 0, 4, `${y % 100}.${M}`);
+            const G = Array.from({ length: 17 }, (_, r) => (redo && r ? last(gu, r, 4, (p) => p.gu(r), () => null) : null));
+            if (redo) put(gu, 0, 3, `${pv.y % 100}.${p2(pv.m)}월`); put(gu, 0, 4, `${y % 100}.${M}`);
             ['총괄', ...bs].forEach((b, g) => KS.forEach((k, j) => {
                 const r = 1 + g * 4 + j, d = k === 'y' || k === 'm' ? 1 : 0, f = (q) => (g ? val(b, q.y, q.m) : tot(q))[k];
-                if (!same) put(gu, r, 3, next ? gu.get(r, 4) : fmt(f(pv), d));
+                if (redo) put(gu, r, 3, G[r] != null ? G[r] : fmt(f(pv), d));
                 put(gu, r, 4, fmt(f(cur), d));
             }));
             const w = tot(cur), x = F().find((q) => /목표절감량\(유수율\)/.test(HwpDoc.textOf(q.p)));
@@ -271,10 +299,12 @@
             const f = F(), i = f.findIndex((x) => /현황분석\s*$/.test(HwpDoc.textOf(x.p))), L = [];
             for (let j = i + 1; i >= 0 && j < f.length && f[j].sec === f[i].sec && !f[j].tables.length && !HwpDoc.textOf(f[j].p).includes(SQ); j++) L.push(f[j].p);
             while (L.length && !HwpDoc.textOf(L[L.length - 1]).trim()) L.pop();
-            const S = sentences(m, before, list, (b) => { const q = yt.map((t) => { for (let r = 1; r < t.rows; r++) if (sq(t.get(r, 2)) === b) return num(t.get(r, 5)); return undefined; }).find((v) => v !== undefined); return q; });
+            const S = sentences([p2v, pv, cur], before, list, (b) => { const q = yt.map((t) => { for (let r = 1; r < t.rows; r++) if (sq(t.get(r, 2)) === b) return num(t.get(r, 5)); return undefined; }).find((v) => v !== undefined); return q; });
+            if (L.length && !S) note.push(`${m}월 부과량이 없어 현황분석 문구를 새로 쓰지 못했습니다`);
             if (L.length && S && !(same && !ctx.refill)) D.setParas(f[i].sec, L, S).forEach((p) => mark.set(p, 'check'));
             else if (L.length && !S) L.forEach((p) => mark.set(p, 'check'));
         }
+        if (st) note.push(`표지는 ${m}월인데 표가 ${st === 'late' ? `${pv.m}월 보고서 그대로여서` : `${pv.m}월이 빠져 있어서`} ${p2v.m}·${pv.m}·${m}월로 바로잡고, 다른 표의 전월(${pv.m}월) 칸도 다시 맞췄습니다${st === 'late' ? '' : ` (${pv.m}월 값: ${P0 ? '지난달 보고서' : ctx.plant && ctx.plant.y === pv.y ? '사업소 엑셀, 야간최소는 프로그램' : '프로그램. 지난달 보고서와 조금 다를 수 있습니다'})`}`);
         if (keep) keep.forEach((v, n) => { if (!mark.has(n)) mark.set(n, v); });
         paintYield(D);
         return { mark, note, gap: [...gap], from, same, next, rank, list };
@@ -356,17 +386,27 @@
         const all = num(t.get(r, 2)), a = num(t.get(r, 3)) || 0, b = num(t.get(r, 4)) || 0, s = a + b;
         put(t, r, 5, s ? short(s) : '-'); if (all != null) put(t, r, 6, all - s > 0.04 ? short(all - s) : '-');
     }
-    function sentences(m, x, list, was) {
-        const z = x['총괄']; if (!z || z.y == null || !z.now || z.now.y == null || !z.s || !z.b || !z.m) return null;
-        const pt = (a, b) => { const d = +(b - a).toFixed(1); return d > 0 ? `${d.toFixed(1)}%p 상승` : d < 0 ? `${(-d).toFixed(1)}%p 하락` : '변동 없음'; };
-        const rt = (a, b) => { const d = +((b - a) / a * 100).toFixed(1); return d > 0 ? `${d.toFixed(1)}% 증가` : d < 0 ? `${(-d).toFixed(1)}% 감소` : '변동 없음'; };
-        const n = z.now, dy = n.y - z.y;
-        const a = `◦ ${m}월 과업대상지역 유수율은 ${n.y.toFixed(1)}%로 전월 대비 ${pt(z.y, n.y)}하였으며, 전월 대비 공급량은 ${rt(z.s, n.s)}, 부과량은 ${rt(z.b, n.b)}하였다. 야간최소유량은 ${fmt(z.m, 0)}㎥/h에서 ${fmt(n.m, 0)}㎥/h로 ${rt(z.m, n.m)}하였다.`.replace(/변동 없음하였/g, '변동이 없었');
-        const b = `◦ 권역별 유수율은 ${REG.map((q) => `${q}권역 ${x[q].now.y == null ? '-' : x[q].now.y.toFixed(1)}%(${pt(x[q].y || 0, x[q].now.y || 0)})`).join(', ')}이며, 야간최소유량은 ${REG.map((q) => `${q}권역 ${rt(x[q].m || 1, x[q].now.m || 0)}`).join(', ')}로 나타났다.`;
-        const drop = list.filter((o) => o.v.y != null && o.v.y <= 100).map((o) => [o.b, o.v.y - (was(o.b) == null ? o.v.y : was(o.b))]).filter((q) => q[1] <= -3).sort((p, q) => p[1] - q[1]).slice(0, 5);
-        const lo = REG.slice().sort((p, q) => (x[p].now.y || 999) - (x[q].now.y || 999))[0];
-        const c = `◦ 유수율이 낮은 ${lo}권역(${x[lo].now.y == null ? '-' : x[lo].now.y.toFixed(1)}%)${drop.length ? `과 전월보다 유수율이 크게 떨어진 블록(${drop.map((q) => `${q[0]} ${(-q[1]).toFixed(1)}%p`).join(', ')})` : ''}을 중심으로 공급량·부과량 변동 분석 및 집중 누수탐사가 필요한 것으로 판단된다.`;
-        return dy === dy ? [a, b, c] : null;
+    /** 현황분석 문구 초안: 지난 보고서들의 문장 틀(전월 대비 → 권역별 → 3개월 흐름과 할 일)에 표의 값을 넣음 */
+    function sentences(qs, x, list, was) {
+        const m = qs[2].m, z = x['총괄']; if (!z || z.y == null || !z.now || z.now.y == null || !z.s || !z.b || !z.m) return null;
+        const pd = (a, b) => +(b - a).toFixed(1), pc = (a, b) => +((b - a) / a * 100).toFixed(1), n = z.now, dy = pd(z.y, n.y), ds = pc(z.s, n.s), db = pc(z.b, n.b), dm = pc(z.m, n.m), J = (L) => L.join('·');
+        const ud = (d, u, w) => (d > 0 ? u : w), ab = (d) => Math.abs(d).toFixed(1);
+        // 공급량·부과량: 같은 쪽으로 움직였으면 한 번에
+        const sb = !ds || !db ? `공급량은 ${ds ? `${ab(ds)}% ${ud(ds, '증가', '감소')}` : '전월과 같은 수준'}, 부과량은 ${db ? `${ab(db)}% ${ud(db, '증가', '감소')}하였다` : '전월과 같은 수준이다'}` : ds > 0 === db > 0 ? `공급량은 ${ab(ds)}%, 부과량은 ${ab(db)}% ${ud(ds, '증가', '감소')}하였다` : `공급량은 ${ab(ds)}% ${ud(ds, '증가', '감소')}, 부과량은 ${ab(db)}% ${ud(db, '증가', '감소')}하였다`;
+        const why = Math.abs(dy) < 0.3 || !ds || !db ? '' : ds > 0 !== db > 0 ? `공급량이 ${ud(ds, '늘고', '줄고')} 부과량이 ${ud(db, '늘어', '줄어')}` : dy < 0 ? (ds > 0 ? '공급량 증가폭이 부과량보다 커' : '부과량 감소폭이 공급량보다 커') : (ds > 0 ? '부과량 증가폭이 공급량보다 커' : '공급량 감소폭이 부과량보다 커');
+        const a = `◦ ${m}월 과업대상지역 유수율은 ${n.y.toFixed(1)}%로 ${dy ? `전월 대비 ${ab(dy)}%p ${ud(dy, '상승', '하락')}하였으며` : '전월과 같으며'}, ${sb}. ${why ? `${why} 유수율이 ${ud(dy, '높아진', '낮아진')} 것으로 분석된다. ` : ''}야간최소유량은 ${fmt(z.m, 0)}㎥/h에서 ${fmt(n.m, 0)}㎥/h로 ${dm ? `${ab(dm)}% ${ud(dm, '증가', '감소')}하였다` : '비슷한 수준이다'}.`;
+        // 권역별: 오른 곳 / 내린 곳으로 묶음
+        const D = REG.map((q) => ({ q, y: x[q].y == null || x[q].now.y == null ? null : pd(x[q].y, x[q].now.y), m: x[q].m && x[q].now.m != null ? pc(x[q].m, x[q].now.m) : null }));
+        const grp = (k, u, up, dn) => { const P = D.filter((o) => o[k] > 0), N = D.filter((o) => o[k] < 0), one = (L) => `${J(L.map((o) => o.q))}권역`, v = (L) => `${L.length > 1 ? '각각 ' : ''}${L.map((o) => ab(o[k]) + u).join(', ')}`; return !P.length && !N.length ? '전월과 같은 수준이다' : !P.length || !N.length ? `${one(P.length ? P : N)}에서 ${v(P.length ? P : N)} ${P.length ? up : dn}하였다` : P.length >= N.length ? `${one(P)}에서 ${v(P)} ${up}한 반면 ${one(N)}은 ${v(N)} ${dn}하였다` : `${one(N)}에서 ${v(N)} ${dn}한 반면 ${one(P)}은 ${v(P)} ${up}하였다`; };
+        const b = `◦ 권역별 유수율은 ${REG.map((q) => `${q}권역 ${x[q].now.y == null ? '-' : x[q].now.y.toFixed(1) + '%'}`).join(', ')}로, ${grp('y', '%p', '상승', '하락')}. 야간최소유량은 ${grp('m', '%', '증가', '감소')}.`;
+        // 최근 3개월 흐름 + 할 일
+        const o = z.old || {}, way = (p, q, w) => (p == null ? null : q > p && w > q ? '증가' : q < p && w < q ? '감소' : ''), my = way(o.y, z.y, n.y), mm = way(o.m, z.m, n.m), seq = (k, d) => [o[k], z[k], n[k]].map((v) => fmt(v, d)).join(' → ');
+        const flow = o.y == null || o.m == null ? '' : `최근 3개월(${qs[0].m}~${m}월) 유수율은 ${seq('y', 1)}%${my ? `로 ${my === '증가' ? '상승' : '하락'} 추세이고` : '이고'}, 야간최소유량은 ${seq('m', 0)}㎥/h${mm ? `로 ${mm} 추세이다` : '이다'}. `;
+        const see = dm > 0.5 ? '야간최소유량이 증가하여 누수량 증가 가능성이 있으므로 ' : dy < -0.3 && dm < -0.5 ? '야간최소유량은 줄었으나 유수율이 낮아졌으므로 부과량 감소 원인 확인을 위한 검침자료 검토와 함께 ' : '';
+        const drop = list.filter((q) => q.v.y != null && q.v.y <= 100 && !q.v.est).map((q) => [q.b, q.v.y - (was(q.b) == null ? q.v.y : was(q.b))]).filter((q) => q[1] <= -3).sort((p, q) => p[1] - q[1]).slice(0, 5);
+        const lo = REG.slice().sort((p, q) => (x[p].now.y == null ? 999 : x[p].now.y) - (x[q].now.y == null ? 999 : x[q].now.y))[0];
+        const c = `◦ ${flow}${see}유수율이 낮은 ${lo}권역(${x[lo].now.y == null ? '-' : x[lo].now.y.toFixed(1)}%)${drop.length ? `과 전월보다 유수율이 크게 떨어진 블록(${drop.map((q) => `${q[0]} ${(-q[1]).toFixed(1)}%p`).join(', ')})` : ''}을 중심으로 블록별 유량 분석 및 집중 누수탐사가 필요한 것으로 판단된다.`;
+        return [a, b, c];
     }
 
     // ── 엑셀 읽기 ──
@@ -669,14 +709,18 @@
         const w = [];
         if (!R.same && !R.next) w.push(`바탕 파일이 ${R.from.y}년 ${R.from.m}월 보고서입니다. 지난달 칸은 프로그램 값으로 채웠습니다`);
         if (R.gap.length) w.push(`값이 없는 블록 ${R.gap.length}개: ${R.gap.slice(0, 8).join(', ')}${R.gap.length > 8 ? ' …' : ''}`);
-        msg([...w, ...R.note].join(' · '), w.length || R.note.length ? 'warn' : ''); if (here) msg(`이미 만든 ${S.ym.m}월 보고서를 열었습니다. 이어서 고친 뒤 저장하세요`);
+        msg([...w, ...R.note].join(' · '), w.length || R.note.length ? 'warn' : ''); if (here) { const st = stateOf(D, S.ym.y, S.ym.m), p = step(S.ym.y, S.ym.m, -1).m, h = st ? [2, 3, 4].map((c) => hm(find3(D.tables()), c)).join('·') : ''; msg(st ? `표지는 ${S.ym.m}월인데 '최근 3개월' 표가 ${h}월입니다. 왼쪽 [유수율 값 다시 채우기]를 누르면 ${step(S.ym.y, S.ym.m, -2).m}·${p}·${S.ym.m}월로 바로잡습니다` : `이미 만든 ${S.ym.m}월 보고서를 열었습니다. 이어서 고친 뒤 저장하세요`, st ? 'warn' : ''); }
     }
+    const prevU = () => (S.prev && S.prev !== S.base ? S.prev.u : null);        // 표가 어긋난 파일을 바로잡을 때 전월 값을 가져올 지난달 보고서
     /** 지금 열린 보고서의 유수율·공급량 칸만 최신 프로그램 값으로 (직접 쓴 글은 그대로) */
     function again() {
         if (!confirm('유수율·공급량·부과량 칸과 80% 미만 블록 표를 프로그램 값으로 다시 채울까요? 빨간 글자는 검정으로 바꾸고 유수율이 크게 변한 블록만 빨갛게 표시합니다. 이 칸에서 직접 고친 숫자와 엑셀 값으로 바꾼 칸은 바뀝니다. 직접 쓴 글은 그대로 둡니다.')) return;
         commitAll();
         const next = docYM(S.doc); if (next.y !== S.ym.y || next.m !== S.ym.m) { msg('보고 월이 문서와 다릅니다', 'warn'); return; }
-        OV.clear(); const R = build(S.doc, S.ym.y, S.ym.m, { plant: S.plant, work: S.work, black: true }); S.res = R; S.dirty = true; draw(); side();
+        // 현황분석 문구: 다른 달 글이면 새로 쓰고, 이 달 글이면 물어봄
+        const st = stateOf(S.doc, S.ym.y, S.ym.m), F = S.doc.flow(), i = F.findIndex((x) => /현황분석\s*$/.test(HwpDoc.textOf(x.p))), now = i < 0 ? '' : F.slice(i + 1, i + 6).map((x) => HwpDoc.textOf(x.p)).find((t) => /월/.test(t)) || '', mon = now.match(/(\d{1,2})월/);
+        const refill = !!st || !mon || +mon[1] !== S.ym.m || confirm('표 아래 현황분석 문구도 새 값으로 다시 쓸까요? [취소]를 누르면 지금 문구를 그대로 둡니다.');
+        OV.clear(); const R = build(S.doc, S.ym.y, S.ym.m, { plant: S.plant, work: S.work, leak: S.lk, black: true, refill, prev: prevU() }); S.res = R; S.dirty = true; draw(); side();
         msg(['유수율 값을 다시 채웠습니다', ...(R.gap.length ? [`값이 없는 블록 ${R.gap.length}개`] : []), ...R.note].join(' · '), R.gap.length || R.note.length ? 'warn' : 'ok');
     }
 
@@ -756,7 +800,7 @@
     }
     /** 저장했다가 다시 연 보고서: 프로그램 값과 다른 칸을 '직접 고친 칸'으로 보고 지킴 (엑셀 값과 같은 블록은 엑셀을 고른 것으로) */
     function learn() {
-        const { y, m } = S.ym, R = S.res; if (!R.raw) return;
+        const { y, m } = S.ym, R = S.res; if (!R.raw) return; if (stateOf(S.doc, y, m)) { R.raw = false; return; }
         yieldRows(S.doc).forEach((d) => { const now = num(d.t.get(d.r, 6)), p = prog(d.b, y, m), x = xlOf(S.plant, d.b, y, m); if (x && now === x.y && now !== p.y) OV.set(`${d.b}|${y}-${m}`, x); });
         const D2 = HwpDoc.open(S.base.u); build(D2, y, m, { plant: S.plant, work: S.work });
         const A = S.doc.tables(), B = D2.tables(), user = (n) => { if (!R.mark.has(n)) R.mark.set(n, 'user'); }, isLow = (t) => t.cols === 10 && sq(t.get(0, 1)) === '소블록', lb = {};
@@ -776,7 +820,7 @@
             yieldRows(D).filter((d) => d.b === b).forEach((d) => free(d.t, d.r, [6]));
             D.tables().filter((t) => t.cols === 10 && sq(t.get(0, 1)) === '소블록').forEach((t) => { for (let r = 1; r < t.rows; r++) if (sq(t.get(r, 1)) === b) free(t, r, [4, 5, 6, 8, 9]); });
             const F = D.flow(), i = F.findIndex((x) => /현황분석\s*$/.test(HwpDoc.textOf(x.p))), txt = F.slice(i + 1, i + 8).some((x) => M.get(x.p) === 'check') && !F.slice(i + 1, i + 8).some((x) => M.get(x.p) === 'user');
-            S.res = build(D, y, m, { plant: S.plant, work: S.work, keep: M, refill: i >= 0 && txt }); S.dirty = true; redraw(); side();
+            S.res = build(D, y, m, { plant: S.plant, work: S.work, keep: M, refill: i >= 0 && (txt || !!stateOf(D, y, m)), prev: prevU() }); S.dirty = true; redraw(); side();
             msg(`${b}을 ${v === 'x' ? '사업소 엑셀' : '프로그램'} 값으로 바꾸고 합계·분류·80% 미만 표를 다시 맞췄습니다${txt ? '' : ' (현황분석 문장은 그대로 두었습니다)'}`, 'ok');
         });
     }
@@ -861,5 +905,5 @@
             b.onclick = (e) => { const q = e.target.closest('button'); if (!q && e.target !== b) return; b.remove(); res(q ? q.dataset.v : ''); }; S.root.appendChild(b);
         });
     }
-    window.MonthlyReport = { onShow() { ui(); if (!S.doc) side(); }, _: { S, build, readWork, readPlant, readLeak, leakOf, diffs, OV, docYM, useDir, folderYM, commitAll } };
+    window.MonthlyReport = { onShow() { ui(); if (!S.doc) side(); }, _: { S, build, readWork, readPlant, readLeak, leakOf, diffs, OV, docYM, stateOf, sentences, useDir, folderYM, commitAll } };
 })();
