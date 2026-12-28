@@ -272,12 +272,13 @@
     let partsMeta = {};         // 묶음 → 클라우드의 meta
     let loadedCache = false;
     let syncing = null;
-    const pending = { supply: {}, charge: {}, repair: null, target: null, files: { supply: [], charge: [], repair: [], target: [] }, notes: {} };
+    const LAZY = 'consumer';    // 수용가별 월 사용량(js/consumerCharge.js): 다른 묶음과 달리 유수율분석을 열 때만 받음
+    const pending = { supply: {}, charge: {}, consumer: null, repair: null, target: null, files: { supply: [], charge: [], repair: [], target: [] }, notes: {} };
 
     const monthOf = d => String(d).slice(0, 7);
     const partKeysOf = item => item === 'supply'
         ? [...new Set(Object.keys(pending.supply).map(d => 'supply-' + monthOf(d)))].sort()
-        : ((item === 'charge' ? Object.keys(pending.charge).length : pending[item]) ? [item] : []);
+        : ((item === 'charge' ? Object.keys(pending.charge).length : pending[item]) ? (item === 'charge' && pending.consumer ? [item, LAZY] : [item]) : []);
     const hasPending = item => partKeysOf(item).length > 0;
     const pendingCount = () => Object.keys(ITEMS).reduce((s, k) => s + partKeysOf(k).length, 0);
 
@@ -377,6 +378,7 @@
         const keys = (await idbKeys()) || [];
         let got = false;
         for (const k of keys) {
+            if (k === 'part:' + LAZY) continue;
             const v = await idbGet(k);
             if (!v) continue;
             if (k === 'legacy') { legacy = v; got = true; }
@@ -427,6 +429,7 @@
             for (const k of keys) {
                 const m = pm[k];
                 if (!m || !m.ts) continue;
+                if (k === LAZY) { if (((partsMeta[k] || {}).ts || 0) !== m.ts) got.push(k); continue; }      // 바뀐 것만 알리고 내용은 consumerPart 가 받음
                 if (parts[k] && parts[k].ts === m.ts && !opt.force) continue;
                 const raw = (await db.ref(ROOT + '/parts/' + k).once('value')).val();
                 if (raw == null) continue;
@@ -452,6 +455,32 @@
         }).finally(() => { syncing = null; });
         return syncing;
     }
+
+    // 수용가별 월 사용량 묶음: 기기에 둔 것이 배포 기록과 같으면 그것, 아니면 내려받음. 배포 전 자료가 있으면 합쳐서 돌려줌
+    let lazyP = null;
+    async function consumerCloud() {
+        await cacheOnce();
+        if (syncing) await syncing;
+        const m = partsMeta[LAZY];
+        if (!m || !m.ts) return null;
+        if (parts[LAZY] && parts[LAZY].ts === m.ts) return parts[LAZY].data;
+        if (!lazyP) lazyP = (async () => {
+            const c = await idbGet('part:' + LAZY);
+            if (c && c.ts === m.ts) { parts[LAZY] = c; return c.data; }
+            const db = cloud(), raw = db ? (await db.ref(ROOT + '/parts/' + LAZY).once('value')).val() : null;
+            if (raw == null) throw new Error('수용가별 사용량을 받지 못했습니다.');
+            parts[LAZY] = { ts: m.ts, data: await decompress(raw) };
+            idbSet('part:' + LAZY, parts[LAZY]);
+            return parts[LAZY].data;
+        })().finally(() => { lazyP = null; });
+        return lazyP;
+    }
+    async function consumerPart() {
+        const c = await consumerCloud();
+        return pending.consumer ? window.ConsumerCharge.merge(c, pending.consumer) : c;
+    }
+    const consumerVer = () => `${(partsMeta[LAZY] || {}).ts || 0}|${pending.consumer ? pending.consumer._t : ''}`;
+    const setConsumer = (p) => { pending.consumer = p && p.no && p.no.length && window.ConsumerCharge ? p : null; if (pending.consumer) Object.defineProperty(p, '_t', { value: Date.now(), configurable: true }); };
 
     // ------------------------------------------------------------------
     // 올리기(엑셀 읽기) → pending
@@ -526,7 +555,7 @@
 
     function discard(item) {
         if (item === 'supply') { pending.supply = {}; delete pending.notes.supply; }
-        else if (item === 'charge') { pending.charge = {}; delete pending.notes.charge; }
+        else if (item === 'charge') { pending.charge = {}; pending.consumer = null; delete pending.notes.charge; }
         else pending[item] = null;
         pending.files[item] = [];
         const inp = $(ITEMS[item].input); if (inp) inp.value = '';
@@ -550,7 +579,7 @@
         if (item === 'charge') {
             const ms = Object.keys(pending.charge);
             if (!ms.length) return null;
-            return `${fileTxt} → ${ms.join(', ')} 사용분 (블록 ${ms.map(m => Object.keys(pending.charge[m]).length).join('·')}개)`;
+            return `${fileTxt} → ${ms.join(', ')} 사용분 (블록 ${ms.map(m => Object.keys(pending.charge[m]).length).join('·')}개)${pending.consumer ? ` · 수용가별 ${pending.consumer.months.length}개월` : ''}`;
         }
         if (item === 'repair') {
             if (!pending.repair) return null;
@@ -574,6 +603,7 @@
             const ds = Object.keys(dates).sort();
             return { data: { dates }, n: ds.length, first: ds[0], last: ds[ds.length - 1] };
         }
+        if (k === LAZY) { const c = o.consumer; return { data: c, n: c.no.length, first: c.months[0], last: c.months[c.months.length - 1] }; }
         if (k === 'charge') {
             const ms = Object.keys(o.chargeData);
             const ord = x => { const m = String(x).match(/^(\d{2})년\s*(\d{1,2})월$/); return m ? (+m[1]) * 12 + (+m[2]) : -1; };
@@ -602,6 +632,7 @@
             const sr = await sync();            // 다른 사람이 그새 배포한 묶음을 먼저 받아 합침(올린 자료는 그 위에)
             if (!sr || !sr.ok) throw new Error('클라우드 최신 자료를 확인하지 못해 멈췄습니다(예전 자료로 덮어쓰지 않게). ' + ((sr && sr.err) || ''));
             const o = compose();
+            if (items.includes('charge') && pending.consumer) o.consumer = await consumerPart();      // 클라우드에 있는 달과 합침
             const now = Date.now(), at = fmtAt(now), by = whoAmI();
             const updates = {};
             const done = [];
@@ -617,7 +648,7 @@
                 if (pd.last) meta.last = pd.last;
                 if (it === 'supply' && pending.notes.supply && pd.last && pending.notes.supply.dataDate === pd.last) meta.lastFile = pending.notes.supply.file;
                 else if (it === 'supply' && partsMeta[k] && partsMeta[k].lastFile && partsMeta[k].last === pd.last) meta.lastFile = partsMeta[k].lastFile;
-                if (it === 'charge') {
+                if (k === 'charge') {
                     if (pending.notes.charge && pending.notes.charge.month === pd.last) meta.lastFile = pending.notes.charge.file;
                     else if (partsMeta.charge && partsMeta.charge.lastFile && partsMeta.charge.last === pd.last) meta.lastFile = partsMeta.charge.lastFile;
                 }
@@ -639,7 +670,7 @@
             try { localStorage.setItem('GlobalWaterData_Timestamp', String(now)); } catch (e) {}
             items.forEach(it => {
                 if (it === 'supply') { pending.supply = {}; delete pending.notes.supply; }
-                else if (it === 'charge') { pending.charge = {}; delete pending.notes.charge; }
+                else if (it === 'charge') { pending.charge = {}; pending.consumer = null; delete pending.notes.charge; }
                 else pending[it] = null;
                 pending.files[it] = [];
                 const inp = $(ITEMS[it].input); if (inp) inp.value = '';
@@ -761,12 +792,13 @@
     else bind();
 
     // 1.부과량검토에서 같은 엑셀로 유수율 부과량 한 달을 올림 (다른 달·다른 항목은 그대로)
-    async function putCharge(month, blocks, fileName) {
+    async function putCharge(month, blocks, fileName, consumer) {
         if (!/^\d{2}년 \d{1,2}월$/.test(month) || !Object.keys(blocks || {}).length) return { ok: false, err: '부과량 월 또는 블록 자료가 비어 있습니다.' };
         if (hasPending('charge')) return { ok: false, err: "관리자 '기초자료 관리'에 배포하지 않은 부과량이 있습니다. 먼저 배포하거나 취소해 주세요." };
         snapshotSeed();
         const ord = k => { const m = String(k).match(/^(\d{2})년\s*(\d{1,2})월$/); return m ? (+m[1]) * 12 + (+m[2]) : -1; };
         pending.charge = { [month]: blocks };
+        setConsumer(consumer);
         pending.files.charge = [fileName || month];
         const newest = !Object.keys(G().chargeData || {}).some(k => ord(k) > ord(month));
         if (newest) pending.notes.charge = { file: fileName || '', month, at: Date.now() };
@@ -776,9 +808,10 @@
     }
 
     // 유수율분석에만 올리기 (2026-12-23 사용자 요청): 읽은 한 달을 이 화면에 먼저 넣어 둠 → [부과량만 배포] 또는 바로 deploy
-    function stageCharge(month, blocks, fileName) {
+    function stageCharge(month, blocks, fileName, consumer) {
         if (!/^\d{2}년 \d{1,2}월$/.test(month) || !Object.keys(blocks || {}).length) throw new Error('부과량 월 또는 블록 자료가 비어 있습니다.');
         snapshotSeed();
+        setConsumer(consumer);
         pending.charge = { [month]: blocks };      // 한 번에 한 달 (앞에 넣어 둔 것은 바뀜)
         pending.files.charge = [fileName || month];
         const ord = k => { const m = String(k).match(/^(\d{2})년\s*(\d{1,2})월$/); return m ? (+m[1]) * 12 + (+m[2]) : -1; };
@@ -788,7 +821,7 @@
     }
 
     window.BaseData = {
-        putCharge, stageCharge, sync, hasCache, deploy, addFiles, discard, compose,
+        putCharge, stageCharge, consumerPart, consumerVer, sync, hasCache, deploy, addFiles, discard, compose,
         wmBlockName, readSupplyFile, readChargeFile, readRepairFile, readTargetFile, parseRepairDate,
         pendingSummary, pendingCount,
         _state: () => ({ legacy, legacyMeta, parts, partsMeta, pending, seed }),

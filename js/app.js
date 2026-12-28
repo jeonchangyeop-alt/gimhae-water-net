@@ -17,6 +17,7 @@ document.addEventListener('libs-ready', () => { if (currentMainView === 'DASHBOA
 
 // 클라우드 데이터 수신/동기화 시 자동 화면 리프레시 콜백
 window.onCloudDataRefreshed = function() {
+    refreshConsumerCharge();
     syncYieldMonths();
     console.log("[App] 클라우드 최신 데이터가 반영되어 화면을 즉시 갱신합니다.");
     if (currentMainView === 'DASHBOARD') {
@@ -872,26 +873,24 @@ function computeChargeAnomalies(monthKey) {
     });
     blockDiffs.sort((a, b) => Math.abs(b.diff) - Math.abs(a.diff));
 
-    // A·B. 수용가별: 자료에 든 달만 가능. 자료의 달 이름은 파일 달(2026.11 = 26년 10월 사용분)
+    // A·B. 수용가별: 자료에 든 달만 가능 (js/consumerCharge.js, 달은 사용 달)
     const D = window.CONSUMER_CHARGE_DATA, base = { surges, zeros, blockDiffs, totalSurgeCount: 0, totalZeroCount: 0, noData, label, prevLabel, months: [], prevText: '' };
-    if (!D || !D.blocks) return base;
-    const files = (D.months || []).map(x => { const t = String(x).match(/(\d{4})\D+(\d{1,2})/); return t ? ovKey(+t[1] * 12 + +t[2] - 2) : ''; });   // 사용 달
-    base.has = files.filter(Boolean);
-    const fieldOf = (key) => { const i = files.indexOf(key); return i < 0 ? null : 'm' + (i + 1); };
-    const cur = fieldOf(monthKey), pk = [2, 1].map(k => ovKey(ovNo(monthKey) - k)).filter(k => fieldOf(k)), pf = pk.map(fieldOf);
-    if (!cur || !pf.length) return base;
+    if (!D || !D.all) return base;
+    base.has = D.keys;
+    const pk = [2, 1].map(k => ovKey(ovNo(monthKey) - k)).filter(k => D.keys.includes(k));
+    if (!D.keys.includes(monthKey) || !pk.length) return base;
     base.prevText = pk.map(k => +k.slice(5) + '월').join('·');
     base.months = [...pk, monthKey].map(k => `${k.slice(2, 4)}.${k.slice(5)}`);
     const days = Math.round((new Date(monthKey + '-15T12:00:00') - new Date(ovPeriod(monthKey).from + 'T12:00:00')) / 864e5) + 1;
 
-    const blocksData = D.blocks;
+    const byBlk = {};
+    D.all.forEach(c => { if (D.use(c, monthKey) !== null) (byBlk[c.block] = byBlk[c.block] || []).push(c); });     // 그 달에 있던 수용가
 
-    Object.keys(blocksData).forEach(bName => {
-        if (!isTopologySubBlock(bName)) return;
-        const cList = blocksData[bName] || [];
-        cList.forEach(c => {
-            const prevs = pf.map(k => (typeof c[k] === 'number' ? c[k] : 0));
-            const m3 = typeof c[cur] === 'number' ? c[cur] : 0;
+    Object.keys(byBlk).forEach(bName => {
+        if (!isTopologySubBlock(bName) && !/^대동[56]$/.test(bName)) return;      // 대동5·6 은 유수율 블록에 '대동5+6' 으로만 있음
+        byBlk[bName].forEach(c => {
+            const prevs = pk.map(k => D.use(c, k) || 0);
+            const m3 = D.use(c, monthKey);
 
             const prevAvg = prevs.reduce((a, b) => a + b, 0) / prevs.length;
             const diff = m3 - prevAvg;
@@ -1152,7 +1151,7 @@ function renderChargeAnomalies(data) {
     const { surges, zeros, blockDiffs, totalSurgeCount, totalZeroCount } = data;
     // 수용가별 자료가 그 달에 없으면 '정상'이 아니라 자료가 없다고 알림
     const none = data.ready ? '' : data.noData ? `${data.label} 부과량이 아직 올라오지 않았습니다.`
-        : `${data.label} 수용가별 사용량 자료가 없습니다.${data.has && data.has.length ? ` (볼 수 있는 달: ${data.has.slice(1).map(ovLabel).join(', ')})` : ''}`;
+        : `${data.label} 수용가별 사용량 자료가 없습니다.${data.has && data.has.length ? ` (볼 수 있는 달: ${data.has.slice(1).map(ovLabel).join(', ')})` : ''} 관리자 기초자료 2-1번에 부과량 엑셀을 올리면 나옵니다.`;
     const noneHtml = `<div class="ov-empty-msg"><i class="fa-solid fa-circle-info" style="color:#64748B;"></i> ${none}</div>`;
 
     // A. 일사용량 급증 수용가
@@ -2638,30 +2637,44 @@ function getAbnormalUsageInfo(c) {
 async function loadConsumerChargeData() {
     if (consumerChargeData) return consumerChargeData;
     // 화면을 열 때가 아니라 유수율분석을 처음 열 때 받음 (2026-12-16 속도 개선, 22MB). 여러 곳에서 불러도 한 번만
-    if (!_consumerChargeLoading) _consumerChargeLoading = fetchConsumerChargeData().then(d => {
-        _consumerChargeLoading = null;
-        if (d && !window.CONSUMER_CHARGE_DATA) window.CONSUMER_CHARGE_DATA = d;   // 대시보드 특이사항 계산이 이 이름으로 읽음
-        return d;
-    });
+    if (!_consumerChargeLoading) {
+        const job = _consumerChargeLoading = buildConsumerCharge().then(d => {
+            if (_consumerChargeLoading !== job) return loadConsumerChargeData();      // 받는 사이에 새 자료가 올라옴
+            _consumerChargeLoading = null;
+            consumerChargeData = window.CONSUMER_CHARGE_DATA = d;   // 대시보드 특이사항 계산이 이 이름으로 읽음
+            return d;
+        });
+    }
     return _consumerChargeLoading;
+}
+// 예전 자료(최근 3개월) + 관리자가 올린 부과량 엑셀의 수용가별 사용량 (2026-12-28, js/consumerCharge.js)
+let _consumerChargeBase = null, _consumerChargeVer = '';
+async function buildConsumerCharge() {
+    const BD = window.BaseData, [base, part] = await Promise.all([
+        _consumerChargeBase || fetchConsumerChargeData(),
+        BD && BD.consumerPart ? BD.consumerPart().catch(e => { console.warn('[ConsumerCharge] 올린 부과량을 받지 못함:', e.message || e); return null; }) : null
+    ]);
+    _consumerChargeBase = base;
+    _consumerChargeVer = BD && BD.consumerVer ? BD.consumerVer() : '';
+    return window.ConsumerCharge.build(base, part);
+}
+// 새 부과량이 올라오면 다음에 볼 때 다시 만듦
+function refreshConsumerCharge() {
+    const BD = window.BaseData;
+    if (!BD || !BD.consumerVer || !(consumerChargeData || _consumerChargeLoading) || BD.consumerVer() === _consumerChargeVer) return;
+    _consumerChargeVer = BD.consumerVer();
+    consumerChargeData = window.CONSUMER_CHARGE_DATA = null; _consumerChargeLoading = null;
+    const s = document.getElementById('chargeBlockSelect'); if (s) s.innerHTML = '';
+    window.dispatchEvent(new Event('consumer-charge-change'));
 }
 let _consumerChargeLoading = null;
 async function fetchConsumerChargeData() {
-    // 1. 이미 전역에 로드된 경우 (가장 빠름)
-    if (window.CONSUMER_CHARGE_DATA) {
-        consumerChargeData = window.CONSUMER_CHARGE_DATA;
-        console.log(`[ConsumerCharge] 전역 데이터 로드 완료: 버전 ${consumerChargeData.version}, ${Object.keys(consumerChargeData.blocks || {}).length}개 블록`);
-        return consumerChargeData;
-    }
-
-    // 2. HTTP/HTTPS 서버 환경인 경우 fetch 우선 시도
+    // 1. HTTP/HTTPS 서버 환경인 경우 fetch 우선 시도
     if (window.location.protocol.startsWith('http')) {
         try {
             const resp = await window.DataFiles.get('consumer_charge_data.json');   // 기기 보관 → 사이트 → 클라우드 (js/dataFiles.js)
             if (resp.ok) {
-                consumerChargeData = await resp.json();
-                console.log(`[ConsumerCharge] fetch 로드 완료: 버전 ${consumerChargeData.version}, ${Object.keys(consumerChargeData.blocks || {}).length}개 블록`);
-                return consumerChargeData;
+                return await resp.json();
             }
         } catch (fetchErr) {
             console.warn("[ConsumerCharge] HTTP fetch 실패, 스크립트 fallback 진행:", fetchErr);
@@ -2670,14 +2683,12 @@ async function fetchConsumerChargeData() {
 
     if (window.DataFiles && !window.DataFiles.SITE) return null;      // 공개 사이트에는 예전 파일이 없음
 
-    // 3. file:/// 환경 또는 fetch 실패 시: 스크립트 파일로 불러옴
+    // 2. file:/// 환경 또는 fetch 실패 시: 스크립트 파일로 불러옴
     return new Promise((resolve) => {
         const script = document.createElement('script');
         script.src = 'data/consumer_charge_data.js';
         script.onload = () => {
-            consumerChargeData = window.CONSUMER_CHARGE_DATA || null;
-            if (consumerChargeData) console.log(`[ConsumerCharge] 스크립트 로드 성공: 버전 ${consumerChargeData.version}`);
-            resolve(consumerChargeData);
+            resolve(window.CONSUMER_CHARGE_DATA || null);
         };
         script.onerror = (e) => {
             console.error("[ConsumerCharge] 데이터 로드 완전 실패:", e);

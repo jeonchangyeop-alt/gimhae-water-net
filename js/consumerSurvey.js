@@ -78,6 +78,7 @@
     const isReady = (task) => !!(store.get(tk(task)) || {}).ready;
 
     // ───────── 부과량 자료: 기본현황·수도미터현황 ─────────
+    window.addEventListener('consumer-charge-change', () => { charge = null; chargeP = null; });       // 새 부과량이 올라옴 (app.js)
     let charge = null, chargeP = null;      // Map(수용가번호 → [월 사용량 3개])
     function ensureCharge() {
         if (charge) return Promise.resolve(charge);

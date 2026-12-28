@@ -607,6 +607,25 @@
                     o.set(b, e);
                 }
                 return [...o.values()];
+            },
+            // 수용가별 월 사용량 묶음 (js/consumerCharge.js). use = [[사용 달, 칸]…]. 이름·주소는 담지 않음
+            people(n, map, use) {
+                const rows = rowsOf(n), h = headAt(rows, n), p = { v: 1, months: use.map(x => x[0]), no: [], bl: [], b: [], cl: [], c: [], d: [], u: {} };
+                const bi = new Map(), ci = new Map(), at = new Map(), put = (l, m, v) => { let i = m.get(v); if (i === undefined) { i = l.length; l.push(v); m.set(v, i); } return i; };
+                const g = (r, k) => (map[k] >= 0 ? cl(r[map[k]]) : ''), f = (v) => { const x = typeof v === 'number' ? v : parseFloat(String(v || 0).replace(/,/g, '')); return isFinite(x) ? Math.round(x * 100) / 100 : 0; };
+                const us = use.map(x => (p.u[x[0]] = []));
+                for (let i = h + 1; i < rows.length; i++) {
+                    const r = rows[i];
+                    let no = cl(r && r[map.no]).replace(/\D/g, '');
+                    if (!no) continue;
+                    if (no.length < 12) no = no.padStart(12, '0');
+                    const k = at.get(no);
+                    if (k !== undefined) { use.forEach((x, j) => { us[j][k] = Math.round((us[j][k] + f(r[x[1]])) * 100) / 100; }); continue; }      // 같은 번호가 두 번이면 더함
+                    at.set(no, p.no.length); p.no.push(no);
+                    p.b.push(put(p.bl, bi, g(r, 'blk'))); p.c.push(put(p.cl, ci, g(r, 'cat'))); p.d.push(parseInt(g(r, 'dia').replace(/[^\d]/g, ''), 10) || 0);
+                    use.forEach((x, j) => us[j].push(f(r[x[1]])));
+                }
+                return p;
             }
         };
     }
@@ -688,6 +707,20 @@
         const y = Math.max(...l.map(x => ymNo(x.h))), c = ms.filter(x => ymNo(x.h) === y);
         return (c.find(x => /사용량|부과량/.test(x.h)) || c.find(x => kind.get(x.i) === '사용량') || c[0]).i;
     }
+    /** 파일에 든 달마다 사용량 칸 [[사용 달 'YYYY-MM', 칸]…]. 고른 달(ym = 파일 달)은 고른 칸, 다른 달은 사용량 칸이 분명할 때만 */
+    function useCols(cols, useI, ym) {
+        const kind = monthKinds(cols), by = new Map(), prev = (y) => { const n = y - 2; return `${Math.floor(n / 12)}-${String(n % 12 + 1).padStart(2, '0')}`; };
+        cols.forEach(x => { const y = ymNo(x.h); if (y && x.i !== useI && x.s && x.s.length) by.set(y, [...(by.get(y) || []), x]); });
+        const me = cols.find(x => x.i === useI), out = new Map(), sel = +ym.slice(0, 4) * 12 + +ym.slice(5);
+        by.forEach((l, y) => {
+            if (me && ymNo(me.h) === y) return;
+            const c = l.find(x => /사용량|부과량/.test(x.h) && !/금액|요금/.test(x.h)) || l.find(x => kind.get(x.i) === '사용량') || (l.length === 1 && !/검침|지침|금액|요금/.test(l[0].h) ? l[0] : null);
+            if (c) out.set(prev(y), c.i);
+        });
+        out.set(prev(sel), useI);
+        return [...out].sort((a, b) => (a[0] < b[0] ? -1 : 1));
+    }
+    const peopleTxt = (u) => (u.length ? `수용가별 사용량도 함께 저장합니다 (${u.length > 1 ? `${ymLabel(u[0][0])}~${ymLabel(u[u.length - 1][0])}` : ymLabel(u[0][0])} 사용분, 이름·주소는 빼고). 대시보드의 급증·0톤 목록에 씁니다.` : '');
     function guessCols(cols) {
         const f = (re, not) => { const c = cols.find(x => re.test(x.h) && !(not && not.test(x.h))); return c ? c.i : -1; };
         const g = {
@@ -838,6 +871,8 @@
         const t0 = performance.now();
         setBusy('파일 읽는 중…');
         const recs = await reader.call('extract', o.sheet, o.map), cs = await reader.call('sums', o.sheet, o.map);
+        const pp = o.cols ? await reader.call('people', o.sheet, o.map, useCols(o.cols, o.map.use, o.ym)) : null;
+        await kput('people', pp ? { ym: o.ym, file: o.file, p: { ...pp, file: o.file } } : null);        // 유수율 부과량을 올릴 때 함께 올림
         if (!recs.length) throw new Error('수용가번호가 있는 줄을 찾지 못했습니다. 칸 맞춤을 확인해 주세요.');
         setBusy('기존 레이어와 비교하는 중…');
         await tick();
@@ -1370,7 +1405,7 @@
             const bs = O.bsrc; if (geo) O.bsrc = keepB;      // SHP 에서 고른 블록명 방식은 엑셀 설정을 바꾸지 않음
             try { localStorage.setItem(LS_OPT, JSON.stringify(O)); } catch (e) {}
             keepCols(info.cols, map);
-            const o = { sheet: info.sheet, map, file: fname, ym: $('csYm').value, days: +$('csDays').value || 30, mode: O.mode, useSame: O.same, kakao: O.kakao, geo, bsrc: bs, cb: O.cb, region: O.region };
+            const o = { sheet: info.sheet, map, cols: info.cols, file: fname, ym: $('csYm').value, days: +$('csDays').value || 30, mode: O.mode, useSame: O.same, kakao: O.kakao, geo, bsrc: bs, cb: O.cb, region: O.region };
             close(); closeFix();
             try { await run(o); } catch (e) { console.error(e); setBusy(null); alert('비교하지 못했습니다: ' + e.message); }
             if (reader) { reader.end(); reader = null; }
@@ -1452,12 +1487,13 @@
               <label class="ca-nm"><input type="checkbox" id="caNames"> 새 수용가의 이름도 함께 올리기 <small>(사이트가 공개되어 있어 기본은 올리지 않음)</small></label></div>
             <div class="ca-box"><label><input type="checkbox" id="caCharge" ${W.chUp && W.cb !== 'map' ? '' : 'checked'}> <b>유수율분석 부과량</b> · ${esc(chargeKey(W.ym))} 사용분 ${W.chUp ? '<small>(이미 올림)</small>' : ''}</label>
               <div class="cs-line">블록명 <select class="svm-input" id="caCb" style="width:auto"><option value="xls" ${W.cb !== 'map' ? 'selected' : ''}>파일의 블록명 칸</option><option value="map" ${W.cb === 'map' ? 'selected' : ''}>관망도 블록명</option></select></div>
-              <div id="caChk"></div></div>
+              <div class="svm-note" id="caPp"></div><div id="caChk"></div></div>
             <div class="svm-row"><span class="svm-lbl">올리는 사람</span><input class="svm-input" id="caBy" value="${esc(by)}" placeholder="이름"></div>
             <div class="cs-msg bad" id="caMsg"></div></div>
             <div class="svm-foot"><button type="button" class="svm-btn" id="caNo">취소</button><button type="button" class="svm-btn primary" id="caGo">올리기</button></div></div>`;
         document.body.appendChild(bk);
         const chk = () => { $('caChk').innerHTML = checkHtml(chargeCheck($('caCb').value)); };
+        kget('people').then(pp => { if ($('caPp')) $('caPp').textContent = pp && pp.ym === W.ym && pp.file === W.file ? peopleTxt(pp.p.months.map(m => [m])) : W.chUp ? '' : '수용가별 사용량은 이 컴퓨터에 없어 함께 올리지 않습니다. 대시보드 급증·0톤 목록까지 바꾸려면 엑셀을 다시 올려 주세요.'; });
         chk(); $('caCb').onchange = () => { W.cb = $('caCb').value; saveDraft(); chk(); };
         $('caX').onclick = $('caNo').onclick = () => bk.remove();
         $('caGo').onclick = async () => {
@@ -1479,8 +1515,10 @@
     async function publishCharge() {
         const BD = window.BaseData;
         if (!BD || !BD.putCharge) throw new Error('기초자료 기능을 찾지 못했습니다.');
-        const x = await BD.putCharge(chargeKey(W.ym), chargeBlocks(W.cb), W.file);
+        const pp = await kget('people');
+        const x = await BD.putCharge(chargeKey(W.ym), chargeBlocks(W.cb), W.file, pp && pp.ym === W.ym && pp.file === W.file ? pp.p : null);
         if (!x || !x.ok) throw new Error((x && x.err) || '유수율 부과량을 올리지 못했습니다.');
+        kput('people', null);
         W.chUp = true;
     }
     function histPut(u, m, str) {
@@ -1604,7 +1642,7 @@
     }
     async function dropDraft() {
         if (!confirm('반영하지 않은 검토 내용을 버릴까요?\n(직접 고친 위치는 남아 있어 다음에 다시 적용됩니다)')) return;
-        clearTimeout(saveT); await kput('draft', null);
+        clearTimeout(saveT); await kput('draft', null); await kput('people', null);
         closeFix(); W = doc ? workFromDoc(doc, false) : null; render();
     }
 
@@ -1713,7 +1751,8 @@
             ready(ok);
             if (!ok) { $('cyChk').innerHTML = ''; if (cs) say('기준 월을 골라 주세요.', true); return; }
             const k = checkOf(ym, now()), no = cs.filter(x => !wm(x[0])), n = no.reduce((t, x) => t + x[2], 0), u = no.reduce((t, x) => t + x[1], 0);
-            $('cyChk').innerHTML = `<div class="svm-note"><b>${esc(k.key)}</b> 사용분으로 들어갑니다.</div>${checkHtml(k)}${n ? `<div class="cr-warn">소블럭이 빈 수용가가 ${num(n)}곳(${num(Math.round(u))}m³) 있습니다. 어느 블록에도 들어가지 않습니다.</div>` : ''}`;
+            const uc = map.no >= 0 ? useCols(info.cols, map.use, ym) : [];
+            $('cyChk').innerHTML = `<div class="svm-note"><b>${esc(k.key)}</b> 사용분으로 들어갑니다.<br>${uc.length ? peopleTxt(uc) : '수용가번호 칸이 없어 수용가별 사용량은 저장하지 않습니다.'}</div>${checkHtml(k)}${n ? `<div class="cr-warn">소블럭이 빈 수용가가 ${num(n)}곳(${num(Math.round(u))}m³) 있습니다. 어느 블록에도 들어가지 않습니다.</div>` : ''}`;
         };
         const sum = async () => {
             const my = ++seq; cs = null; ready(false); $('cyChk').innerHTML = '';
@@ -1734,9 +1773,11 @@
             $('cyDays').onchange = check;
             sum();
         };
-        $('cyView').onclick = () => {
+        const people = async () => (map.no >= 0 ? { ...(await rd.call('people', info.sheet, map, useCols(info.cols, map.use, $('cyYm').value))), file: file.name } : null);
+        $('cyView').onclick = async () => {
             const key = chargeKey($('cyYm').value);
-            try { window.BaseData.stageCharge(key, now(), file.name); } catch (e) { say(e.message, true); return; }
+            ready(false); say('수용가별 사용량 정리 중…');
+            try { window.BaseData.stageCharge(key, now(), file.name, await people()); } catch (e) { ready(true); say(e.message, true); return; }
             close(); toast(`${key} 부과량을 이 화면에 넣었습니다. 유수율분석에서 확인한 뒤 [부과량만 배포]를 누르면 모두에게 올라갑니다.`);
         };
         $('cyGo').onclick = async () => {
@@ -1745,7 +1786,7 @@
             try { localStorage.setItem('last_surveyor_name', nm); } catch (e) {}
             sending = true; ready(false); say('유수율분석에 올리는 중…');
             try {
-                window.BaseData.stageCharge(key, now(), file.name);
+                window.BaseData.stageCharge(key, now(), file.name, await people());
                 const r = await window.BaseData.deploy(['charge'], { noConfirm: true });
                 sending = false;
                 if (!r || !r.ok) throw new Error((r && r.err) || '클라우드에 저장하지 못했습니다.');
@@ -1779,7 +1820,7 @@
 
     window.ChargeReview = { exportInfo, openUpload, openYieldOnly,
         setView, onMapClick, esc: escKey, keepPos, layerName, monthLabel: () => ymLabel(layerYm()),
-        _t: { onMeta, roadOf, jibOf, keysOf, guessCols, ymFrom, daysOf, applyDoc, buildDoc, rowsFromDoc, counts, run, chargeBlocks, chargeCheck, chargeKey, exportShp, publishCharge, picked, setRect, startReader, loadPublic, openSetup, kget, kput, publish, undo, openHist, viewMonth, leaveView, blockLabels, state: () => ({ doc, meta, W, B, F, pub, fixes }), setTab: (t) => { tab = t; render(); } }
+        _t: { onMeta, roadOf, jibOf, keysOf, guessCols, useCols, ymFrom, daysOf, applyDoc, buildDoc, rowsFromDoc, counts, run, chargeBlocks, chargeCheck, chargeKey, exportShp, publishCharge, picked, setRect, startReader, loadPublic, openSetup, kget, kput, publish, undo, openHist, viewMonth, leaveView, blockLabels, state: () => ({ doc, meta, W, B, F, pub, fixes }), setTab: (t) => { tab = t; render(); } }
     };
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();

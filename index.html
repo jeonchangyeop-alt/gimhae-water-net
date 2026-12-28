@@ -3067,7 +3067,7 @@
                 <div class="drop-zone" id="dropZoneYield" onclick="document.getElementById('fileYieldInput').click()">
                     <i class="fa-solid fa-file-excel drop-icon"></i>
                     <span>부과량 엑셀을 선택하거나 드래그하세요</span>
-                    <small>파일의 소블럭 그대로 유수율 부과량만 바꿈 · 관망도 지도와 1. 부과량검토는 그대로 · 한 번에 한 달씩</small>
+                    <small>파일의 소블럭 그대로 유수율 부과량과 대시보드 수용가별 목록을 바꿈 · 관망도 지도와 1. 부과량검토는 그대로 · 한 번에 한 달씩</small>
                 </div>
                 <input type="file" id="fileYieldInput" accept=".xlsx, .xlsm, .xls, .csv" style="display:none;">
                 <div id="chargeFileStatus" class="drop-status-text">등록 대기 중: 0개 파일</div>
@@ -3373,10 +3373,11 @@
 <script src="js/topologyCanvas.js?v=20261221D"></script>
 <script src="js/sampleData.js?v=20261112f"></script>
 <!-- 자료 파일 받기: 기기 보관 → 사이트 → 클라우드(로그인한 사람만). cloudSync·gisPack 보다 먼저 -->
-<script src="js/dataFiles.js?v=20261228A"></script>
+<script src="js/dataFiles.js?v=20261228H"></script>
 <script src="js/refData.js?v=20261222A"></script>
 <script src="js/cloudSync.js?v=20261228F"></script>
-<script src="js/baseData.js?v=20261223A"></script>
+<script src="js/consumerCharge.js?v=20261228H"></script>
+<script src="js/baseData.js?v=20261228H"></script>
 <script src="js/imageCompressor.js?v=20261213A"></script>
 <script src="js/offlineStore.js?v=20261112f"></script>
 <!-- 김해시 실제 관망 GIS 공간데이터셋 (data/gimhae_gis_dataset.js 를 작게 묶은 것을 뒤에서 받아 풂) -->
@@ -3405,7 +3406,7 @@
 <script src="js/surveyTargets.js?v=20261222A"></script>
 <script src="js/pressureSurvey.js?v=20261217A"></script>
 <script src="js/surveyPhotos.js?v=20261222A"></script>
-<script src="js/consumerSurvey.js?v=20261222A"></script>
+<script src="js/consumerSurvey.js?v=20261228H"></script>
 <script src="js/surveyReport.js?v=20261222A"></script>
 <script src="js/layerApply.js?v=20261228A"></script>
 <script src="js/origExport.js?v=20261224A"></script>
@@ -3421,12 +3422,12 @@
 <script src="js/navGo.js?v=20261224A"></script>
 <script src="js/elevPick.js?v=20261221A"></script>
 <script src="js/areaDraw.js?v=20261224A"></script>
-<script src="js/chargeReview.js?v=20261223C"></script>
+<script src="js/chargeReview.js?v=20261228H"></script>
 <script src="js/blockExcel.js?v=20261228D"></script>
 <script src="js/hwpDoc.js?v=20261225C"></script>
 <script src="js/noiseSurvey.js?v=20261225A"></script>
 <script src="js/monthlyReport.js?v=20261228B"></script>
-<script src="js/app.js?v=20261228G"></script>
+<script src="js/app.js?v=20261228H"></script>
 
 <script>
     // 카카오톡 인앱 브라우저 감지 시 안내 및 크롬 전환
