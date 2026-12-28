@@ -413,7 +413,8 @@ function switchDashboardTab(tabId) {
 // - 부과량: 최근 3개월 비교 일사용량 급증 vs 전무/0톤/급감 수용가 및 블록별 변동
 // - 유수율: 전월 대비 유수율 급락 vs 급상승 블록 및 저유수율 취약 블록
 // ==============================================================
-let currentOverviewMonth = '2026-11';
+let currentOverviewMonth = '2026-09';   // 검침월 (처음엔 유수율이 나오는 가장 최근 달로 바뀜, initOverviewMonthSelector)
+let ovPicked = false, ovRange = null;   // 달을 직접 골랐는지, 직접 지정한 날짜 {from, to}
 let currentOverviewFilter = 'all'; // 'all' | 'supply' | 'charge' | 'yield'
 let isOverviewInitialized = false;
 
@@ -435,7 +436,8 @@ function renderDashboardOverview(monthKey = null) {
     }
 
     // 3. 공급량 특이사항 연산 및 렌더링
-    const supplyData = computeSupplyAnomalies(currentOverviewMonth);
+    const period = overviewPeriod();
+    const supplyData = computeSupplyAnomalies(period);
     renderSupplyAnomalies(supplyData);
 
     // 4. 부과량 특이사항 연산 및 렌더링
@@ -448,6 +450,7 @@ function renderDashboardOverview(monthKey = null) {
 
     // 6. 상단 요약 KPI 바 업데이트
     updateOverviewSummaryKpi(supplyData, chargeData, yieldData);
+    renderOverviewPeriodInfo(supplyData, chargeData, yieldData);
 
     // 7. 현재 활성화된 필터 적용
     applyOverviewFilter(currentOverviewFilter);
@@ -470,31 +473,48 @@ function markChargeLoading(msg) {
     if (b) b.textContent = '0톤/급감 …';
 }
 
-/**
- * 월 선택 셀렉터 옵션 초기화
- */
+// ── 분석 기간 (2026-12-28 사용자 요청) ──
+//  검침월 = 유수율 산정 기간(전월 16일 ~ 당월 15일). 공급량·부과량·유수율이 모두 고른 달 기준.
+//  날짜를 직접 고르면(ovRange) 공급량은 그 날짜로, 부과량·유수율은 한 달 단위라 끝 날짜가 든 검침월로 봄.
+const ovNo = (key) => { const [y, m] = key.split('-').map(Number); return y * 12 + m - 1; };
+const ovKey = (n) => `${Math.floor(n / 12)}-${String(n % 12 + 1).padStart(2, '0')}`;
+const ovLabel = (key) => { const [y, m] = key.split('-').map(Number); return `${y % 100}년 ${m}월`; };
+const ovMonthOf = (d) => { const [y, m, dd] = d.split('-').map(Number); return ovKey(y * 12 + m - 1 + (dd >= 16 ? 1 : 0)); };
+const ovPeriod = (key) => ({ from: `${ovKey(ovNo(key) - 1)}-16`, to: `${key}-15` });
+const ovSupplyDates = () => Object.keys((window.GlobalWaterData && window.GlobalWaterData.supplyData) || {}).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort();
+const ovHasCharge = (key) => YIELD_REPORT_MONTHS.some(m => m.key === key) && getOverviewAllBlocks().filter(b => { const c = window.getEffectiveCharge ? window.getEffectiveCharge(ovLabel(key), b) : null; return c && c.usage > 0; }).length >= 40;
+// 지금 보는 기간 {key 검침월, from, to, custom, label}
+function overviewPeriod() {
+    const p = ovRange || ovPeriod(currentOverviewMonth);
+    return { key: currentOverviewMonth, from: p.from, to: p.to, custom: !!ovRange, label: ovLabel(currentOverviewMonth) };
+}
 function initOverviewMonthSelector() {
     const sel = document.getElementById('overviewMonthSelect');
     if (!sel) return;
-
-    if (sel.options.length === 0) {
-        const monthOptions = [
-            { key: '2026-11', label: '2026년 11월 (최신)' },
-            { key: '2026-10', label: '2026년 10월' },
-            { key: '2026-09', label: '2026년 09월' },
-            { key: '2026-08', label: '2026년 08월' },
-            { key: '2026-07', label: '2026년 07월' },
-            { key: '2026-06', label: '2026년 06월' }
-        ];
-
-        let html = '';
-        monthOptions.forEach(opt => {
-            html += `<option value="${opt.key}" ${opt.key === currentOverviewMonth ? 'selected' : ''}>${opt.label}</option>`;
-        });
-        sel.innerHTML = html;
-    } else {
-        sel.value = currentOverviewMonth;
+    const last = YIELD_REPORT_MONTHS[YIELD_REPORT_MONTHS.length - 1].key, ds = ovSupplyDates();
+    if (!ovPicked) currentOverviewMonth = last;         // 고르기 전에는 유수율이 나오는 가장 최근 달
+    const end = Math.max(ovNo(last), ds.length ? ovNo(ovMonthOf(ds[ds.length - 1])) : 0, ovNo(currentOverviewMonth));
+    let html = ovRange ? '<option value="">날짜 직접 지정</option>' : '';
+    for (let n = end; n >= ovNo(YIELD_REPORT_MONTHS[0].key); n--) {
+        const k = ovKey(n), p = ovPeriod(k);
+        html += `<option value="${k}">${ovLabel(k)} (${+p.from.slice(5, 7)}.16~${+p.to.slice(5, 7)}.15)${n > ovNo(last) ? ' · 공급량만' : ''}</option>`;
     }
+    if (sel.innerHTML !== html) sel.innerHTML = html;
+    sel.value = ovRange ? '' : currentOverviewMonth;
+    const p = overviewPeriod(), f = document.getElementById('overviewFrom'), t = document.getElementById('overviewTo'), r = document.getElementById('btnOverviewMonth');
+    if (f && t) { f.value = p.from; t.value = p.to; if (ds.length) { f.min = t.min = ds[0]; } }
+    if (r) r.style.display = ovRange ? '' : 'none';
+}
+// 기간 안내 글 (제목 아래)
+function renderOverviewPeriodInfo(supplyData, chargeData, yieldData) {
+    const p = overviewPeriod(), md = (d) => `${+d.slice(5, 7)}/${+d.slice(8)}`, set = (id, t) => { const el = document.getElementById(id); if (el) el.innerHTML = t; };
+    const got = supplyData.dates.length, all = supplyData.calDays;
+    const gap = supplyData.noFile.length ? ` · <b class="ov-warn">자료 파일이 없는 날 ${supplyData.noFile.slice(0, 5).map(md).join(', ')}${supplyData.noFile.length > 5 ? ` 등 ${supplyData.noFile.length}일` : ''}</b>` : '';
+    const left = supplyData.last && supplyData.last < p.to ? ` · 공급량은 ${md(supplyData.last)}까지` : '';
+    set('overviewPeriodInfo', `<i class="fa-solid fa-calendar-days"></i> 공급량 <b>${p.from} ~ ${p.to}</b> (${all}일 중 자료 ${got}일)${left}${gap} · 부과량·유수율 <b>${p.label}</b>${p.custom ? ' (한 달 단위라 끝 날짜가 든 검침월)' : ''}`);
+    set('ovSubSupply', `${p.from} ~ ${p.to} · TM 통신오류, 수압 고착, 기간 마지막 10일 야간최소 증가`);
+    set('ovSubCharge', chargeData.noData ? `${p.label} 부과량이 아직 없습니다` : `${p.label} 사용량${chargeData.prevText ? ` ↔ 앞 달(${chargeData.prevText}) 평균` : ''}`);
+    set('ovSubYield', yieldData.noData ? `${p.label} 부과량이 아직 없어 유수율을 낼 수 없습니다` : `${yieldData.prevLabel ? yieldData.prevLabel + ' → ' : ''}${yieldData.curLabel} 유수율 (급락 = 누수의심, 급상승 = 정비효과)`);
 }
 
 /**
@@ -505,10 +525,22 @@ function setupOverviewEventListeners() {
     const sel = document.getElementById('overviewMonthSelect');
     if (sel) {
         sel.addEventListener('change', (e) => {
-            currentOverviewMonth = e.target.value;
-            renderDashboardOverview(currentOverviewMonth);
+            if (!e.target.value) return;
+            ovPicked = true; ovRange = null; currentOverviewMonth = e.target.value;
+            renderDashboardOverview();
         });
     }
+    // 날짜 직접 지정: 시작·끝이 다 맞을 때 바로 계산
+    const f = document.getElementById('overviewFrom'), t = document.getElementById('overviewTo'), back = document.getElementById('btnOverviewMonth');
+    [f, t].forEach(el => el && el.addEventListener('change', () => {
+        if (!f.value || !t.value || f.value < '2000' || t.value < '2000') return;
+        if (f.value > t.value) { if (el === f) t.value = f.value; else f.value = t.value; }
+        ovPicked = true; currentOverviewMonth = ovMonthOf(t.value);
+        const p = ovPeriod(currentOverviewMonth);
+        ovRange = p.from === f.value && p.to === t.value ? null : { from: f.value, to: t.value };
+        renderDashboardOverview();
+    }));
+    if (back) back.addEventListener('click', () => { ovRange = null; renderDashboardOverview(); });
 
     // 카테고리 필터 버튼 (Pills)
     document.querySelectorAll('.ov-pill-btn').forEach(btn => {
@@ -697,31 +729,40 @@ function getOverviewAllBlocks() {
 /**
  * 1. 공급량 특이사항 연산 (TM 통신오류, 수압 센서 고착, 야간최소 지속증가)
  */
-function computeSupplyAnomalies(monthKey) {
+function computeSupplyAnomalies(period) {
     const tmErrors = [];
     const pressureFreezes = [];
     const mnfSurges = [];
 
     if (!window.GlobalWaterData || !window.GlobalWaterData.supplyData) {
-        return { tmErrors, pressureFreezes, mnfSurges };
+        return { tmErrors, pressureFreezes, mnfSurges, dates: [], noFile: [], calDays: 0, last: '' };
     }
 
-    const allDates = Object.keys(window.GlobalWaterData.supplyData).sort();
-    let monthDates = allDates.filter(d => d.startsWith(monthKey));
-    if (monthDates.length === 0) {
-        monthDates = allDates.slice(-30);
+    // 기간 = 유수율 산정 기간(전월 16일 ~ 당월 15일) 또는 직접 지정한 날짜
+    const allDates = ovSupplyDates(), last = allDates[allDates.length - 1] || '';
+    const monthDates = allDates.filter(d => d >= period.from && d <= period.to);
+    const noFile = [], sd = window.GlobalWaterData.supplyData;
+    let calDays = 0;
+    for (let x = new Date(period.from + 'T12:00:00'), e = new Date(period.to + 'T12:00:00'); x <= e; x.setDate(x.getDate() + 1)) {
+        const d = `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`;
+        calDays++;
+        if (!sd[d] && allDates.length && d >= allDates[0] && d <= last) noFile.push(d);
     }
+    const num = (v) => (v === null || v === undefined || v === '' || isNaN(+v) ? null : +v);
+    // 리포트 이름 → 계측 이름(한림5 → 한림직결5 등). 대동5+6 은 대동5 계측(대동6 은 따로 나옴)
+    const meterOf = (b) => (b === '대동5+6' ? '대동5' : window.canonSupplyName ? window.canonSupplyName(b) : b);
 
     const blockList = getOverviewAllBlocks();
 
     blockList.forEach(bName => {
+        const meter = meterOf(bName);
         // --- A. TM 통신 오류 / 결측 검사 ---
         let missingDays = 0;
         let normalDays = 0;
         let lastMissing = null;
 
         monthDates.forEach(d => {
-            const rawFlow = window.GlobalWaterData.supplyData[d]?.[bName]?.totalSupply;
+            const rawFlow = sd[d]?.[meter]?.totalSupply;
             if (rawFlow === undefined || rawFlow === null || rawFlow === 0) {
                 missingDays++;
                 lastMissing = d;
@@ -748,11 +789,10 @@ function computeSupplyAnomalies(monthKey) {
         let measuredCount = 0;
 
         monthDates.forEach(d => {
-            const entry = window.GlobalWaterData.supplyData[d]?.[bName];
+            const entry = sd[d]?.[meter];
             if (entry) {
-                const minP = entry.minPress;
-                const maxP = entry.maxPress;
-                if (typeof minP === 'number' && typeof maxP === 'number' && maxP > 0) {
+                const minP = num(entry.minPress), maxP = num(entry.maxPress);      // 올린 자료의 수압은 글자('2.35')라 숫자로 바꿔 봄
+                if (minP !== null && maxP !== null && maxP > 0) {
                     measuredCount++;
                     const delta = Math.abs(maxP - minP);
                     if (delta <= 0.05) {
@@ -812,7 +852,7 @@ function computeSupplyAnomalies(monthKey) {
     pressureFreezes.sort((a, b) => b.freezeDays - a.freezeDays);
     mnfSurges.sort((a, b) => b.delta - a.delta);
 
-    return { tmErrors, pressureFreezes, mnfSurges };
+    return { tmErrors, pressureFreezes, mnfSurges, dates: monthDates, noFile, calDays, last };
 }
 
 /**
@@ -823,24 +863,39 @@ function computeChargeAnomalies(monthKey) {
     const zeros = [];
     const blockDiffs = [];
 
-    if (!window.CONSUMER_CHARGE_DATA || !window.CONSUMER_CHARGE_DATA.blocks) {
-        return { surges, zeros, blockDiffs, totalSurgeCount: 0, totalZeroCount: 0 };
-    }
+    // C. 블록별 전월 대비 변동 (올라온 부과량, 달마다 있음)
+    const label = ovLabel(monthKey), prevLabel = ovLabel(ovKey(ovNo(monthKey) - 1)), noData = !ovHasCharge(monthKey);
+    if (!noData) getOverviewAllBlocks().forEach(b => {
+        const c = window.getEffectiveCharge(label, b), q = window.getEffectiveCharge(prevLabel, b);
+        if (!c || !q || !(c.avg > 0) || !(q.avg > 0)) return;
+        blockDiffs.push({ blockName: b, cur: Math.round(c.avg), prev: Math.round(q.avg), diff: Math.round(c.avg - q.avg), pct: Number(((c.avg - q.avg) / q.avg * 100).toFixed(1)) });
+    });
+    blockDiffs.sort((a, b) => Math.abs(b.diff) - Math.abs(a.diff));
 
-    const blocksData = window.CONSUMER_CHARGE_DATA.blocks;
-    const summaryData = window.CONSUMER_CHARGE_DATA.summary || {};
+    // A·B. 수용가별: 자료에 든 달만 가능. 자료의 달 이름은 파일 달(2026.11 = 26년 10월 사용분)
+    const D = window.CONSUMER_CHARGE_DATA, base = { surges, zeros, blockDiffs, totalSurgeCount: 0, totalZeroCount: 0, noData, label, prevLabel, months: [], prevText: '' };
+    if (!D || !D.blocks) return base;
+    const files = (D.months || []).map(x => { const t = String(x).match(/(\d{4})\D+(\d{1,2})/); return t ? ovKey(+t[1] * 12 + +t[2] - 2) : ''; });   // 사용 달
+    base.has = files.filter(Boolean);
+    const fieldOf = (key) => { const i = files.indexOf(key); return i < 0 ? null : 'm' + (i + 1); };
+    const cur = fieldOf(monthKey), pk = [2, 1].map(k => ovKey(ovNo(monthKey) - k)).filter(k => fieldOf(k)), pf = pk.map(fieldOf);
+    if (!cur || !pf.length) return base;
+    base.prevText = pk.map(k => +k.slice(5) + '월').join('·');
+    base.months = [...pk, monthKey].map(k => `${k.slice(2, 4)}.${k.slice(5)}`);
+    const days = Math.round((new Date(monthKey + '-15T12:00:00') - new Date(ovPeriod(monthKey).from + 'T12:00:00')) / 864e5) + 1;
+
+    const blocksData = D.blocks;
 
     Object.keys(blocksData).forEach(bName => {
         if (!isTopologySubBlock(bName)) return;
         const cList = blocksData[bName] || [];
         cList.forEach(c => {
-            const m1 = typeof c.m1 === 'number' ? c.m1 : 0;
-            const m2 = typeof c.m2 === 'number' ? c.m2 : 0;
-            const m3 = typeof c.m3 === 'number' ? c.m3 : (typeof c.m2611 === 'number' ? c.m2611 : 0);
+            const prevs = pf.map(k => (typeof c[k] === 'number' ? c[k] : 0));
+            const m3 = typeof c[cur] === 'number' ? c[cur] : 0;
 
-            const prevAvg = (m1 + m2) / 2;
+            const prevAvg = prevs.reduce((a, b) => a + b, 0) / prevs.length;
             const diff = m3 - prevAvg;
-            const daily = c.dailyUsage || (m3 > 0 ? Number((m3 / 30).toFixed(2)) : 0);
+            const daily = m3 > 0 ? Number((m3 / days).toFixed(2)) : 0;
 
             // A. 급증 수용가: 이전평균 대비 당월 +70% 이상 & 차이 15m³ 이상
             if (m3 >= 20 && (prevAvg === 0 || (diff >= 15 && (diff / prevAvg) >= 0.70))) {
@@ -851,7 +906,7 @@ function computeChargeAnomalies(monthKey) {
                     blockName: c.block || bName,
                     type: c.type || '일반용',
                     caliber: c.caliber || 13,
-                    m1, m2, m3,
+                    prevs, m3,
                     prevAvg: Number(prevAvg.toFixed(1)),
                     diff: Number(diff.toFixed(1)),
                     ratio,
@@ -869,7 +924,7 @@ function computeChargeAnomalies(monthKey) {
                     blockName: c.block || bName,
                     type: c.type || '일반용',
                     caliber: c.caliber || 13,
-                    m1, m2, m3,
+                    prevs, m3,
                     prevAvg: Number(prevAvg.toFixed(1)),
                     dropRatio,
                     isZero: m3 === 0,
@@ -879,29 +934,13 @@ function computeChargeAnomalies(monthKey) {
         });
     });
 
-    Object.keys(summaryData).forEach(bName => {
-        if (!isTopologySubBlock(bName)) return;
-        const s = summaryData[bName];
-        if (s && s.totalDailyUsage > 0) {
-            blockDiffs.push({
-                blockName: bName,
-                totalDailyUsage: Number(s.totalDailyUsage.toFixed(1)),
-                totalCount: s.totalCount || 0,
-                largeCount: s.largeCount || 0,
-                largeRatio: s.largeRatio || 0,
-                unfitCount: s.unfitCount || 0
-            });
-        }
-    });
-
     surges.sort((a, b) => b.diff - a.diff);
     zeros.sort((a, b) => b.prevAvg - a.prevAvg);
-    blockDiffs.sort((a, b) => b.totalDailyUsage - a.totalDailyUsage);
 
     return {
+        ...base, ready: true,
         surges: surges.slice(0, 50),
         zeros: zeros.slice(0, 50),
-        blockDiffs: blockDiffs.slice(0, 10),
         totalSurgeCount: surges.length,
         totalZeroCount: zeros.length
     };
@@ -919,11 +958,9 @@ function computeYieldAnomalies(monthKey) {
         ? getAllYieldReportBlocks(true) 
         : getOverviewAllBlocks();
 
-    let targetIdx = YIELD_REPORT_MONTHS.length - 1; // 기본 = 가장 최근 달
-    if (monthKey) {
-        const fIdx = YIELD_REPORT_MONTHS.findIndex(m => m.key === monthKey);
-        if (fIdx >= 1) targetIdx = fIdx;
-    }
+    // 고른 달에 부과량이 없으면 다른 달로 바꿔 보여 주지 않고 '아직 없음'으로 둠 (2026-12-28)
+    const targetIdx = YIELD_REPORT_MONTHS.findIndex(m => m.key === monthKey);
+    if (targetIdx < 0 || !ovHasCharge(monthKey)) return { drops, rises, lowYields, lowTotal: 0, curLabel: ovLabel(monthKey), prevLabel: '', noData: true };
 
     const prevIdx = targetIdx - 1;
     const curLabel = YIELD_REPORT_MONTHS[targetIdx]?.label || '';
@@ -992,6 +1029,7 @@ function computeYieldAnomalies(monthKey) {
         drops,
         rises,
         lowYields: lowYields.slice(0, 10),
+        lowTotal: lowYields.length,
         curLabel,
         prevLabel
     };
@@ -1055,7 +1093,7 @@ function renderSupplyAnomalies(data) {
                             <span class="${item.isCritical ? 'ov-badge-danger' : 'ov-badge-warning'}">${item.isCritical ? '센서점검요망' : '변동미약'}</span>
                         </div>
                         <div class="ov-item-detail">
-                            <span><i class="fa-solid fa-gauge" style="color:#F59E0B;"></i> 고착 <b>${item.freezeDays}일간</b> (일교차 0.00kgf/cm²)</span>
+                            <span><i class="fa-solid fa-gauge" style="color:#F59E0B;"></i> 고착 <b>${item.freezeDays}일간</b> (일교차 0.05kgf/cm² 이하)</span>
                             <span>수압: ${item.samplePressure}kgf/cm²</span>
                         </div>
                     </div>
@@ -1112,14 +1150,19 @@ function renderSupplyAnomalies(data) {
  */
 function renderChargeAnomalies(data) {
     const { surges, zeros, blockDiffs, totalSurgeCount, totalZeroCount } = data;
+    // 수용가별 자료가 그 달에 없으면 '정상'이 아니라 자료가 없다고 알림
+    const none = data.ready ? '' : data.noData ? `${data.label} 부과량이 아직 올라오지 않았습니다.`
+        : `${data.label} 수용가별 사용량 자료가 없습니다.${data.has && data.has.length ? ` (볼 수 있는 달: ${data.has.slice(1).map(ovLabel).join(', ')})` : ''}`;
+    const noneHtml = `<div class="ov-empty-msg"><i class="fa-solid fa-circle-info" style="color:#64748B;"></i> ${none}</div>`;
 
     // A. 일사용량 급증 수용가
     const elSurge = document.getElementById('listChargeSurges');
     const badgeSurge = document.getElementById('countChargeSurgeList');
-    if (badgeSurge) badgeSurge.textContent = `${totalSurgeCount || surges.length}개소`;
+    if (badgeSurge) badgeSurge.textContent = none ? '-' : `${totalSurgeCount || surges.length}개소`;
 
     if (elSurge) {
-        if (surges.length === 0) {
+        if (none) elSurge.innerHTML = noneHtml;
+        else if (surges.length === 0) {
             elSurge.innerHTML = `<div class="ov-empty-msg"><i class="fa-solid fa-circle-check" style="color:#10B981;"></i> 정상 범위 (사용량 폭증 수용가 없음)</div>`;
         } else {
             let html = '';
@@ -1150,10 +1193,11 @@ function renderChargeAnomalies(data) {
     // B. 일사용량 전무(0톤) / 급감 수용가
     const elZero = document.getElementById('listChargeZeros');
     const badgeZero = document.getElementById('countChargeZeroList');
-    if (badgeZero) badgeZero.textContent = `${totalZeroCount || zeros.length}개소`;
+    if (badgeZero) badgeZero.textContent = none ? '-' : `${totalZeroCount || zeros.length}개소`;
 
     if (elZero) {
-        if (zeros.length === 0) {
+        if (none) elZero.innerHTML = noneHtml;
+        else if (zeros.length === 0) {
             elZero.innerHTML = `<div class="ov-empty-msg"><i class="fa-solid fa-circle-check" style="color:#10B981;"></i> 정상 범위 (계량기 고장/폐전 의심 없음)</div>`;
         } else {
             let html = '';
@@ -1185,7 +1229,7 @@ function renderChargeAnomalies(data) {
     const elBlock = document.getElementById('listChargeBlockDiffs');
     if (elBlock) {
         if (blockDiffs.length === 0) {
-            elBlock.innerHTML = `<div class="ov-empty-msg">부과량 데이터 수신 대기 중</div>`;
+            elBlock.innerHTML = `<div class="ov-empty-msg">${data.noData ? `${data.label} 부과량이 아직 올라오지 않았습니다.` : `${data.prevLabel} 부과량이 없어 비교할 수 없습니다.`}</div>`;
         } else {
             let html = '';
             blockDiffs.slice(0, 8).forEach(b => {
@@ -1194,12 +1238,10 @@ function renderChargeAnomalies(data) {
                     <div class="ov-item-left">
                         <div class="ov-item-title">
                             <span class="ov-item-name" onclick="jumpToChargeConsumer('', '${b.blockName}')">${b.blockName}</span>
-                            <span class="ov-badge-accent">일부과 ${b.totalDailyUsage}m³/일</span>
+                            <span class="${b.diff > 0 ? 'ov-badge-danger' : 'ov-badge-accent'}">${b.diff > 0 ? '▲ +' : '▼ '}${b.diff.toLocaleString()}m³/일 (${b.pct > 0 ? '+' : ''}${b.pct}%)</span>
                         </div>
                         <div class="ov-item-detail">
-                            <span>전체 수용가: ${b.totalCount}전</span>
-                            <span>대량: ${b.largeCount}전 (${b.largeRatio}%)</span>
-                            <span>구경부적합: ${b.unfitCount}전</span>
+                            <span>${data.prevLabel} ${b.prev.toLocaleString()} ➔ ${data.label} <b>${b.cur.toLocaleString()}</b> m³/일</span>
                         </div>
                     </div>
                     <div class="ov-item-right">
@@ -1214,22 +1256,24 @@ function renderChargeAnomalies(data) {
 
     const totalChargeAnomalies = (totalSurgeCount || surges.length) + (totalZeroCount || zeros.length);
     const cardBadge = document.getElementById('cardChargeBadge');
-    if (cardBadge) cardBadge.textContent = `${totalChargeAnomalies}건`;
+    if (cardBadge) cardBadge.textContent = none ? '자료 없음' : `${totalChargeAnomalies}건`;
 }
 
 /**
  * 유수율 변동 특이사항 리스트 HTML 렌더링
  */
 function renderYieldAnomalies(data) {
-    const { drops, rises, lowYields, curLabel, prevLabel } = data;
+    const { drops, rises, lowYields, curLabel } = data;
+    const noneHtml = data.noData ? `<div class="ov-empty-msg"><i class="fa-solid fa-circle-info" style="color:#64748B;"></i> ${curLabel} 부과량이 아직 없어 유수율을 낼 수 없습니다.</div>` : '';
 
     // A. 유수율 급락 블록
     const elDrop = document.getElementById('listYieldDrops');
     const badgeDrop = document.getElementById('countYieldDropList');
-    if (badgeDrop) badgeDrop.textContent = `${drops.length}개소`;
+    if (badgeDrop) badgeDrop.textContent = noneHtml ? '-' : `${drops.length}개소`;
 
     if (elDrop) {
-        if (drops.length === 0) {
+        if (noneHtml) elDrop.innerHTML = noneHtml;
+        else if (drops.length === 0) {
             elDrop.innerHTML = `<div class="ov-empty-msg"><i class="fa-solid fa-circle-check" style="color:#10B981;"></i> 급락 블록 없음 (전월 대비 안정)</div>`;
         } else {
             let html = '';
@@ -1244,7 +1288,7 @@ function renderYieldAnomalies(data) {
                         <div class="ov-item-detail">
                             <span>유수율: ${y.prevY}% ➔ <b>${y.curY}%</b></span>
                             <span style="color:#EF4444; font-weight:700;">▼ ${y.diff}%p</span>
-                            <span>(공급 ${y.curSup.toLocaleString()}m³ · 부과 ${y.curBill.toLocaleString()}m³)</span>
+                            <span>(공급 ${y.curSup.toLocaleString()} · 부과 ${y.curBill.toLocaleString()}m³/일)</span>
                         </div>
                     </div>
                     <div class="ov-item-right">
@@ -1260,10 +1304,11 @@ function renderYieldAnomalies(data) {
     // B. 유수율 급상승 블록
     const elRise = document.getElementById('listYieldRises');
     const badgeRise = document.getElementById('countYieldRiseList');
-    if (badgeRise) badgeRise.textContent = `${rises.length}개소`;
+    if (badgeRise) badgeRise.textContent = noneHtml ? '-' : `${rises.length}개소`;
 
     if (elRise) {
-        if (rises.length === 0) {
+        if (noneHtml) elRise.innerHTML = noneHtml;
+        else if (rises.length === 0) {
             elRise.innerHTML = `<div class="ov-empty-msg"><i class="fa-solid fa-info-circle" style="color:#64748B;"></i> 전월 대비 급상승 블록 없음</div>`;
         } else {
             let html = '';
@@ -1278,7 +1323,7 @@ function renderYieldAnomalies(data) {
                         <div class="ov-item-detail">
                             <span>유수율: ${y.prevY}% ➔ <b>${y.curY}%</b></span>
                             <span style="color:#10B981; font-weight:700;">▲ +${y.diff}%p</span>
-                            <span>(공급 ${y.curSup.toLocaleString()}m³ · 부과 ${y.curBill.toLocaleString()}m³)</span>
+                            <span>(공급 ${y.curSup.toLocaleString()} · 부과 ${y.curBill.toLocaleString()}m³/일)</span>
                         </div>
                     </div>
                     <div class="ov-item-right">
@@ -1294,10 +1339,11 @@ function renderYieldAnomalies(data) {
     // C. 저유수율 취약 블록 (< 60%)
     const elLow = document.getElementById('listYieldLows');
     const badgeLow = document.getElementById('countYieldLowList');
-    if (badgeLow) badgeLow.textContent = `${lowYields.length}개소`;
+    if (badgeLow) badgeLow.textContent = noneHtml ? '-' : `${data.lowTotal}개소`;
 
     if (elLow) {
-        if (lowYields.length === 0) {
+        if (noneHtml) elLow.innerHTML = noneHtml;
+        else if (lowYields.length === 0) {
             elLow.innerHTML = `<div class="ov-empty-msg"><i class="fa-solid fa-circle-check" style="color:#10B981;"></i> 60% 미만 취약 블록 없음</div>`;
         } else {
             let html = '';
@@ -1310,9 +1356,9 @@ function renderYieldAnomalies(data) {
                             <span class="ov-badge-danger">유수율 <b>${y.curY}%</b></span>
                         </div>
                         <div class="ov-item-detail">
-                            <span>공급량: ${y.curSup.toLocaleString()}m³</span>
-                            <span>부과량: ${y.curBill.toLocaleString()}m³</span>
-                            <span style="color:#EF4444;">(누수량 추정: ${Math.max(0, y.curSup - y.curBill).toLocaleString()}m³)</span>
+                            <span>공급량: ${y.curSup.toLocaleString()}m³/일</span>
+                            <span>부과량: ${y.curBill.toLocaleString()}m³/일</span>
+                            <span style="color:#EF4444;">(누수량 추정: ${Math.max(0, y.curSup - y.curBill).toLocaleString()}m³/일)</span>
                         </div>
                     </div>
                     <div class="ov-item-right">
@@ -1327,7 +1373,7 @@ function renderYieldAnomalies(data) {
 
     const totalYieldAnomalies = drops.length + rises.length;
     const cardBadge = document.getElementById('cardYieldBadge');
-    if (cardBadge) cardBadge.textContent = `${totalYieldAnomalies}건`;
+    if (cardBadge) cardBadge.textContent = noneHtml ? '자료 없음' : `${totalYieldAnomalies}건`;
 }
 
 /**
@@ -1351,35 +1397,35 @@ function updateOverviewSummaryKpi(supply, charge, yieldData) {
     // 부과량 특이
     const totalChg = (charge.totalSurgeCount || charge.surges.length) + (charge.totalZeroCount || charge.zeros.length);
     const kpiChgEl = document.getElementById('kpiChargeTotalCount');
-    if (kpiChgEl) kpiChgEl.textContent = totalChg;
+    if (kpiChgEl) kpiChgEl.textContent = charge.ready ? totalChg : '-';
 
     const bSurge = document.getElementById('badgeChargeSurgeCount');
-    if (bSurge) bSurge.textContent = `급증 ${charge.totalSurgeCount || charge.surges.length}`;
+    if (bSurge) bSurge.textContent = `급증 ${charge.ready ? charge.totalSurgeCount : '-'}`;
 
     const bZero = document.getElementById('badgeChargeZeroCount');
-    if (bZero) bZero.textContent = `0톤/급감 ${charge.totalZeroCount || charge.zeros.length}`;
+    if (bZero) bZero.textContent = `0톤/급감 ${charge.ready ? charge.totalZeroCount : '-'}`;
 
     // 유수율 급변
     const totalYld = yieldData.drops.length + yieldData.rises.length;
     const kpiYldEl = document.getElementById('kpiYieldTotalCount');
-    if (kpiYldEl) kpiYldEl.textContent = totalYld;
+    if (kpiYldEl) kpiYldEl.textContent = yieldData.noData ? '-' : totalYld;
 
     const bDrop = document.getElementById('badgeYieldDropCount');
-    if (bDrop) bDrop.textContent = `급락 ${yieldData.drops.length}`;
+    if (bDrop) bDrop.textContent = `급락 ${yieldData.noData ? '-' : yieldData.drops.length}`;
 
     const bRise = document.getElementById('badgeYieldRiseCount');
-    if (bRise) bRise.textContent = `급상승 ${yieldData.rises.length}`;
+    if (bRise) bRise.textContent = `급상승 ${yieldData.noData ? '-' : yieldData.rises.length}`;
 
     // 저유수율 취약 블록
     const kpiLowEl = document.getElementById('kpiLowYieldCount');
-    if (kpiLowEl) kpiLowEl.textContent = yieldData.lowYields.length;
+    if (kpiLowEl) kpiLowEl.textContent = yieldData.noData ? '-' : yieldData.lowTotal;
 
     const bLowTop = document.getElementById('badgeLowYieldTop');
     if (bLowTop) {
         if (yieldData.lowYields.length > 0) {
             bLowTop.textContent = `최저: ${yieldData.lowYields[0].blockName} (${yieldData.lowYields[0].curY}%)`;
         } else {
-            bLowTop.textContent = '최저: 정상';
+            bLowTop.textContent = yieldData.noData ? '부과량 없음' : '최저: 정상';
         }
     }
 }
@@ -1389,6 +1435,9 @@ function updateOverviewSummaryKpi(supply, charge, yieldData) {
  */
 function jumpToSupplyBlock(blockName) {
     if (!blockName) return;
+    // 대시보드에서 보던 기간 그대로 공급량 분석을 엶
+    const p = overviewPeriod(), ds = ovSupplyDates(), s = document.getElementById('supplyStartDate'), e = document.getElementById('supplyEndDate'), last = ds[ds.length - 1];
+    if (s && e && ds.some(d => d >= p.from && d <= p.to)) { s.value = p.from; e.value = last && last < p.to ? last : p.to; }
     switchDashboardTab('dash-supply');
     setTimeout(() => {
         if (typeof selectSupplyBlock === 'function') {
@@ -1439,15 +1488,17 @@ async function exportOverviewExcel() {
         return;
     }
 
-    const curMonth = currentOverviewMonth || '2026-11';
+    const curMonth = currentOverviewMonth, pr = overviewPeriod();
+    const head = (t) => [t, '', '', ''];
     const wb = XLSX.utils.book_new();
 
-    const supply = computeSupplyAnomalies(curMonth);
+    const supply = computeSupplyAnomalies(pr);
     const charge = computeChargeAnomalies(curMonth);
     const yieldData = computeYieldAnomalies(curMonth);
 
     // 시트 1: 공급량 이상 징후
     const supplyRows = [
+        head(`공급량 기간: ${pr.from} ~ ${pr.to} (자료 ${supply.dates.length}일)`),
         ["구분", "블록명", "이상유형", "상세내역", "위험도", "기준일자/값"]
     ];
     supply.tmErrors.forEach(item => {
@@ -1464,20 +1515,22 @@ async function exportOverviewExcel() {
 
     // 시트 2: 부과량 특이 수용가
     const chargeRows = [
-        ["구분", "수용가번호", "상호/성명", "블록명", "업종", "구경(mm)", "26.09", "26.10", "26.11", "이전평균", "증감량(m³)", "증감율(%)", "일사용량(m³/일)", "판정"]
+        head(charge.ready ? `부과량: ${pr.label} (앞 달 ${charge.prevText} 평균과 비교, 사용 달 기준)` : `${pr.label} 수용가별 사용량 자료 없음`),
+        ["구분", "수용가번호", "상호/성명", "블록명", "업종", "구경(mm)", ...charge.months, "이전평균", "증감량(m³)", "증감율(%)", "일사용량(m³/일)", "판정"]
     ];
     charge.surges.forEach(c => {
-        chargeRows.push(["급증수용가", c.cNo, c.name, c.blockName, c.type, c.caliber, c.m1, c.m2, c.m3, c.prevAvg, `+${c.diff}`, `+${c.ratio}%`, c.daily, c.isCritical ? "폭증(누수의심)" : "급증"]);
+        chargeRows.push(["급증수용가", c.cNo, c.name, c.blockName, c.type, c.caliber, ...c.prevs, c.m3, c.prevAvg, `+${c.diff}`, `+${c.ratio}%`, c.daily, c.isCritical ? "폭증(누수의심)" : "급증"]);
     });
     charge.zeros.forEach(c => {
-        chargeRows.push(["0톤/급감", c.cNo, c.name, c.blockName, c.type, c.caliber, c.m1, c.m2, c.m3, c.prevAvg, `-${(c.prevAvg - c.m3).toFixed(1)}`, `-${c.dropRatio}%`, 0, c.isCritical ? "고장/폐전의심(0톤)" : "급감"]);
+        chargeRows.push(["0톤/급감", c.cNo, c.name, c.blockName, c.type, c.caliber, ...c.prevs, c.m3, c.prevAvg, `-${(c.prevAvg - c.m3).toFixed(1)}`, `-${c.dropRatio}%`, 0, c.isCritical ? "고장/폐전의심(0톤)" : "급감"]);
     });
     const wsCharge = XLSX.utils.aoa_to_sheet(chargeRows);
     XLSX.utils.book_append_sheet(wb, wsCharge, "2_부과량특이");
 
     // 시트 3: 유수율 변동 블록
     const yieldRows = [
-        ["구분", "블록명", "전월유수율(%)", "당월유수율(%)", "변동폭(%p)", "당월공급량(m³)", "당월부과량(m³)", "상태"]
+        head(yieldData.noData ? `${pr.label} 부과량이 없어 유수율 없음` : `유수율: ${yieldData.prevLabel} → ${yieldData.curLabel}`),
+        ["구분", "블록명", "전월유수율(%)", "당월유수율(%)", "변동폭(%p)", "당월공급량(m³/일)", "당월부과량(m³/일)", "상태"]
     ];
     yieldData.drops.forEach(y => {
         yieldRows.push(["유수율급락", y.blockName, `${y.prevY}%`, `${y.curY}%`, `${y.diff}%p`, y.curSup, y.curBill, y.isCritical ? "급락경고" : "주의"]);
@@ -1491,7 +1544,7 @@ async function exportOverviewExcel() {
     const wsYield = XLSX.utils.aoa_to_sheet(yieldRows);
     XLSX.utils.book_append_sheet(wb, wsYield, "3_유수율급변");
 
-    XLSX.writeFile(wb, `김해시_유수율분석_특이사항종합대시보드_${curMonth}.xlsx`);
+    XLSX.writeFile(wb, `김해시_유수율분석_특이사항종합대시보드_${pr.custom ? `${pr.from}~${pr.to}` : curMonth}.xlsx`);
 }
 
 // ==============================================================

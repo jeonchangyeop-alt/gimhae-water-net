@@ -238,7 +238,7 @@
     function fillText(f) {
         if (!f) return '';
         if (f.kind === 'acc') return `<span class="sa-fill" title="${esc(f.meter)}: 그날 기록이 앞뒤가 안 맞아(원래 ${fmt(f.orig)}) '적산 끝 − 전날 적산 끝' = ${fmt(f.v)} 으로 바로잡음 (앞뒤 중앙값 ${fmt(f.nb)})">사용 · 적산 차이로 바로잡음</span>`;
-        if (f.kind === 'ext') return `<span class="sa-fill" title="${esc(f.meter)} ${fmt(f.v)} m³: 계측 자료에 없어 외부 자료(${esc(f.src || '')})로 씀">사용 · ${esc(f.meter)} 외부 자료</span>`;
+        if (f.kind === 'ext') return `<span class="sa-fill" title="${esc(f.meter)} ${fmt(f.v)} m³: ${has(f.orig) ? `계측 자료 ${fmt(f.orig)} 대신` : '계측 자료에 없어'} 외부 자료(${esc(f.src || '')})로 씀">사용 · ${esc(f.meter)} 외부 자료</span>`;
         if (f.kind === 'fill' && f.lh) return `<span class="sa-fill" title="${esc(f.meter)}: 적은 날·많은 날 ${f.n}일 합 ${fmt(f.total)} m³ ÷ ${f.n} = ${fmt(f.v)} (앞뒤 정상일 중앙값 ${fmt(f.nb)})">사용 · 적은 날·많은 날 짝 나눔</span> <small>${f.n}일 ÷</small>`;
         if (f.kind === 'fill' && f.pair) return `<span class="sa-fill" title="${esc(f.meter)}: 마이너스·플러스 두 날 합 ${fmt(f.total)} m³ ÷ 2 = ${fmt(f.v)} (앞뒤 정상일 중앙값 ${fmt(f.nb)})">사용 · 음수·양수 짝 나눔</span> <small>2일 ÷</small>`;
         if (f.kind === 'fill') return `<span class="sa-fill" title="${esc(f.meter)}: ${esc(f.from)} 다음 날 ~ ${esc(f.to)} ${f.n}일치 ${fmt(f.total)} m³ ÷ ${f.n} = ${fmt(f.v)}${esc(accSpan(f))} (앞뒤 정상일 중앙값 ${fmt(f.nb)})">사용 · 나눠 채움</span> <small>${f.n}일 ÷</small>`;
@@ -456,7 +456,7 @@
                 if (!x.use && cells1[i]) { cells1[i].classList.add('sa-xday'); cells1[i].title = `${b} ${x.d}: 월 평균에서 제외 (${x.why})`; }
                 else if (x.rv && x.rv.kind === 'leak' && cells1[i]) { cells1[i].classList.add('sa-leakday'); cells1[i].title = `${b} ${x.d}: 급증 + 야간최소 동반 (누수 의심) · 주변의 ${x.rv.ratio}배`; }
                 if (x.rv && !x.use && x.rv.kind !== 'manual' && cells1[i]) { cells1[i].classList.remove('sa-xday'); cells1[i].classList.add('sa-rvday'); cells1[i].title = `${b} ${x.d}: ${x.why} · 주변 중앙값 ${fmt(x.rv.nb)} (그날 ${x.rv.ratio}배)`; }
-                else if (x.fill && x.fill.kind === 'ext' && cells1[i]) { cells1[i].classList.add('sa-fillday'); cells1[i].title = `${b} ${x.d}: 계측 자료에 ${x.fill.meter || b} 값이 없어 외부 자료 ${fmt(x.fill.v)} m³ 사용 (${x.fill.src || ''})`; }
+                else if (x.fill && x.fill.kind === 'ext' && cells1[i]) { cells1[i].classList.add('sa-fillday'); cells1[i].title = `${b} ${x.d}: ${has(x.fill.orig) ? `계측 자료 ${fmt(x.fill.orig)} m³ 대신` : `계측 자료에 ${x.fill.meter || b} 값이 없어`} 외부 자료 ${fmt(x.fill.v)} m³ 사용 (${x.fill.src || ''})`; }
                 else if (x.fill && x.fill.kind === 'acc' && cells1[i]) { cells1[i].classList.add('sa-fillday'); cells1[i].title = `${b} ${x.d}: 그날 기록이 앞뒤가 안 맞아 '적산 끝 − 전날 적산 끝' ${fmt(x.fill.v)} 으로 바로잡음`; }
                 else if (x.fill && cells1[i]) { cells1[i].classList.add('sa-fillday'); cells1[i].title = `${b} ${x.d}: 계측이 빠졌다가 몰려 들어온 값을 나눠 채움 · 기존 ${has(x.netOrig) ? fmt(x.netOrig) : '없음'} → 적용 ${fmt(x.net)} (${x.fill.n}일치 ${fmt(x.fill.total)} m³ ÷ ${x.fill.n})`; }
                 if (!x.useN && cells2[i]) { cells2[i].classList.add('sa-xday'); cells2[i].title = `${b} ${x.d}: 야간최소 평균에서 제외 (${x.whyN})`; }

@@ -14806,3 +14806,10 @@ body.theme-navy .mm-cw-head button { color: #CBD5E1; }
 body.theme-navy .mm-unit { border-color: #334155; } body.theme-navy .mm-unit button { background: #0F172A; color: #CBD5E1; } body.theme-navy .mm-unit button + button { border-color: #334155; } body.theme-navy .mm-unit button.on { background: #2563EB; color: #FFFFFF; }
 @media (min-width: 769px) { #sectionDashModern .yhb-month-filter { flex: 1 1 0; min-width: 0; } #sectionDashModern .yhb-month-filter label { flex: none; } }
 @media (max-width: 768px) { #sectionDashModern .yhb-month-filter { flex-wrap: wrap; } }
+
+/* ── 유수율분석 대시보드: 검침월·날짜 선택 (2026-12-28) ── */
+.overview-controls-group .filter-item-group { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.ov-range { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; font-size: 12px; color: #64748B; } .ov-range input { width: 126px; }
+.ov-period-info { flex: 1 1 100%; font-size: 12.5px; color: #475569; background: #F1F5F9; border-radius: 8px; padding: 7px 12px; line-height: 1.6; } .ov-period-info b { color: #0369A1; } .ov-period-info b.ov-warn { color: #B45309; }
+body.theme-navy .ov-period-info { background: #0F172A; color: #CBD5E1; } body.theme-navy .ov-period-info b { color: #7DD3FC; } body.theme-navy .ov-period-info b.ov-warn { color: #FBBF24; }
+@media (max-width: 768px) { .overview-title-group, .overview-controls-group, .overview-controls-group > * { min-width: 0; max-width: 100%; } .ov-pill-btn { flex: none; } .ov-period-info { flex: none; } .ov-range { flex: 1 1 100%; } .ov-range input { flex: 1 1 0; width: auto; min-width: 0; } }

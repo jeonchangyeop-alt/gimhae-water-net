@@ -45,7 +45,7 @@
         ]);
     </script>
     <!-- 커스텀 스타일 -->
-    <link rel="stylesheet" href="css/style.css?v=20261228D">
+    <link rel="stylesheet" href="css/style.css?v=20261228G">
     <link rel="stylesheet" href="css/chargeReview.css?v=20261223A">
     <link rel="stylesheet" href="css/monthlyReport.css?v=20261225C">
 </head>
@@ -239,10 +239,14 @@
                             </div>
                             <div class="overview-controls-group">
                                 <div class="filter-item-group">
-                                    <label for="overviewMonthSelect"><i class="fa-regular fa-calendar-check"></i> 분석 기준월:</label>
+                                    <label for="overviewMonthSelect"><i class="fa-regular fa-calendar-check"></i> 검침월:</label>
                                     <select id="overviewMonthSelect" class="dash-select-sm" style="min-width:130px; font-weight:700; color:#0284c7;">
                                         <!-- 자바스크립트에서 동적 생성 -->
                                     </select>
+                                    <span class="ov-range" title="날짜를 바꾸면 그 기간으로 다시 계산합니다">
+                                        <input type="date" id="overviewFrom" class="dash-input-sm" aria-label="시작일"> ~ <input type="date" id="overviewTo" class="dash-input-sm" aria-label="종료일">
+                                    </span>
+                                    <button type="button" id="btnOverviewMonth" class="dash-btn-sm secondary" style="display:none;" title="유수율 산정 기간(전월 16일~당월 15일)으로 되돌리기"><i class="fa-solid fa-rotate-left"></i> 월 기간으로</button>
                                 </div>
                                 <div class="overview-filter-pills">
                                     <button class="ov-pill-btn active" data-filter="all">전체 (All)</button>
@@ -254,6 +258,7 @@
                                     <i class="fa-solid fa-file-excel" style="color:#10b981;"></i> 특이사항 엑셀 저장
                                 </button>
                             </div>
+                            <div id="overviewPeriodInfo" class="ov-period-info"></div>
                         </div>
 
                         <!-- 2. 상단 요약 KPI 바 -->
@@ -317,7 +322,7 @@
                                         <h4>1. 공급량 이상 징후</h4>
                                         <span class="och-badge" id="cardSupplyBadge">0건</span>
                                     </div>
-                                    <span class="och-sub">TM 통신오류, 수압 고착, 최근 10일 야간최소 증가</span>
+                                    <span class="och-sub" id="ovSubSupply">TM 통신오류, 수압 고착, 기간 마지막 10일 야간최소 증가</span>
                                 </div>
                                 <div class="overview-card-body">
                                     <!-- 소그룹 A: TM 통신오류 / 결측 -->
@@ -327,7 +332,7 @@
                                             <h5>TM 통신 오류 / 결측 블록 (유량 미수신)</h5>
                                             <span class="ov-sub-count" id="countTmErrorList">0개소</span>
                                         </div>
-                                        <p class="ov-subgroup-desc">해당 월 일별 유량 데이터가 결측(0톤 또는 미수신)된 블록</p>
+                                        <p class="ov-subgroup-desc">고른 기간에 일별 유량 데이터가 결측(0톤 또는 미수신)된 블록</p>
                                         <div class="ov-list-box" id="listSupplyTmErrors">
                                             <!-- 동적 생성 -->
                                         </div>
@@ -350,10 +355,10 @@
                                     <div class="ov-subgroup">
                                         <div class="ov-subgroup-title">
                                             <span class="ov-indicator dot-purple"></span>
-                                            <h5>최근 10일 야간최소유량(MNF) 지속 증가 (누수 의심)</h5>
+                                            <h5>기간 마지막 10일 야간최소유량(MNF) 지속 증가 (누수 의심)</h5>
                                             <span class="ov-sub-count" id="countMnfSurgeList">0개소</span>
                                         </div>
-                                        <p class="ov-subgroup-desc">최근 10일간 야간최소유량이 지속적으로 상승하여 관망 누수가 강력히 의심되는 블록</p>
+                                        <p class="ov-subgroup-desc">고른 기간의 마지막 10일간 야간최소유량이 지속적으로 상승하여 관망 누수가 강력히 의심되는 블록</p>
                                         <div class="ov-list-box" id="listSupplyMnfSurges">
                                             <!-- 동적 생성 -->
                                         </div>
@@ -369,7 +374,7 @@
                                         <h4>2. 부과량 특이사항</h4>
                                         <span class="och-badge" id="cardChargeBadge">0건</span>
                                     </div>
-                                    <span class="och-sub">최근 3개월 사용량 비교 (일사용량 급증 vs 전무/0톤)</span>
+                                    <span class="och-sub" id="ovSubCharge">앞 달 사용량과 비교 (일사용량 급증 vs 전무/0톤)</span>
                                 </div>
                                 <div class="overview-card-body">
                                     <!-- 소그룹 A: 일사용량 급증 수용가 -->
@@ -379,7 +384,7 @@
                                             <h5>일사용량 급증 수용가 (옥내 누수 / 이상 다량)</h5>
                                             <span class="ov-sub-count" id="countChargeSurgeList">0개소</span>
                                         </div>
-                                        <p class="ov-subgroup-desc">최근 3개월 대비 당월 사용량이 70% 이상 급증한 수용가</p>
+                                        <p class="ov-subgroup-desc">앞 달 평균보다 당월 사용량이 70% 이상 급증한 수용가</p>
                                         <div class="ov-list-box" id="listChargeSurges">
                                             <!-- 동적 생성 -->
                                         </div>
@@ -403,7 +408,7 @@
                                         <div class="ov-subgroup-title">
                                             <span class="ov-indicator dot-blue"></span>
                                             <h5>블록별 월간 부과량 주요 변동 현황</h5>
-                                            <span class="ov-sub-count" id="countChargeBlockDiffList">상위 5개소</span>
+                                            <span class="ov-sub-count" id="countChargeBlockDiffList">상위 8개소</span>
                                         </div>
                                         <p class="ov-subgroup-desc">전월 대비 블록 총사용량 변동 폭이 가장 큰 블록</p>
                                         <div class="ov-list-box" id="listChargeBlockDiffs">
@@ -421,7 +426,7 @@
                                         <h4>3. 유수율 변동 특이사항</h4>
                                         <span class="och-badge" id="cardYieldBadge">0건</span>
                                     </div>
-                                    <span class="och-sub">전월 대비 유수율 급락(누수의심) 및 급상승(정비효과)</span>
+                                    <span class="och-sub" id="ovSubYield">전월 대비 유수율 급락(누수의심) 및 급상승(정비효과)</span>
                                 </div>
                                 <div class="overview-card-body">
                                     <!-- 소그룹 A: 전월 대비 유수율 급락 블록 -->
@@ -457,7 +462,7 @@
                                             <h5>저유수율 취약 블록 (< 60% 집중 관리)</h5>
                                             <span class="ov-sub-count" id="countYieldLowList">0개소</span>
                                         </div>
-                                        <p class="ov-subgroup-desc">현재 유수율이 60% 미만으로 우선적인 관망 정비가 필요한 블록 Top 5</p>
+                                        <p class="ov-subgroup-desc">현재 유수율이 60% 미만으로 우선적인 관망 정비가 필요한 블록 (낮은 순 10개)</p>
                                         <div class="ov-list-box" id="listYieldLows">
                                             <!-- 동적 생성 -->
                                         </div>
@@ -3370,7 +3375,7 @@
 <!-- 자료 파일 받기: 기기 보관 → 사이트 → 클라우드(로그인한 사람만). cloudSync·gisPack 보다 먼저 -->
 <script src="js/dataFiles.js?v=20261228A"></script>
 <script src="js/refData.js?v=20261222A"></script>
-<script src="js/cloudSync.js?v=20261222A"></script>
+<script src="js/cloudSync.js?v=20261228F"></script>
 <script src="js/baseData.js?v=20261223A"></script>
 <script src="js/imageCompressor.js?v=20261213A"></script>
 <script src="js/offlineStore.js?v=20261112f"></script>
@@ -3407,7 +3412,7 @@
 <script src="js/chartStyle.js?v=20261228E"></script>
 <script src="js/modernManage.js?v=20261228E"></script>
 <script src="js/leakManage.js?v=20261217B"></script>
-<script src="js/supplyAudit.js?v=20261221B"></script>
+<script src="js/supplyAudit.js?v=20261228F"></script>
 <script src="js/supplyReview.js?v=20261222A"></script>
 <script src="js/mnfWatch.js?v=20261203E"></script>
 <script src="js/blockSheet.js?v=20261224D"></script>
@@ -3421,7 +3426,7 @@
 <script src="js/hwpDoc.js?v=20261225C"></script>
 <script src="js/noiseSurvey.js?v=20261225A"></script>
 <script src="js/monthlyReport.js?v=20261228B"></script>
-<script src="js/app.js?v=20261228E"></script>
+<script src="js/app.js?v=20261228G"></script>
 
 <script>
     // 카카오톡 인앱 브라우저 감지 시 안내 및 크롬 전환

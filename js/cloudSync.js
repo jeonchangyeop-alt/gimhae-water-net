@@ -274,16 +274,19 @@ function computeSupplyGapFill() {
     // (라) 계측 자료에 없는 날의 외부 자료 (data/supply_extra.json): 매리1·2배수지(= 상동1·2배수지) 유출량 2025-03-16~11-26
     //     상동1 = 블록 유량계 + 매리1·2 배수지 유출량 (감독 엑셀 '(참고)' 규칙). 상동1 블록 값이 있는 날만 더함
     //     진영3-7(진영3~7 통합 유량계) 2025-12-01~2026-11-30 = 계측 시스템 일단위 보고서 적산차 (2026-12-21 사용자 요청)
-    //     → 계측 자료에 그 계측 값이 없고 나눠 채운 값도 없는 날만 씀(계측 자료는 2026-10-19부터). 출처는 계측별 srcBy
+    //     → 2026-12-28 사용자 요청: 보고서에 있는 날은 늘 보고서 값을 씀(계측 자료 값이 있어도, 그날 파일이 통째로 없어도).
+    //       보고서가 끝난 뒤(2026-12-01~)는 계측 자료. 소블록은 계측 자료 그대로이고 차이는 구역외로 감. 출처는 계측별 srcBy
     const ext = (SUPPLY_EXTRA && SUPPLY_EXTRA.data) || {};
     Object.keys(ext).forEach(d => {
-        if (!sd[d]) return;
+        if (d < days[0] || d > days[days.length - 1]) return;
         Object.keys(ext[d]).forEach(m => {
-            const cur = sd[d][m] ? num(sd[d][m].totalSupply) : null;
-            if (cur !== null || (SUPPLY_GAP_FILL[d] && SUPPLY_GAP_FILL[d][m])) return;
+            const first = m === '진영3-7';
+            if (!sd[d] && !first) return;
+            const cur = sd[d] && sd[d][m] ? num(sd[d][m].totalSupply) : null;
+            if (!first && (cur !== null || (SUPPLY_GAP_FILL[d] && SUPPLY_GAP_FILL[d][m]))) return;
             const host = m === '상동1배수지' || m === '상동2배수지' ? '상동1' : null;
             if (host && !(sd[d][host] && num(sd[d][host].totalSupply) !== null)) return;
-            (SUPPLY_GAP_FILL[d] = SUPPLY_GAP_FILL[d] || {})[m] = { v: ext[d][m], kind: 'ext', orig: null, src: (SUPPLY_EXTRA.srcBy && SUPPLY_EXTRA.srcBy[m]) || SUPPLY_EXTRA.src || '' };
+            (SUPPLY_GAP_FILL[d] = SUPPLY_GAP_FILL[d] || {})[m] = { v: ext[d][m], kind: 'ext', orig: cur, src: (SUPPLY_EXTRA.srcBy && SUPPLY_EXTRA.srcBy[m]) || SUPPLY_EXTRA.src || '' };
             SUPPLY_GAP_FILL_LOG.push({ meter: m, kind: 'ext', from: d, to: d, per: ext[d][m] });
         });
     });
