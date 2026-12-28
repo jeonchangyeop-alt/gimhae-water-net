@@ -9,6 +9,7 @@
  *  - 양식 항목은 아래 KINDS 의 fields 한 곳만 고치면 입력창·조서·대장·엑셀·가져오기에 모두 반영됨
  *    (지금은 기본 틀. 실제 조서·대장 양식을 받으면 항목을 맞춰 고칠 예정)
  *
+ * 사진: 클라우드 manage_photos(장수 ph) 또는 회사 폴더(이름 pf:{b,a,s}, js/nasPhotos.js 가 읽음)
  * 저장: {BASE}/manage/{bvalve|leak|unused|netfix}/{기록ID} = { no, st, g:{t:'pt',lat,lng}|{t:'ln',c}|null, ref?:{id,layer,code}, f:{항목}, createdAt, createdBy, at, by, imp?, deleted? }
  *       이력은 {BASE}/history/{기록ID}, {BASE}/recent (facilityEditor 와 같은 곳)
  */
@@ -40,7 +41,7 @@
             name: '경계밸브현황', short: '경계밸브', color: '#0891B2', prefix: 'B', view: 'BVALVE_MGMT', icon: 'fa-road-barrier', geom: 'pt',
             dateLabel: '조사일자', addrPref: 'parcel', shortBlk: true, photos: true, bv: true,
             // 사진: 위치도(관망도) 1 (비우면 대장에서 자동 그림) · 사진대지 원경·근경 2
-            phSlots: [{ k: 'b', t: '위치도(관망도)', n: 1, gis: true }, { k: 's', t: '사진대지 (원경·근경)', n: 2 }],
+            phSlots: [{ k: 'b', t: '위치도(관망도)', n: 1, gis: true }, { k: 's', t: '사진대지 (원경·근경)', n: 2, re: /원경|근경|사진대지/ }],
             gisOpt: { base: 'base', w: 640, h: 600, zmax: 19.5, mark: 'circle', fade: 0.4 },
             status: [{ k: 'todo', n: '차단(정상)', c: '#0891B2' }, { k: 'open', n: '개방', c: '#DC2626' }, { k: 'check', n: '점검필요', c: '#F59E0B' }],
             fields: [
@@ -70,7 +71,7 @@
             name: '누수관리', short: '누수', color: '#DC2626', prefix: 'L', view: 'LEAK_MGMT', icon: 'fa-droplet', geom: 'pt',
             dateLabel: '탐사일시', addrPref: 'parcel', shortBlk: true, stLabel: '오탐유무', photos: true, lk: true,
             // 사진: 누수위치도 1 (비우면 대장에서 자동 그림) · 현장사진(원경·근경) 2 · 누수복구 사진 4
-            phSlots: [{ k: 'b', t: '누수위치도', n: 1, gis: true }, { k: 's', t: '현장사진 (원경·근경)', n: 2 }, { k: 'a', t: '누수복구 현장사진', n: 4 }],
+            phSlots: [{ k: 'b', t: '누수위치도', n: 1, gis: true, re: /위치도/ }, { k: 's', t: '현장사진 (원경·근경)', n: 2, re: /원경|근경|^현장사진/ }, { k: 'a', t: '누수복구 현장사진', n: 4, re: /복구(현장)?(사진)?\d+$|복구.*사진/ }],
             gisOpt: { base: 'base', w: 1000, h: 440, zmax: 19.5, mark: 'ring', fade: 0.4 },
             status: [{ k: 'todo', n: '미수리', c: '#DC2626' }, { k: 'done', n: '정탐', c: '#16A34A' }, { k: 'false', n: '오탐', c: '#94A3B8' }, { k: 'hold', n: '보류', c: '#F59E0B' }],
             fields: [
@@ -165,17 +166,42 @@
 
     // ───────────────────────── 저장소 ─────────────────────────
     let data = { bvalve: {}, leak: {}, unused: {}, netfix: {} };
-    try { const c = JSON.parse(localStorage.getItem(LS_CACHE) || 'null'); if (c) data = Object.assign(data, c); } catch (e) {}
+    // 기기 사본 (2026-12-27): localStorage 는 한 출처 약 5MB 라 기록 약 9,000건이면 가득 차 다른 화면 설정까지 저장이 안 됨 → IndexedDB
+    const IDB_CACHE = 'gimhae_net_manage_v1' + (IS_DEV ? '_dev' : '');
+    const NP = () => window.NasPhotos || null;
+    let ready = false;            // 이번에 연 뒤 클라우드에서 받았는지
+    function idb(mode, fn) {
+        return new Promise((res) => {
+            try {
+                const q = indexedDB.open(IDB_CACHE, 1);
+                q.onupgradeneeded = () => q.result.createObjectStore('kv');
+                q.onerror = q.onblocked = () => res(null);
+                q.onsuccess = () => {
+                    const d = q.result, t = d.transaction('kv', mode), r = fn(t.objectStore('kv'));
+                    t.oncomplete = () => { d.close(); res(r ? r.result : null); };
+                    t.onerror = t.onabort = () => { d.close(); res(null); };
+                };
+            } catch (e) { res(null); }
+        });
+    }
+    (async () => {
+        let c = null;
+        try { c = JSON.parse(localStorage.getItem(LS_CACHE) || 'null'); } catch (e) {}
+        const old = !!c;
+        if (!c) c = await idb('readonly', (st) => st.get('data'));
+        if (c && !ready) { data = Object.assign(data, c); setTimeout(refreshAll, 0); }
+        if (old) { await idb('readwrite', (st) => st.put(data, 'data')); try { localStorage.removeItem(LS_CACHE); } catch (e) {} }
+    })();
     function getDb() {
         if (window.__facilityEditDb) return window.__facilityEditDb;
         try { if (typeof firebase !== 'undefined' && firebase.apps && firebase.apps.length) return firebase.database(); } catch (e) {}
         return null;
     }
     function withTimeout(p, ms) { return Promise.race([p.then(() => 'ok'), new Promise(r => setTimeout(() => r('timeout'), ms))]); }
-    async function writeUpdates(updates) {
+    async function writeUpdates(updates, ms) {
         const db = getDb();
         if (!db) return 'local';
-        try { return await withTimeout(db.ref().update(updates), 8000); } catch (e) { console.warn('[NetManage] 저장 실패', e); return 'error'; }
+        try { return await withTimeout(db.ref().update(updates), ms || 8000); } catch (e) { console.warn('[NetManage] 저장 실패', e); return 'error'; }
     }
     function newKey(fid) {
         const db = getDb();
@@ -183,9 +209,10 @@
         return 'L' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
     }
     function resultMsg(r) {
-        return r === 'ok' ? '클라우드에 저장되어 모든 직원에게 공유됩니다.' : r === 'timeout' ? '기기에 저장했습니다. 인터넷이 연결되면 자동으로 올라갑니다.' : '기기에만 저장했습니다 (클라우드 연결 없음).';
+        return r === 'ok' ? '클라우드에 저장되어 모든 직원에게 공유됩니다.' : r === 'timeout' ? '아직 클라우드 확인을 받지 못했습니다. 인터넷이 연결되면 올라가니, 그때까지 이 창을 닫지 마세요.' : '기기에만 저장했습니다 (클라우드 연결 없음).';
     }
-    function saveCache() { try { localStorage.setItem(LS_CACHE, JSON.stringify(data)); } catch (e) {} }
+    let cacheT = 0;
+    function saveCache() { clearTimeout(cacheT); cacheT = setTimeout(() => { if (window.__deviceWiping === undefined) idb('readwrite', (st) => st.put(data, 'data')); }, 800); }
     function askName(action) {
         let by = (localStorage.getItem('last_surveyor_name') || '').trim();
         if (!by) by = (prompt(`${action}하는 사람 이름을 입력해 주세요.`) || '').trim();
@@ -193,21 +220,39 @@
         return by;
     }
 
-    let listening = false;
+    // 클라우드에서 받기 (2026-12-27): 관망관리 화면·시설물 상세·반영·월간공정보고를 열 때 처음 한 번 시작. 다른 화면만 쓰는 동안은 받지 않음(무료 요금제 내려받기 월 10GB)
+    let listening = false, listenTimer = 0, listenTries = 0;
+    const waiters = [];
     function listen() {
         if (listening) return;
         const db = getDb();
         if (!db) return;
         listening = true;
+        if (NP()) NP().load();
         db.ref(PATH).on('value', (snap) => {
             const v = snap.val() || {};
             data = { bvalve: v.bvalve || {}, leak: v.leak || {}, unused: v.unused || {}, netfix: v.netfix || {} };
+            const first = !ready;
+            ready = true;
+            waiters.splice(0).forEach(f => f());
             saveCache();
             refreshAll();
+            if (first) relinkPanel();
+            document.dispatchEvent(new CustomEvent('nm-data'));
         }, () => { listening = false; });
     }
-    let listenTries = 0;
-    const listenTimer = setInterval(() => { listen(); if (listening || ++listenTries > 30) clearInterval(listenTimer); }, 1000);
+    function load() {
+        listen();
+        if (listening || listenTimer) return;
+        listenTries = 0;
+        listenTimer = setInterval(() => { listen(); if (listening || ++listenTries > 30) { clearInterval(listenTimer); listenTimer = 0; } }, 1000);
+    }
+    /** 클라우드 기록을 받을 때까지 기다림 (최대 ms) → 받았는지 */
+    function need(ms) {
+        load();
+        if (ready || !getDb()) return Promise.resolve(ready);
+        return new Promise(r => { waiters.push(() => r(true)); setTimeout(() => r(ready), ms || 8000); });
+    }
 
     // 예전 기본 틀(mat·dia·how·plan·memo)로 넣은 불용관 기록은 새 양식 항목으로 바꿔 보여 줌 (저장된 값은 그대로)
     function normRec(k, r) {
@@ -431,6 +476,7 @@
     // ───────────────────────── 화면 전환 ─────────────────────────
     function setView(viewType) {
         const k = VIEW_KIND[viewType] || null;
+        if (k || viewType === 'MONTHLY_REPORT') load();
         if (k === kind) { if (k) renderPanel(); return; }
         if (placing) stopPlacing();
         const wasOn = !!kind;
@@ -473,9 +519,11 @@
                 <span class="nm-layer-acts">
                 <button type="button" class="nm-ic-btn ${styOpen.has(k) ? 'on' : ''}" data-sty="${k}" title="색·선 굵기·심볼 크기"><i class="fa-solid fa-palette"></i></button>
                 <button type="button" class="nm-ic-btn" data-shp="${k}" title="${esc(K.name)} SHP 내보내기"><i class="fa-solid fa-file-export"></i></button>
+                ${all.length && isAdminUser() ? `<button type="button" class="nm-ic-btn" data-clr="${k}" title="${esc(K.name)} 기록 모두 지우기 (백업 받은 뒤, 관리자)"><i class="fa-solid fa-trash"></i></button>` : ''}
                 <button type="button" class="nm-ic-btn" data-open="${k}" title="목록 보기"><i class="fa-solid fa-chevron-${vis[k].open ? 'up' : 'down'}"></i></button>
                 </span>
             </div>
+            ${NP() && NP().who(k) ? `<div class="nm-who">담당 ${esc(NP().who(k))}</div>` : ''}
             ${styOpen.has(k) ? styHtml(k) : ''}
             ${showSubs ? `<div class="nm-subs">${K.status.map(s => `<label class="nm-sub"><input type="checkbox" data-sub="${k}:${s.k}" ${vis[k][s.k] !== false ? 'checked' : ''}>
                 <span class="nm-dot" data-dot="${k}:${s.k}" style="background:${s.c}"></span><span>${esc(s.n)}</span><b>${cnt[s.k] || 0}</b></label>`).join('')}</div>` : ''}
@@ -532,6 +580,7 @@
                 <button type="button" class="nm-top-btn nm-top-apply" data-act="apply" title="관망도보완(관종·관경·심도, 새 관로·밸브)·경계밸브현황(개폐·구경·회전수)을 관망도 기존 레이어에 반영"><i class="fa-solid fa-file-circle-check"></i><span>반영</span></button>
             </div>
             <div class="nm-active-note">조서·대장 대상: <b style="color:${layerColor(activeLayer || kind)}">${esc(layerName(activeLayer || kind))}</b> <small>(아래 레이어 이름을 눌러 바꿈)</small></div>
+            ${NP() ? `<button type="button" class="nm-nas-line" id="nmNas" title="레이어마다 담당자와 회사 폴더를 정하고 이 PC 에 연결합니다"><i class="fa-solid fa-folder-open"></i> NAS 폴더 <b>${({ off: 'PC 에서만', none: '연결 전', prompt: '열기 필요', error: '못 읽음', ready: '연결됨' })[NP().status(KINDS[activeLayer] ? activeLayer : kind)]}</b></button>${window.NasFiles ? window.NasFiles.panelHtml() : ''}` : ''}
             <input type="search" class="nm-search" id="nmSearch" placeholder="관리번호·주소·블록 검색" value="${esc(searchText)}">
             <div class="nm-tree">
                 ${Object.keys(KINDS).map(kindRowHtml).join('')}
@@ -548,6 +597,8 @@
             else if (a === 'apply') { if (window.LayerApply) window.LayerApply.open('manage'); }
             else if (a === 'shp') openShpDialog(KINDS[activeLayer] ? [activeLayer + ':ln', activeLayer + ':pt'] : null);
         });
+        const nb = $('nmNas'); if (nb) nb.onclick = () => NP().openSetup();
+        const fb = $('nmFind'); if (fb) fb.onclick = () => window.NasFiles.openSearch();
         box.querySelectorAll('[data-sel]').forEach(b => b.onclick = () => {
             setActiveLayer(b.dataset.sel);
             const rep = $('nmReport');
@@ -574,6 +625,7 @@
         box.querySelectorAll('[data-dash]').forEach(c => c.onchange = () => { sty[c.dataset.dash].dash = c.checked; saveSty(); drawMap(); });
         box.querySelectorAll('[data-styreset]').forEach(b => b.onclick = () => { const k = b.dataset.styreset; sty[k] = styCopy(k); applyStyColors(); saveSty(); drawMap(); renderPanel(); });
         box.querySelectorAll('[data-shp]').forEach(b => b.onclick = () => openShpDialog([b.dataset.shp + ':ln', b.dataset.shp + ':pt']));
+        box.querySelectorAll('[data-clr]').forEach(b => b.onclick = () => openClear(b.dataset.clr));
         box.querySelectorAll('[data-shpg]').forEach(b => b.onclick = () => { const [k, gt] = b.dataset.shpg.split(':'); exportShp([{ k, gt }], `${KINDS[k].name}_${GEOM_NAME[gt]}_SHP_${today()}`); });
         box.querySelectorAll('[data-geo]').forEach(c => c.onchange = () => { const [k, gt] = c.dataset.geo.split(':'); vis[k]['g_' + gt] = c.checked; saveVis(); drawMap(); });
         box.querySelectorAll('.nm-row[data-id]').forEach(el => el.onclick = () => openRecord(el.dataset.id, true));
@@ -864,7 +916,7 @@
             gt === 'ln' ? { name: '선길이', key: 'LEN_M', label: '선 길이(m, 지도에서 계산)', type: 'N', dec: 1 } : null,
             gt === 'pt' ? { name: 'X좌표', key: 'X_5187', label: 'X 좌표 (EPSG:5187)', type: 'N', dec: 3 } : null,
             gt === 'pt' ? { name: 'Y좌표', key: 'Y_5187', label: 'Y 좌표 (EPSG:5187)', type: 'N', dec: 3 } : null,
-            ...sls.map(sl => ({ name: phFieldName(sl), key: 'ph:' + sl.k, label: `사진 파일 이름: ${sl.t} (zip 안 '사진' 폴더, 여러 장은 ;)`, type: 'C', ph: true })),
+            ...sls.map(sl => ({ name: phFieldName(sl), key: 'ph:' + sl.k, label: `사진 파일 이름: ${sl.t} (zip 안 '사진' 폴더 또는 회사 폴더, 여러 장은 ;)`, type: 'C', ph: true })),
             K.photos ? { name: '사진수', key: 'PHOTO_N', label: '사진 장수 (' + sls.map(x => x.t).join('+') + ')', type: 'N' } : null,
             { name: 'REF_ID', key: 'REF_ID', label: '연결 시설 ID', type: 'C' },
             { name: 'REF_CODE', key: 'REF_CODE', label: '연결 시설 관리번호', type: 'C' },
@@ -893,8 +945,8 @@
             if (gt === 'ln') p.LEN_M = lengthM(r.g.c);
             else if (window.ShpExport.toTM) { const t = window.ShpExport.toTM(r.g.lat, r.g.lng); p.X_5187 = t[0]; p.Y_5187 = t[1]; }
             const pn = phNames && phNames.get(r.id);
-            sls.forEach(sl => { p['ph:' + sl.k] = pn && pn[sl.k] ? pn[sl.k].join(';') : ''; });
-            if (K.photos) p.PHOTO_N = r.ph ? (r.ph.b || 0) + (r.ph.a || 0) + (r.ph.s || 0) : 0;
+            sls.forEach(sl => { p['ph:' + sl.k] = [...pfOf(r, sl.k).filter(Boolean).map(x => (x.startsWith('프로그램 저장/') ? baseName(x) : x)), ...((pn && pn[sl.k]) || [])].join(';'); });
+            if (K.photos) p.PHOTO_N = (r.ph ? (r.ph.b || 0) + (r.ph.a || 0) + (r.ph.s || 0) : 0) + pfN(r);
             return { g: gt === 'pt' ? [r.g.lat, r.g.lng] : r.g.c, p };
         });
         // 항목 숫자가 모두 정수면 소수 자리 없이 (관경 75.00 → 75)
@@ -1306,13 +1358,61 @@
             return P;
         } catch (e) { return normPh(null); }
     }
+    // 회사 폴더(NAS) 사진 이름 (2026-12-28, js/nasPhotos.js): 기록의 pf = {b:[이름], a:[], s:[]}. 빈 글자 = 그 자리는 비움(원경 없이 근경만)
+    const pfOf = (r, s) => { const v = r && r.pf && r.pf[s]; return v ? (Array.isArray(v) ? v : Object.values(v)).map(x => String(x || '')) : []; };
+    const hasPf = (r) => ['b', 'a', 's'].some(s => pfOf(r, s).some(Boolean));
+    const hasPh = (r) => !!(r && r.ph && (r.ph.b || r.ph.a || r.ph.s));
+    // 뒤쪽 빈 자리는 떼고, 아무것도 없으면 null
+    const pfPack = (P) => { const o = {}; ['b', 'a', 's'].forEach(s => { const v = [...(P[s] || [])]; while (v.length && !v[v.length - 1]) v.pop(); if (v.length) o[s] = v; }); return Object.keys(o).length ? o : null; };
+    const pfN = (r) => ['b', 'a', 's'].reduce((n, s) => n + pfOf(r, s).filter(Boolean).length, 0);
+    // 대장·인쇄에 쓸 사진: 회사 폴더 것 먼저, 그 뒤 클라우드 것. 못 읽은 자리는 '' (nas = 이름)
+    async function photosOf(r, px) {
+        const P = hasPh(r) ? await loadPhotos(r.id) : { b: [], a: [], s: [] };
+        if (!hasPf(r) || !NP()) return P;
+        const k = r.kind || Object.keys(data).find(x => data[x][r.id]);      // 목록(records)으로 받은 기록에는 kind 가 없음
+        const out = { b: P.b, a: P.a, s: P.s, nas: {}, k };
+        for (const s of ['b', 'a', 's']) {
+            const nm = pfOf(r, s);
+            if (!nm.some(Boolean)) continue;
+            const U = await Promise.all(nm.map(x => (x ? NP().url(k, x, px) : null)));
+            const cloud = [...P[s]];
+            out[s] = U.map((u, i) => u || (nm[i] ? '' : cloud.shift() || '')).concat(cloud);
+            out.nas[s] = nm;
+        }
+        return out;
+    }
+    const cachedP = (r) => (hasPf(r) ? null : photoCache.get(r.id));
+    // 대장 사진 칸 하나 채우기
+    function fillPh(d, P) {
+        const s = d.dataset.ph[0], i = +d.dataset.ph.slice(1), u = P[s] && P[s][i], nm = P.nas && P.nas[s] && P.nas[s][i];
+        if (d.querySelector('img')) return;
+        if (u) d.innerHTML = `<img src="${u}" alt="">`;
+        else if (nm) d.innerHTML = `<span class="nm-nas-wait np"><i class="fa-solid fa-folder-open"></i> ${esc(baseName(nm))}<small>${esc(NP().why(P.k))}</small></span>`;
+    }
+    // 여러 건을 인쇄할 때는 조금 작게(메모리)
+    const printPx = (n) => (n > 60 ? 900 : 1400);
+    // 인쇄 전: 회사 폴더 사진이 있는데 못 읽는 상태면 먼저 열어 봄 → 계속할지
+    async function nasGate(k, list) {
+        const n = list.filter(hasPf).length;
+        if (!n || !NP()) return true;
+        if (NP().status(k) === 'prompt') await NP().open(k);
+        if (NP().status(k) === 'ready' && await NP().index(k)) return true;
+        return confirm(`회사 폴더(NAS)에 있는 사진을 읽을 수 없습니다 (${n}건).\n${NP().why(k)}.\n\n그 사진 없이 출력할까요?`);
+    }
+    // 대장 위 안내 줄
+    function nasBar(k) {
+        if (!KINDS[k] || !KINDS[k].photos || !NP()) return '';
+        const n = records(k).filter(hasPf).length, st = n ? NP().status(k) : '';
+        if (!n || st === 'ready') return '';
+        return `<div class="nm-nas-bar np"><i class="fa-solid fa-folder-open"></i> 회사 폴더(NAS)에 사진이 있는 기록 <b>${n}건</b> · ${esc(NP().why(k))} ${st === 'off' ? '' : `<button type="button" class="svm-btn primary" data-nas-open>${st === 'none' ? '사진 폴더 연결' : st === 'prompt' ? '사진 폴더 열기' : '다시 연결'}</button>`}</div>`;
+    }
     // 긴 변 1024px, JPEG 0.6 (한 장 약 50~120KB) - 2026-12-13 사용자 요청: 무료 저장 용량(1GB) 안에서 오래 쓰게 줄임 (예전 1280px·0.72)
-    function compressImg(file) {
+    function compressImg(file, max) {
         return new Promise((res, rej) => {
             const url = URL.createObjectURL(file);
             const img = new Image();
             img.onload = () => {
-                const M = 1024, sc = Math.min(1, M / Math.max(img.naturalWidth, img.naturalHeight));
+                const M = max || 1024, sc = Math.min(1, M / Math.max(img.naturalWidth, img.naturalHeight));
                 const w = Math.max(1, Math.round(img.naturalWidth * sc)), h = Math.max(1, Math.round(img.naturalHeight * sc));
                 const cv = document.createElement('canvas');
                 cv.width = w; cv.height = h;
@@ -1320,7 +1420,7 @@
                 cx.imageSmoothingEnabled = true; cx.imageSmoothingQuality = 'high';
                 cx.drawImage(img, 0, 0, w, h);
                 URL.revokeObjectURL(url);
-                res(cv.toDataURL('image/jpeg', 0.6));
+                res(cv.toDataURL('image/jpeg', M < 1024 ? 0.55 : 0.6));
             };
             img.onerror = () => { URL.revokeObjectURL(url); rej(new Error('image')); };
             img.src = url;
@@ -1497,14 +1597,25 @@
         document.querySelectorAll('#facilityDetailContent .nm-ph-list').forEach(el => {
             const sl = phSlotsOf(phEdit.K).find(x => x.k === el.dataset.slot);
             if (!sl) return;
-            const arr = phEdit[sl.k];
-            el.innerHTML = arr.map((u, i) => `<div class="nm-ph-it"><img src="${u}" alt=""><button type="button" class="nm-ph-x" data-i="${i}" title="이 사진 빼기">✕</button></div>`).join('')
+            const arr = phEdit[sl.k], my = phEdit, pf = my.pf[sl.k], pn = pf.filter(Boolean).length;
+            const nas = NP() && NP().status(my.kind) === 'ready';
+            el.innerHTML = pf.map((x, i) => (x ? `<div class="nm-ph-it nas" title="회사 폴더: ${esc(x)}"><span class="nm-ph-nm" data-nas="${i}"><i class="fa-solid fa-image"></i>${esc(baseName(x))}</span><b>NAS</b><button type="button" class="nm-ph-x" data-ni="${i}" title="이 기록에서만 뺌 (폴더의 파일은 그대로)">✕</button></div>` : '')).join('') + arr.map((u, i) => `<div class="nm-ph-it"><img src="${u}" alt=""><button type="button" class="nm-ph-x" data-i="${i}" title="이 사진 빼기">✕</button></div>`).join('')
                 + (phEdit.loading ? '<span class="nm-ph-wait"><i class="fa-solid fa-spinner fa-spin"></i> 불러오는 중</span>'
-                    : arr.length < sl.n ? `<label class="nm-ph-add" title="사진 넣기 (촬영 또는 파일)"><i class="fa-solid fa-camera"></i><input type="file" accept="image/*" ${sl.n > 1 ? 'multiple' : ''} hidden></label>` : '');
-            el.querySelectorAll('.nm-ph-x').forEach(b => b.onclick = (e) => { e.preventDefault(); arr.splice(+b.dataset.i, 1); phEdit.dirty = true; renderPhEdit(); });
+                    : arr.length + pn < sl.n ? `${nas ? '<button type="button" class="nm-ph-add nas" title="회사 폴더(NAS)에서 고르기"><i class="fa-solid fa-folder-open"></i></button>' : ''}<label class="nm-ph-add" title="사진 넣기 (촬영 또는 파일)"><i class="fa-solid fa-camera"></i><input type="file" accept="image/*" ${sl.n > 1 ? 'multiple' : ''} hidden></label>` : '');
+            el.querySelectorAll('[data-ni]').forEach(b => b.onclick = (e) => { e.preventDefault(); pf.splice(+b.dataset.ni, 1); my.pfDirty = true; renderPhEdit(); });
+            if (nas) el.querySelectorAll('[data-nas]').forEach(d => NP().url(my.kind, pf[+d.dataset.nas], 360).then(u => { if (u && d.isConnected) d.innerHTML = `<img src="${u}" alt="">`; }));
+            const nb = el.querySelector('.nm-ph-add.nas');
+            if (nb) nb.onclick = async (e) => {
+                e.preventDefault();
+                const got = await NP().pick(my.kind, sl.n > 1);
+                if (phEdit !== my || !got.length) return;
+                got.filter(x => !pf.includes(x)).forEach(x => { const h = pf.indexOf(''); if (h >= 0) pf[h] = x; else if (arr.length + pf.filter(Boolean).length < sl.n) pf.push(x); });
+                my.pfDirty = true; renderPhEdit();
+            };
+            el.querySelectorAll('.nm-ph-x[data-i]').forEach(b => b.onclick = (e) => { e.preventDefault(); arr.splice(+b.dataset.i, 1); phEdit.dirty = true; renderPhEdit(); });
             const inp = el.querySelector('input[type=file]');
             if (inp) inp.onchange = async () => {
-                const files = [...inp.files].slice(0, sl.n - arr.length);
+                const files = [...inp.files].slice(0, sl.n - arr.length - pn);
                 for (const fl of files) { try { arr.push(await compressImg(fl)); } catch (e) { alert('사진을 읽지 못했습니다: ' + fl.name); } }
                 phEdit.dirty = true;
                 renderPhEdit();
@@ -1548,7 +1659,8 @@
             </div>
             <div class="fe-hint"><i class="fa-solid fa-circle-info"></i> ${K.lk ? '항목은 실제 양식(누수탐사 수리 대장: LIST·누수대장)과 같습니다. 관로를 누르면 구역번호·누수위치(지번)·추정관종·추정관경이 자동으로 들어가고, 누수복구 내역은 수리 후 적습니다. 누수위치도는 비워 두면 대장에서 자동으로 그립니다.' : K.bv ? '항목은 실제 양식(24년 경계밸브 보고서)과 같습니다. 밸브를 눌러 등록하면 관리번호·종류·개폐·구경·주소·블록이 자동으로 들어가고, 위치도(관망도)는 비워 두면 대장에서 자동으로 그립니다. 사진대지에는 원경·근경 2장을 넣습니다.' : K.nf ? '항목은 실제 양식(김해시 관망도보완: 총괄조서 \'관망도 보완조서\', 대장 \'관망도 보완대장\')과 같습니다. 블록명·위치(지번)·관망도현황(관종·관경·심도)·관로연장은 그린 관로·밸브에서 자동으로 채우고, 현장현황과 보완내용을 적습니다. 보완전(지금 관망도)·보완후(그린 관로·밸브를 빨강으로)는 비워 두면 대장에서 같은 축척으로 자동으로 그립니다.' : K.sheet ? '항목은 실제 양식(총괄조서 \'불용관정비LIST\', 대장 \'불용관 정비대상 LIST\')과 같습니다. 관망도현황·주소·블록명은 그린 관로(또는 가까운 관로·밸브)에서 자동으로 채우고, 보완전에는 관망도 현황 그림이 들어갑니다.' : '지금 항목은 기본 틀입니다. 실제 조서·대장 양식에 맞춰 항목을 바꿀 예정입니다.'} <i class="fa-solid fa-wand-magic-sparkles"></i> 표시는 위치에서 자동으로 채운 값입니다.</div>`;
         if (K.photos) {
-            const my = phEdit = { id: rec.id, K, b: [], a: [], s: [], dirty: false, loading: false };
+            const my = phEdit = { id: rec.id, kind: rec.kind, K, b: [], a: [], s: [], pf: { b: pfOf(rec, 'b'), a: pfOf(rec, 'a'), s: pfOf(rec, 's') }, pfDirty: false, dirty: false, loading: false };
+            if (hasPf(rec) && NP()) NP().index(rec.kind).then(() => { if (phEdit === my) renderPhEdit(); });
             if (!rec.isNew && rec.ph && (rec.ph.b || rec.ph.a || rec.ph.s)) {
                 my.loading = true;
                 loadPhotos(rec.id).then(P => { if (phEdit !== my || my.dirty) return; my.b = [...P.b]; my.a = [...P.a]; my.s = [...P.s]; my.loading = false; renderPhEdit(); });
@@ -1564,11 +1676,12 @@
                 if (phEdit !== my || !url) return;
                 if (!force && (my.b.length || my.loading)) return;
                 my.b = [url];
+                if (my.pf.b.length) { my.pf.b = []; my.pfDirty = true; }
                 my.dirty = true;
                 renderPhEdit();
             };
             const gb = $('nmPhGis');
-            if (gb) gb.onclick = (e) => { e.preventDefault(); if (my.b.length && !confirm(`${phSlotsOf(K)[0].t} 그림을 관망도 현황 그림으로 바꿀까요?`)) return; putGis(true); };
+            if (gb) gb.onclick = (e) => { e.preventDefault(); if ((my.b.length || my.pf.b.length) && !confirm(`${phSlotsOf(K)[0].t} 그림을 관망도 현황 그림으로 바꿀까요?`)) return; putGis(true); };
             if (rec.isNew && rec.g && !K.bv && !K.lk && !K.nf) putGis(false);   // 경계밸브·누수는 저장하지 않고 대장에서 그때그때 그림
         } else phEdit = null;
         let curSt = st;
@@ -1614,6 +1727,7 @@
         if (miss.length) { alert(`${miss.map(x => x.l).join(', ')} 을(를) 입력해 주세요.`); return; }
         const by = askName(rec.isNew ? '등록' : '수정');
         if (!by) return;
+        if (rec.isNew && !ready) await need(5000);   // 관리번호가 겹치지 않게
         const now = new Date().toISOString();
         const id = rec.isNew ? rec.id.replace(/X/, '') : rec.id;
         const prev = rec.isNew ? null : (data[rec.kind][rec.id] || {});
@@ -1628,14 +1742,19 @@
         // 사진 (불용관 조서): 바뀐 경우에만 따로 저장
         let phData = null;
         if (K.photos && phEdit && phEdit.id === rec.id && phEdit.dirty) {
-            const lim = (sk) => { const sl = phSlotsOf(K).find(x => x.k === sk); return sl ? sl.n : 0; };
+            const lim = (sk) => { const sl = phSlotsOf(K).find(x => x.k === sk); return sl ? Math.max(0, sl.n - phEdit.pf[sk].filter(Boolean).length) : 0; };
             phData = { b: phEdit.b.slice(0, lim('b')), a: phEdit.a.slice(0, lim('a')), s: phEdit.s.slice(0, lim('s')) };
-            out.ph = { b: phData.b.length, a: phData.a.length, s: phData.s.length };
+            out.ph = { b: phData.b.length, a: phData.a.length, s: phData.s.length, t: now };
             if (prev) changes.ph = { from: '', to: `사진 ${phData.b.length + phData.a.length + phData.s.length}장` };
+        }
+        if (K.photos && phEdit && phEdit.id === rec.id && phEdit.pfDirty) {      // 회사 폴더 사진 이름
+            const pf = pfPack(phEdit.pf);
+            if (pf) out.pf = pf; else delete out.pf;
+            if (prev) changes.pf = { from: `${pfN(prev)}장`, to: `${pfN({ pf })}장` };
         }
         if (!rec.isNew && !Object.keys(changes).length) { alert('바뀐 내용이 없습니다.'); return; }
         const key = newKey(id);
-        const summary = rec.isNew ? `${K.name} 등록` : Object.keys(changes).map(k => `${k === 'st' ? '상태' : k === 'ph' ? '사진' : (K.fields.find(x => x.k === k) || {}).l || k} ${changes[k].from || '-'}→${changes[k].to || '-'}`).join(', ');
+        const summary = rec.isNew ? `${K.name} 등록` : Object.keys(changes).map(k => `${k === 'st' ? '상태' : k === 'ph' ? '사진' : k === 'pf' ? '회사 폴더 사진' : (K.fields.find(x => x.k === k) || {}).l || k} ${changes[k].from || '-'}→${changes[k].to || '-'}`).join(', ');
         const updates = {};
         updates[`${PATH}/${rec.kind}/${id}`] = JSON.parse(JSON.stringify(out));
         if (phData) updates[`${PHOTO_PATH}/${id}`] = (phData.b.length || phData.a.length || phData.s.length) ? phData : null;
@@ -1750,8 +1869,18 @@
         Object.keys(KINDS).forEach(k => records(k).forEach(r => { if (r.ref && r.ref.id === facId) out.push({ ...r, kind: k }); }));
         return out;
     }
+    let panelF = null;
+    // 시설물 상세를 연 뒤에 기록이 오면 '연결된 기록' 줄만 다시
+    function relinkPanel() {
+        const el = document.querySelector('#facilityDetailContent .nm-reg');
+        if (!el || !panelF) return;
+        el.outerHTML = panelHtml(panelF);
+        bindPanel(panelF);
+    }
     function panelHtml(f) {
         if (!f || f._draft || !f.id) return '';
+        panelF = f;
+        load();
         const linked = linkedRecords(String(f.id));
         return `<div class="nm-reg">
             <span class="nm-reg-lbl"><i class="fa-solid fa-toolbox"></i> 관리 등록</span>
@@ -2002,19 +2131,18 @@
     }
     // 넣은 사진이 없는 칸은 관망도 그림으로 (불용관 보완전 = 관망도 현황 / 관망도보완 보완전·보완후)
     async function usGisFill(r, P, k) {
-        P = { b: (P && P.b) || [], a: (P && P.a) || [], s: (P && P.s) || [] };
+        P = { ...(P || {}), b: (P && P.b) || [], a: (P && P.a) || [], s: (P && P.s) || [] };
         if (!r || !r.g) return P;
         if (k === 'netfix') {
             const [b, a] = await Promise.all([P.b[0] ? null : nfSnap(r, false), P.a[0] ? null : nfSnap(r, true)]);
-            return { b: b ? [b] : P.b, a: a ? [a] : P.a, s: P.s };
+            return { ...P, b: b ? [b] : P.b, a: a ? [a] : P.a };
         }
         if (P.b[0]) return P;
         const u = await gisSnapshot(r.g);
         return u ? { ...P, b: [u] } : P;
     }
-    async function usPhotos(r, k) {
-        const has = r.ph && (r.ph.b || r.ph.a || r.ph.s);
-        return usGisFill(r, has ? await loadPhotos(r.id) : null, k);
+    async function usPhotos(r, k, px) {
+        return usGisFill(r, await photosOf(r, px), k);
     }
     // 화면의 대장에 사진 채우기 (보이는 곳만, 사진은 필요할 때만 받음)
     let usObs = null;
@@ -2023,10 +2151,7 @@
         const run = (sh) => {
             const r = recById(sh.dataset.id);
             if (!r) return;
-            usPhotos(r, k).then(P => sh.querySelectorAll('.us-ph[data-ph]').forEach(d => {
-                const slot = d.dataset.ph, u = P[slot[0]] && P[slot[0]][+slot.slice(1)];
-                if (u && !d.firstChild) d.innerHTML = `<img src="${u}" alt="">`;
-            }));
+            usPhotos(r, k).then(P => sh.querySelectorAll('.us-ph[data-ph]').forEach(d => fillPh(d, P)));
         };
         const els = [...root.querySelectorAll('.us-sheet[data-id]')].filter(x => x.dataset.id);
         if (!('IntersectionObserver' in window)) { els.forEach(run); return; }
@@ -2062,6 +2187,32 @@
             html += `<div class="pp pp${i}">${p.html}</div>`;
         });
         return { html, css };
+    }
+    // 고른 기록들의 대장만 (자료 찾기 창, js/nasFiles.js). sel = {레이어:[기록 ID]}, 레이어가 여럿이면 한 문서로
+    let printSay = null;
+    async function printIds(sel, title, say) {
+        const ks = Object.keys(KINDS).filter(k => (sel[k] || []).length), parts = [], keep = reportState, lc = { st: lkCond.st, team: lkCond.team };
+        printSink = parts; printSay = say || null;
+        lkCond.st = {}; lkCond.team = {};          // 누수 조건(상태·담당)과 상관없이 고른 것 모두
+        try {
+            for (const k of ks) {
+                const t = `${layerName(k)} 대장`;
+                reportState = { ...(keep || {}), k, y: 'all', one: null, filter: null, range: '', picked: new Set() };
+                if (k === 'leak') await printLk('ledger', 'all', t, sel[k]);
+                else if (k === 'bvalve') await printBv('ledger', 'all', t, sel[k]);
+                else await printUnused('ledger', 'all', t, sel[k], k);
+            }
+        } finally { printSink = null; printSay = null; reportState = keep; lkCond.st = lc.st; lkCond.team = lc.team; }
+        if (!parts.length) return false;
+        const c = combinePrint(parts);
+        printDoc(title, c.html, c.css);
+        return true;
+    }
+    // NAS 에 넣는 사진 이름: 프로그램 저장/사진/2026/L-2026-001_누수위치도1.jpg
+    function nasPhotoPath(k, r, s, i, mime) {
+        const sl = phSlotsOf(KINDS[k]).find(x => x.k === s) || { t: s };
+        const y = String((r.f || {}).date || r.createdAt || '').slice(0, 4) || '날짜 없음';
+        return `프로그램 저장/사진/${y}/${String(r.no || r.id).replace(/[\\/:*?"<>|]/g, '_')}_${String(sl.t).replace(/\(.*?\)/g, '').trim().split(/\s+/)[0]}${i + 1}.${mime === 'png' ? 'png' : mime === 'webp' ? 'webp' : 'jpg'}`;
     }
     async function printAll(k, y) {
         const types = printTypesOf(k);
@@ -2101,8 +2252,9 @@
         if (!list.length && all.length) { alert('출력할 항목이 없습니다. 출력 번호·고른 항목을 확인하세요.'); return; }
         const btn = $('nmRepPrint'), old = btn ? btn.innerHTML : '';
         const Ps = new Map();
+        if (!await nasGate(k, list)) return;
         if (btn) btn.disabled = true;
-        await runPool(list.map(r => async () => { Ps.set(r.id, await usPhotos(r, k)); }), 4, (d, n) => { if (btn && n > 3) btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i><span> 준비 ${d}/${n}</span>`; });
+        await runPool(list.map(r => async () => { Ps.set(r.id, await usPhotos(r, k, printPx(list.length))); }), 4, (d, n) => { if (printSay) printSay(d, n); if (btn && n > 3) btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i><span> 준비 ${d}/${n}</span>`; });
         if (btn) { btn.disabled = false; btn.innerHTML = old; }
         // 기록이 없으면 빈 양식 한 장
         const html = list.length ? list.map(r => usSheet(r, all.indexOf(r) + 1, Ps.get(r.id), k)).join('') : usSheet({ id: '', f: {} }, '', null, k);
@@ -2278,7 +2430,7 @@
             html += bvBlockPage(g, ix, maps ? maps.get(g.blk) : null);
             for (let i = 0; i < cards.length; i += 2) {
                 const pair = cards.slice(i, i + 2);
-                html += `<div class="bv-page bv-card-page">${pair.map(r => bvCard(r, ix, photos ? photos.get(r.id) : photoCache.get(r.id))).join('')}</div>`;
+                html += `<div class="bv-page bv-card-page">${pair.map(r => bvCard(r, ix, photos ? photos.get(r.id) : cachedP(r))).join('')}</div>`;
             }
         });
         return html;
@@ -2393,8 +2545,8 @@
         return out;
     }
     // 한 건의 위치도·사진 (저장된 위치도가 없으면 그 자리에서 그림)
-    async function bvPhotos(r) {
-        const P = r.ph && (r.ph.b || r.ph.s) ? await loadPhotos(r.id) : { b: [], a: [], s: [] };
+    async function bvPhotos(r, px) {
+        const P = await photosOf(r, px);
         if (P.b && P.b[0]) return P;
         const u = r.g ? await gisSnapshot(r.g, KINDS.bvalve.gisOpt) : null;
         return u ? { ...P, b: [u] } : P;
@@ -2414,7 +2566,7 @@
             const r = recById(el.dataset.id);
             if (!r) return;
             bvPhotos(r).then(P => {
-                el.querySelectorAll('.bv-ph[data-ph]').forEach(d => { const s = d.dataset.ph, u = P[s[0]] && P[s[0]][+s.slice(1)]; if (u && !d.firstChild) d.innerHTML = `<img src="${u}" alt="">`; });
+                el.querySelectorAll('.bv-ph[data-ph]').forEach(d => fillPh(d, P));
             });
         };
         const host = $('nmReportBody');
@@ -2483,14 +2635,15 @@
         const sel = bvSelection(ix, y, true, onlyIds);
         if (!sel.length && ix.all.length) { alert('출력할 항목이 없습니다. 출력 번호·고른 항목을 확인하세요.'); return; }
         const btn = $('nmRepPrint'), old = btn ? btn.innerHTML : '';
-        const maps = new Map(), photos = new Map();
+        const maps = new Map(), photos = new Map(), nCard = sel.reduce((n, x) => n + x.cards.length, 0);
+        if (!await nasGate('bvalve', sel.flatMap(x => x.cards))) return;
         const tasks = [];
         sel.forEach(({ g, cards }) => {
             tasks.push(async () => { maps.set(g.blk, await bvBlockMap(g, ix, 190, bvMapH(g.items.length))); });
-            cards.forEach(r => tasks.push(async () => { photos.set(r.id, await bvPhotos(r)); }));
+            cards.forEach(r => tasks.push(async () => { photos.set(r.id, await bvPhotos(r, printPx(nCard))); }));
         });
         if (btn) btn.disabled = true;
-        await runPool(tasks, 4, (d, n) => { if (btn && n > 3) btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i><span> 준비 ${d}/${n}</span>`; });
+        await runPool(tasks, 4, (d, n) => { if (printSay) printSay(d, n); if (btn && n > 3) btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i><span> 준비 ${d}/${n}</span>`; });
         if (btn) { btn.disabled = false; btn.innerHTML = old; }
         printDoc(title, bvPagesHtml(sel, ix, maps, photos), BV_CSS + `
             @page{size:A4 portrait;margin:0}
@@ -2734,8 +2887,8 @@
         document.head.appendChild(st);
     }
     // 사진 + 누수위치도(없으면 그때 그림)
-    async function photosWithGis(r, K) {
-        const P = r.ph && (r.ph.b || r.ph.a || r.ph.s) ? await loadPhotos(r.id) : { b: [], a: [], s: [] };
+    async function photosWithGis(r, K, px) {
+        const P = await photosOf(r, px);
         if (P.b && P.b[0]) return P;
         const u = r.g ? await gisSnapshot(r.g, K.gisOpt) : null;
         return u ? { ...P, b: [u] } : P;
@@ -2747,7 +2900,7 @@
             const r = recById(el.dataset.id);
             if (!r) return;
             photosWithGis(r, KINDS.leak).then(P => {
-                el.querySelectorAll('.lk-ph[data-ph]').forEach(d => { const s = d.dataset.ph, u = P[s[0]] && P[s[0]][+s.slice(1)]; if (u && !d.firstChild) d.innerHTML = `<img src="${u}" alt="">`; });
+                el.querySelectorAll('.lk-ph[data-ph]').forEach(d => fillPh(d, P));
             });
         };
         const els = root.querySelectorAll('.lk-page[data-id]');
@@ -2791,8 +2944,9 @@
         if (!list.length && all.length) { alert('출력할 항목이 없습니다. 출력 번호·고른 항목을 확인하세요.'); return; }
         const btn = $('nmRepPrint'), old = btn ? btn.innerHTML : '';
         const photos = new Map();
+        if (!await nasGate('leak', list)) return;
         if (btn) btn.disabled = true;
-        await runPool(list.map(r => async () => { photos.set(r.id, await photosWithGis(r, KINDS.leak)); }), 4, (d, n) => { if (btn && n > 3) btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i><span> 준비 ${d}/${n}</span>`; });
+        await runPool(list.map(r => async () => { photos.set(r.id, await photosWithGis(r, KINDS.leak, printPx(list.length))); }), 4, (d, n) => { if (printSay) printSay(d, n); if (btn && n > 3) btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i><span> 준비 ${d}/${n}</span>`; });
         if (btn) { btn.disabled = false; btn.innerHTML = old; }
         const html = list.length ? list.map(r => lkSheet(r, all, photos.get(r.id))).join('') : lkSheet({ id: '', f: {} }, all, null);
         printDoc(title, html, LK_CSS + `
@@ -2954,7 +3108,7 @@
             empty = !lkAll.length;
             if (st.one && !lkAll.some(r => r.id === st.one)) st.one = null;
             const show = st.one ? lkAll.filter(r => r.id === st.one) : lv.show;
-            body = lkCondHtml(lkRaw) + (empty ? '' : ledBar(lv)) + `<div class="lk-pages">${empty ? lkSheet({ id: '', f: {} }, [], null) : show.map(r => lkSheet(r, lkAll, photoCache.get(r.id))).join('')}</div>`;
+            body = lkCondHtml(lkRaw) + (empty ? '' : ledBar(lv)) + `<div class="lk-pages">${empty ? lkSheet({ id: '', f: {} }, [], null) : show.map(r => lkSheet(r, lkAll, cachedP(r))).join('')}</div>`;
         } else if (isBv && type === 'summary') {
             // 경계밸브 총괄조서 = 블록별 현황 + 전체 목록(밸브 관리번호·번호)
             ensureBvCss();
@@ -2987,7 +3141,7 @@
             else {
                 const show = st.one ? usAll.filter(r => r.id === st.one) : lv.show;
                 body = ledBar(lv) + `<div class="us-sheets">${show.map(r => `<div class="us-wrap" data-id="${esc(r.id)}"><div class="us-sheet-bar np"><b>${usAll.indexOf(r) + 1}. ${esc(r.no || '')}</b><span>${esc(statusOf(k, stKey(k, r)).n)}</span></div>
-                    ${usSheet(r, usAll.indexOf(r) + 1, photoCache.get(r.id), k)}</div>`).join('')}</div>`;
+                    ${usSheet(r, usAll.indexOf(r) + 1, cachedP(r), k)}</div>`).join('')}</div>`;
             }
         } else if (type === 'ledger') {
             lv = ledgerView(k, y, false);
@@ -3002,6 +3156,7 @@
             body = (isAging && empty) ? '<div class="nm-empty">노후관선정 결과가 없습니다. 레이어 창에서 블록을 골라 [▶] 또는 [전체 자동 선정]을 먼저 실행하세요.</div>'
                 : s.tables.map(t => `<h4>${esc(t.title)}</h4>${tableHtml(t.head, t.rows, { ...t, pick: !isAging, blockCol: t.blockCol !== undefined ? t.blockCol : (/블록별/.test(t.title) ? 0 : undefined) })}`).join('');
         }
+        if (type === 'ledger') body = nasBar(k) + body;
         const pickN = st.picked.size;
         const canPick = !isAging && type !== 'ledger';
         const layerOpts = [...Object.keys(KINDS), 'aging'].map(x => `<option value="${x}" ${x === k ? 'selected' : ''}>${layerName(x)}</option>`).join('');
@@ -3131,6 +3286,7 @@
             rg.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') doPrint(); };
             apply();
         }
+        el.querySelectorAll('[data-nas-open]').forEach(b => b.onclick = async () => { if (NP().status(k) === 'none') NP().openSetup(); else if (NP().status(k) === 'error') { await NP().open(k); NP().openSetup(); } else await NP().open(k); });
         if (isLk && type === 'ledger') {
             lkFill(el);
             el.querySelectorAll('.lk-page[data-id]').forEach(pg => {
@@ -3599,7 +3755,7 @@
         let srcs = [];
         for (const f of files) {
             if (/\.zip$/i.test(f.name)) {
-                const zip = await JSZip.loadAsync(await f.arrayBuffer());
+                const zip = await JSZip.loadAsync(await f.arrayBuffer(), zipOpt);
                 Object.values(zip.files).filter(x => !x.dir && !/(^|\/)__MACOSX/.test(x.name)).forEach(x => srcs.push({ name: String(x.name).replace(/\0+$/, ''), ab: () => x.async('arraybuffer'), tx: () => x.async('string') }));
             } else srcs.push({ name: f.name, ab: () => f.arrayBuffer(), tx: () => f.text() });
         }
@@ -3612,130 +3768,543 @@
         return out;
     }
 
-    // 가져오기 (2026-12-08): 엑셀 또는 zip(엑셀 + 사진), SHP(.shp·.dbf·.prj·.cpg 낱개 또는 zip). 사진 열에는 zip 안 파일 이름(여러 장은 ; 로)
-    let impPhotos = null;
-    function openImport(kk) {
+    // ───────────────────────── 가져오기 (2026-12-27 다시 짬, 사용자 요청) ─────────────────────────
+    // 엑셀 · SHP(.shp·.dbf·.prj·.cpg) · 사진을 낱개·zip·폴더로 함께 골라 넣음. 엑셀과 SHP 가 같이 있으면 번호(탐사번호 등)로 맞춰 한 표로 합침(속성 = 엑셀, 모양 = SHP).
+    // 사진은 폴더째 골라도 파일 이름만 읽어 두고, 올릴 때 한 장씩 열어 줄임(원본 수 GB 도 됨).
+    const PHOTO_EXT = /\.(jpe?g|png|gif|webp|bmp)$/i;
+    let impS = null;             // {k, srcs, dirs, xl, shp, label, photos: Map(이름 → [파일]), mode, xs, xh, ss, kx, ks, rest}
+    const isAdminUser = () => { const A = window.Access, m = A && A.me ? A.me() : null; return m ? !!m.admin : IS_DEV; };
+    const phTotal = (k) => Object.values(data[k] || {}).reduce((a, r) => a + (r && r.ph ? (r.ph.b || 0) + (r.ph.a || 0) + (r.ph.s || 0) : 0), 0);
+    const PH_MB = 0.13;          // 줄인 사진 한 장이 클라우드에서 차지하는 어림 크기 (MB)
+    const mbText = (mb) => (mb >= 1000 ? `${(mb / 1000).toFixed(1)}GB` : mb >= 10 ? `${Math.round(mb)}MB` : `${mb.toFixed(1)}MB`);
+    // zip 안 한글 이름: UTF-8 표시가 없으면 UTF-8 로 읽어 보고 안 되면 CP949 (윈도우 탐색기 압축)
+    const zipOpt = { decodeFileName: (b) => { const u = b instanceof Uint8Array ? b : Uint8Array.from(b, (c) => (typeof c === 'string' ? c.charCodeAt(0) : c)); try { return new TextDecoder('utf-8', { fatal: true }).decode(u); } catch (e) { return new TextDecoder('euc-kr').decode(u); } } };
+    async function expandFiles(files, depth) {
+        const out = [];
+        for (const f of files) {
+            const name = String(f.webkitRelativePath || f.name || '').replace(/\0+$/, '').normalize('NFC');
+            if (/(^|\/)(__MACOSX|~\$)/.test(name)) continue;
+            if (/\.zip$/i.test(name) && (depth || 0) < 2) {
+                if (typeof JSZip === 'undefined') throw new Error('압축 도구(JSZip)를 불러오지 못했습니다. 새로고침 후 다시 시도해 주세요.');
+                const ab = f.ab ? await f.ab() : await f.arrayBuffer();
+                let z;
+                try { z = await JSZip.loadAsync(ab, zipOpt); } catch (e) { throw new Error(`zip 파일을 열지 못했습니다 (${name})`); }
+                const ents = Object.values(z.files).filter(x => !x.dir).map(x => ({ name: String(x.name).replace(/\0+$/, ''), ab: () => x.async('arraybuffer'), tx: () => x.async('string'), b64: () => x.async('base64') }));
+                out.push(...await expandFiles(ents, (depth || 0) + 1));
+            } else out.push(f.ab ? { ...f, name } : { name, ab: () => f.arrayBuffer(), tx: () => f.text(), file: f });
+        }
+        return out;
+    }
+    const baseName = (n) => String(n || '').split(/[\\/]/).pop().trim();
+    const phKey = (n) => baseName(n).normalize('NFC').toLowerCase();
+    // 칸에 적힌 이름 → 사진 파일 (폴더까지 적혀 있으면 그 폴더 것, 확장자가 없으면 이름만)
+    function findPhoto(nm) {
+        const M = impS && impS.photos;
+        if (!M) return null;
+        const c = M.get(phKey(nm)) || M.get('=' + phKey(nm).replace(PHOTO_EXT, ''));
+        if (!c) return null;
+        if (c.length > 1) { const p = String(nm).replace(/\\/g, '/').toLowerCase(); return c.find(x => x.name.toLowerCase().endsWith('/' + p)) || c[0]; }
+        return c[0];
+    }
+    const aoaMemo = new WeakMap();
+    function aoaOf(wb, sheet) {
+        let m = aoaMemo.get(wb);
+        if (!m) aoaMemo.set(wb, m = {});
+        return m[sheet] || (m[sheet] = XLSX.utils.sheet_to_json(wb.Sheets[sheet], { header: 1, defval: '', raw: true, blankrows: false }));
+    }
+    // 제목줄로 볼 만한 정도 = 양식 항목과 이름이 맞는 칸 수
+    function headScore(k, row) {
+        const hs = (row || []).map(h => (typeof h === 'string' ? cellText(h) : ''));
+        if (hs.filter(Boolean).length < 2) return 0;
+        const used = new Set();
+        KINDS[k].fields.forEach(fd => { const i = guessCol(hs, fd); if (i >= 0 && hs[i]) used.add(i); });
+        return used.size;
+    }
+    function bestHead(k, wb, sheet) {
+        const top = XLSX.utils.sheet_to_json(wb.Sheets[sheet], { header: 1, defval: '', raw: true, blankrows: false, range: { s: { r: 0, c: 0 }, e: { r: 14, c: 79 } } });
+        let b = { row: 1, sc: 0 };
+        top.slice(0, 10).forEach((r, i) => { const sc = headScore(k, r); if (sc > b.sc) b = { row: i + 1, sc }; });
+        return b;
+    }
+    const keyNorm = (v) => cellText(v).replace(/\.0+$/, '').replace(/^0+(?=\d)/, '').toUpperCase();
+    // 엑셀 열 × SHP 필드 가운데 값이 가장 많이 겹치는 짝 (번호처럼 거의 겹치지 않는 값만)
+    function guessKey(X, T) {
+        const cols = (t) => t.headers.map((h, i) => { const s = new Set(); let n = 0; t.rows.forEach(r => { const v = keyNorm(r[i]); if (v) { n++; s.add(v); } }); return { i, h: String(h).replace(/\s/g, ''), s, ok: n >= 2 && s.size >= n * 0.8 && !/WKT|도형/.test(h) }; }).filter(c => c.ok);
+        const A = cols(X), B = cols(T);
+        let b = { kx: -1, ks: -1, sc: 0 };
+        A.forEach(x => B.forEach(y => { let m = 0; x.s.forEach(v => { if (y.s.has(v)) m++; }); const sc = m / Math.max(1, Math.min(x.s.size, y.s.size)) + (x.h === y.h && m ? 0.3 : 0); if (m >= 2 && sc > b.sc) b = { kx: x.i, ks: y.i, sc }; }));
+        return b.sc >= 0.3 ? b : { kx: -1, ks: -1, sc: 0 };
+    }
+    const xlTable = (S) => { const a = aoaOf(S.xl, S.xs); const headers = (a[S.xh - 1] || []).map((h, i) => cellText(h) || `열${i + 1}`); return { headers, rows: a.slice(S.xh).filter(r => r.some(c => cellText(c))) }; };
+    const shpTable = (S) => { const a = aoaOf(S.shp, S.ss); return { headers: (a[0] || []).map(String), rows: a.slice(1) }; };
+    // 합치기: 엑셀 줄마다 같은 번호의 SHP 모양을 붙임. 엑셀에 없는 항목은 SHP 필드로, 엑셀에 없는 SHP 객체는 뒤에 이어 붙임(S.rest)
+    function joinTables(S) {
+        const X = xlTable(S), T = shpTable(S), K = KINDS[S.k];
+        const w = T.headers.length - 1;                           // 끝 칸 = 도형(WKT)
+        const ref = [...K.fields, { st: true }].map(fd => {
+            const f = (h) => (fd.st ? stCol(h) : guessCol(h, fd));
+            return { x: f(X.headers), s: f(T.headers.slice(0, w)) };
+        }).filter(p => p.s >= 0);
+        const extra = [...new Set(ref.filter(p => p.x < 0).map(p => p.s))];
+        const n = X.headers.length, at = new Map();
+        T.rows.forEach((r, i) => { const v = S.ks >= 0 ? keyNorm(r[S.ks]) : ''; if (v && !at.has(v)) at.set(v, i); });
+        const used = new Set();
+        let hit = 0;
+        const rows = X.rows.map(r => {
+            const v = S.kx >= 0 ? keyNorm(r[S.kx]) : '', i = v ? at.get(v) : undefined, t = i !== undefined && !used.has(i) ? T.rows[i] : null;
+            if (t) { used.add(i); hit++; }
+            const o = r.slice(0, n); while (o.length < n) o.push('');
+            return [...o, ...extra.map(j => (t ? t[j] : '')), t ? t[w] : ''];
+        });
+        const left = T.rows.filter((r, i) => !used.has(i));
+        if (S.rest) left.forEach(t => {
+            const o = Array(n).fill('');
+            ref.forEach(p => { if (p.x >= 0) o[p.x] = t[p.s]; });
+            if (S.kx >= 0 && S.ks >= 0) o[S.kx] = t[S.ks];
+            rows.push([...o, ...extra.map(j => t[j]), t[w]]);
+        });
+        return { headers: [...X.headers, ...extra.map(j => T.headers[j]), '도형(WKT)'], rows, X, T, hit, left: left.length };
+    }
+    const stCol = (headers) => headers.findIndex(h => ['STATUS', '상태', '오탐유무', '정비유무', '반영여부', '복구여부', '처리', '진행'].some(kw => String(h).toUpperCase().replace(/\s/g, '').includes(kw)));
+
+    function openImport(kk, nasFiles) {      // nasFiles = 자료 찾기에서 고른 NAS 파일
         const k = kk || kind || 'leak';
         const K = KINDS[k];
-        impPhotos = null;
+        impS = { k, srcs: [], dirs: [] };
         const w = openModal('기존 자료 가져오기', `
             <div class="svm-row"><span class="svm-lbl">넣을 곳</span><select class="svm-input" id="nmImpKind">${Object.keys(KINDS).map(x => `<option value="${x}" ${x === k ? 'selected' : ''}>${KINDS[x].name}</option>`).join('')}</select></div>
-            <div class="svm-note">예전에 작성한 ${K.name} 기록을 불러옵니다.<br>
-                · <b>엑셀</b>(.xlsx·.xls·.csv): 첫 줄이 제목줄(열 이름)인 표. 사진까지 넣으려면 엑셀과 사진을 함께 압축한 .zip(엑셀의 사진 열에 파일 이름).<br>
-                · <b>SHP</b>(QGIS 등): .shp·.dbf·.prj(·.cpg)를 <b>함께 골라</b> 주거나 묶은 .zip. 모양(점·선)과 속성이 그대로 기록이 되고, 조서·대장·SHP 내보내기에 쓰입니다. 이 프로그램에서 내보낸 SHP 를 고쳐서 다시 넣으면 같은 기록(REC_ID)을 고칩니다.</div>
-            <input type="file" id="nmImpFile" accept=".xlsx,.xls,.xlsm,.csv,.zip,.shp,.dbf,.prj,.cpg,.shx" multiple class="svm-input">
+            <div class="nm-imp-now" id="nmImpNow"></div>
+            <div class="svm-note">예전에 작성한 ${K.name} 자료를 넣습니다. <b>엑셀·SHP·사진</b>을 따로 또는 함께 고를 수 있습니다.
+                <details class="nm-imp-help"><summary>파일 고르는 방법</summary>
+                · <b>엑셀</b>(.xlsx·.xlsm·.xls·.csv): 제목줄(열 이름)은 저절로 찾습니다.<br>
+                · <b>SHP</b>: .shp·.dbf·.prj·.cpg 를 함께 고르거나 묶은 .zip.<br>
+                · <b>엑셀 + SHP</b>: 둘을 함께 고르거나 한 zip 에 넣으면 번호(탐사번호 등)로 맞춰 합칩니다. 내용은 엑셀, 위치·모양은 SHP 를 씁니다.<br>
+                · <b>사진</b>: 엑셀의 사진 칸(위치도·원경·근경·누수복구1 …)에 적힌 파일 이름으로 찾습니다. 사진을 회사 폴더(NAS)에 두면 이름만 넣으면 되고, 클라우드에 올릴 때만 [사진 폴더]로 폴더째 고르세요.<br>
+                · 이 프로그램에서 내보낸 SHP 를 고쳐 다시 넣으면 같은 기록(REC_ID)을 고칩니다.<br>
+                · [모두 지우기]에서 받은 백업 zip 을 넣으면 그대로 되살립니다.</details></div>
+            <div class="nm-imp-pick"><label class="svm-btn"><i class="fa-solid fa-file-circle-plus"></i> 엑셀·SHP·zip 파일<input type="file" id="nmImpFile" accept=".xlsx,.xls,.xlsm,.csv,.zip,.shp,.dbf,.prj,.cpg,.shx,.jpg,.jpeg,.png" multiple hidden></label>
+                <label class="svm-btn"><i class="fa-solid fa-folder-open"></i> 사진 폴더<input type="file" id="nmImpDir" webkitdirectory multiple hidden></label><span id="nmImpPicked"></span></div>
             <div id="nmImpStep"></div>`, [{ label: '닫기' }]);
         w.querySelector('#nmImpKind').onchange = (e) => openImport(e.target.value);
-        w.querySelector('#nmImpFile').onchange = async (e) => {
-            const files = [...((e.target.files) || [])];
-            if (!files.length) return;
-            if (typeof XLSX === 'undefined') { alert('엑셀 도구를 불러오지 못했습니다.'); return; }
-            let srcs = files.map(f => ({ name: f.name, ab: () => f.arrayBuffer(), tx: () => f.text() }));
-            let photos = null, label = files.length === 1 ? files[0].name : `${files[0].name.replace(/\.[^.]+$/, '')} 외 ${files.length - 1}개 파일`;
-            const zf = files.find(f => /\.zip$/i.test(f.name));
-            if (zf) {
-                if (typeof JSZip === 'undefined') { alert('압축 도구(JSZip)를 불러오지 못했습니다. 새로고침 후 다시 시도해 주세요.'); return; }
-                let zip;
-                try { zip = await JSZip.loadAsync(await zf.arrayBuffer()); } catch (er) { alert('zip 파일을 열지 못했습니다.'); return; }
-                // 파일 이름 끝의 \0 (일부 압축 프로그램·한글 이름) 은 떼고 봄
-                const nm = (f) => String(f.name || '').replace(/\0+$/, '');
-                const ents = Object.values(zip.files).filter(f => !f.dir && !/(^|\/)(__MACOSX|~\$)/.test(nm(f)));
-                srcs = ents.map(f => ({ name: nm(f), ab: () => f.async('arraybuffer'), tx: () => f.async('string') }));
-                photos = new Map();
-                ents.filter(f => /\.(jpe?g|png|gif|webp|bmp)$/i.test(nm(f))).forEach(f => photos.set(nm(f).split('/').pop().toLowerCase(), f));
-                label = zf.name;
-            }
-            const xl = srcs.find(s => /\.(xlsx|xlsm|xls|csv)$/i.test(s.name));
-            let wb;
-            try {
-                if (xl) {
-                    wb = XLSX.read(await xl.ab(), { type: 'array', cellDates: true, sheetRows: 50001 });
-                    if (zf) label = `${label} › ${xl.name.split('/').pop()}`;
-                } else if (srcs.some(s => /\.shp$/i.test(s.name))) {
-                    wb = await shpWorkbook(srcs);
-                } else {
-                    alert(srcs.some(s => /\.dbf$/i.test(s.name)) ? 'SHP 는 .shp 파일(모양)도 함께 골라 주세요. (.shp·.dbf·.prj·.cpg 를 한꺼번에 선택)' : (zf ? 'zip 안에 엑셀이나 SHP(.shp) 파일이 없습니다.' : '엑셀 또는 SHP(.shp·.dbf·.prj) 파일을 골라 주세요.'));
-                    return;
-                }
-            } catch (er) { console.warn('[NetManage] 가져오기 파일 읽기 실패', er); alert('파일을 읽지 못했습니다: ' + (er && er.message || er)); return; }
-            impPhotos = photos;
-            const st = $('nmImpStep'); if (st) { delete st.dataset.sheet; delete st.dataset.head; }
-            showImportMapping(k, label, wb);
+        const now = () => {
+            const el = $('nmImpNow');
+            if (!el || !impS || impS.k !== k) return;
+            const n = records(k).length, p = phTotal(k);
+            el.innerHTML = ready || !getDb() ? `지금 들어 있는 ${esc(K.name)} 기록 <b>${n}건</b>${p ? ` · 사진 ${p.toLocaleString()}장` : ''}${n && isAdminUser() ? ' <button type="button" class="nm-imp-clr" id="nmImpClear"><i class="fa-solid fa-trash"></i> 모두 지우고 새로 넣기</button>' : ''}` : '클라우드 기록을 받는 중…';
+            const b = $('nmImpClear'); if (b) b.onclick = () => openClear(k);
         };
+        now();
+        need(15000).then(now);
+        const pick = async (e, key) => {
+            const files = [...(e.target.files || [])];
+            if (!files.length) return;
+            const S = impS, P = $('nmImpPicked'), step = $('nmImpStep');
+            if (typeof XLSX === 'undefined') { alert('엑셀 도구를 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.'); return; }
+            P.textContent = '읽는 중…';
+            try {
+                S[key] = await expandFiles(files);
+                if (key === 'srcs') S.label = files.length === 1 ? files[0].name : `${files[0].name} 외 ${files.length - 1}개`;
+                e.target.value = '';
+                await loadSources(S);
+            } catch (er) { console.warn('[NetManage] 가져오기 파일 읽기 실패', er); P.textContent = ''; alert('파일을 읽지 못했습니다: ' + ((er && er.message) || er)); return; }
+            if (impS !== S || !$('nmImpStep')) return;
+            const np = new Set([...S.photos.values()].flat()).size;
+            P.textContent = [S.label, S.dirs.length ? '사진 폴더' : '', np ? `사진 ${np.toLocaleString()}장` : ''].filter(Boolean).join(' · ');
+            if (S.backup) { showRestore(S); return; }
+            if (!S.xl && !S.shp) {
+                step.innerHTML = `<div class="svm-note nm-imp-shp">${S.srcs.some(x => /\.dbf$/i.test(x.name)) ? 'SHP 는 .shp 파일(모양)도 함께 골라 주세요.' : np ? '이제 엑셀이나 SHP 파일을 골라 주세요. 사진 이름이 적힌 엑셀이 있어야 어느 기록의 사진인지 알 수 있습니다.' : '엑셀이나 SHP(.shp) 파일이 없습니다.'}</div>`;
+                return;
+            }
+            showImportMapping();
+        };
+        w.querySelector('#nmImpFile').onchange = (e) => pick(e, 'srcs');
+        w.querySelector('#nmImpDir').onchange = (e) => pick(e, 'dirs');
+        if (nasFiles) pick({ target: { files: nasFiles } }, 'srcs');
     }
-    function showImportMapping(k, fileName, wb) {
-        const K = KINDS[k];
-        const step = $('nmImpStep');
+    // 고른 파일들 → 엑셀 책·SHP 책·사진 목록
+    async function loadSources(S) {
+        const all = [...S.srcs, ...S.dirs.filter(d => PHOTO_EXT.test(d.name) || !S.srcs.length)];
+        S.photos = new Map();
+        all.filter(x => PHOTO_EXT.test(x.name)).forEach(x => [phKey(x.name), '=' + phKey(x.name).replace(PHOTO_EXT, '')].forEach(key => { if (!S.photos.has(key)) S.photos.set(key, []); S.photos.get(key).push(x); }));
+        const sig = all.filter(x => !PHOTO_EXT.test(x.name)).map(x => x.name).join('|') + '#' + S.label;
+        S.backup = all.find(x => baseName(x.name) === 'nm_backup.json') || null;
+        if (S.backup || S.sig === sig) return;                     // 사진 폴더만 새로 골랐으면 표는 그대로
+        S.sig = sig; S.sel = null;
+        const xs = all.filter(x => /\.(xlsx|xlsm|xls|csv)$/i.test(x.name));
+        S.xl = null; S.shp = null;
+        if (xs.length) {
+            S.xl = { SheetNames: [], Sheets: {} };
+            for (const x of xs.slice(0, 8)) {
+                let wb;
+                if (/\.csv$/i.test(x.name)) { const u = new Uint8Array(await x.ab()); let t; try { t = new TextDecoder('utf-8', { fatal: true }).decode(u); } catch (e) { t = new TextDecoder('euc-kr').decode(u); } wb = XLSX.read(t, { type: 'string', cellDates: true, sheetRows: 50001 }); }
+                else wb = XLSX.read(await x.ab(), { type: 'array', cellDates: true, sheetRows: 50001 });
+                wb.SheetNames.forEach(n => { if (!wb.Sheets[n] || !wb.Sheets[n]['!ref']) return; const nm = xs.length > 1 ? `${baseName(x.name)} › ${n}` : n; S.xl.SheetNames.push(nm); S.xl.Sheets[nm] = wb.Sheets[n]; });
+            }
+            let b = { sc: -1 };
+            S.xl.SheetNames.forEach(n => { const h = bestHead(S.k, S.xl, n); if (h.sc > b.sc) b = { ...h, n }; });
+            if (!b.n) S.xl = null; else { S.xs = b.n; S.xh = b.row; }
+        }
+        if (all.some(x => /\.shp$/i.test(x.name))) {
+            S.shp = await shpWorkbook(all);
+            // 여러 SHP 가 들어 있으면 이 레이어 이름과 비슷한 것부터
+            const want = { leak: /누수/, unused: /불용/, netfix: /보완/, bvalve: /경계/ }[S.k];
+            S.ss = S.shp.SheetNames.find(n => want.test(n)) || S.shp.SheetNames[0];
+        }
+        S.mode = S.xl && S.shp ? 'join' : S.xl ? 'xl' : 'shp';
+        S.rest = true;
+        if (S.mode === 'join') { const g = guessKey(xlTable(S), shpTable(S)); S.kx = g.kx; S.ks = g.ks; if (g.kx < 0) S.mode = 'xl'; }
+    }
+    function showImportMapping() {
+        const S = impS, k = S.k, K = KINDS[k], step = $('nmImpStep');
         if (!step) return;
-        const sheetName = (step.dataset.sheet && wb.SheetNames.includes(step.dataset.sheet)) ? step.dataset.sheet : wb.SheetNames[0];
-        const headRow = parseInt(step.dataset.head || '1', 10);
-        const aoa = XLSX.utils.sheet_to_json(wb.Sheets[sheetName], { header: 1, defval: '', raw: true });
-        const headers = (aoa[headRow - 1] || []).map((h, i) => cellText(h) || `열${i + 1}`);
-        const rows = aoa.slice(headRow).filter(r => r.some(c => cellText(c)));
-        const colSel = (id, sel) => `<select class="svm-input nm-imp-col" id="${id}"><option value="-1">(없음)</option>${headers.map((h, i) => `<option value="${i}" ${i === sel ? 'selected' : ''}>${esc(h)}</option>`).join('')}</select>`;
+        const J = S.mode === 'join' ? joinTables(S) : null;
+        const { headers, rows } = J || (S.mode === 'xl' ? xlTable(S) : shpTable(S));
+        const shp = S.mode === 'shp' ? S.shp.__shp[S.ss] : null, shpI = S.mode === 'xl' ? null : S.shp.__shp[S.ss];
+        // 같은 표에서 고른 칸은 다시 그려도 그대로 (사진 폴더를 나중에 고를 때)
+        const tk = [S.sig, S.mode, S.xs, S.xh, S.ss].join('|'), keep = S.sel && S.sel.tk === tk ? S.sel.v : {};
+        const selOf = (id, g) => { const v = keep[id]; return v !== undefined ? parseInt(v, 10) : g; };
+        const colSel = (id, sel) => { const v = selOf(id, sel); return `<select class="svm-input nm-imp-col" id="${id}"><option value="-1">(없음)</option>${headers.map((h, i) => `<option value="${i}" ${i === v ? 'selected' : ''}>${esc(h)}</option>`).join('')}</select>`; };
         const findH = (kws) => headers.findIndex(h => kws.some(kw => String(h).toUpperCase().replace(/\s/g, '').includes(kw)));
         const latI = findH(['위도', 'LAT']), lngI = findH(['경도', 'LON', 'LNG']), xI = findH(['X좌표', 'X']), yI = findH(['Y좌표', 'Y']);
-        const stI = findH(['STATUS', '상태', '오탐유무', '정비유무', '반영여부', '복구여부', '처리', '진행']);
-        const wktI = findH(['WKT', '도형']);
-        const shp = wb.__shp ? wb.__shp[sheetName] : null;
+        const wktI = J ? headers.length - 1 : findH(['WKT', '도형']);
         const exact = (nm) => headers.findIndex(h => String(h).trim().toUpperCase() === nm);
         const recI = exact('REC_ID'), mngI = exact('MNG_NO') >= 0 ? exact('MNG_NO') : (recI >= 0 ? exact('관리번호') : -1);
         const addrFd = K.fields.find(x => x.auto === 'addr');
         const addrGuess = addrFd ? guessCol(headers, addrFd) : -1;
         // 주소 열이 없거나 절반 넘게 비었으면 '위치로 주소 찾기'를 미리 켬
         const addrOn = addrGuess < 0 || rows.filter(r => !cellText(r[addrGuess])).length > rows.length / 2;
-        const phSl = (K.photos && impPhotos && impPhotos.size) ? phSlotsOf(K) : [];
+        const hasFiles = !!(S.photos && S.photos.size);
+        // 사진 칸 하나에 엑셀 열이 여러 개일 수 있음 (원경·근경, 누수복구1~6)
         const phGuess = (sl) => {
-            const j0 = headers.findIndex(h => String(h).trim() === phFieldName(sl)); if (j0 >= 0) return j0;
+            const j0 = headers.findIndex(h => String(h).trim() === phFieldName(sl)); if (j0 >= 0) return [j0];
             const w0 = String(sl.t).replace(/\(.*?\)/g, '').trim().split(/\s+/)[0].replace(/사진$/, '');
-            return headers.findIndex(h => { const t = String(h).replace(/\s/g, ''); if (!t.includes('사진') && !/위치도|원경|근경/.test(t)) return false; const u = t.replace(/사진|[():\-_]/g, ''); return u && (u.includes(w0) || w0.includes(u)); });
+            const re = sl.re || (sl.k === 'b' ? /보완전|정비전|위치도/ : sl.k === 'a' ? /보완후|정비후/ : null);
+            return headers.map((h, i) => { const t = String(h).replace(/\s/g, ''); if (re && re.test(t)) return i; if (!t.includes('사진')) return -1; const u = t.replace(/사진|[():\-_\d]/g, ''); return u && (u.includes(w0) || w0.includes(u)) ? i : -1; }).filter(i => i >= 0);
         };
-        const defLoc = shp ? (shp.raw ? 'tm' : 'none') : latI >= 0 && lngI >= 0 ? 'latlng' : (xI >= 0 && yI >= 0 ? 'tm' : (guessCol(headers, { k: 'ref' }) >= 0 ? 'ftr' : 'addr'));
-        const shpNote = shp ? (() => {
-            const c = shp.cnt, parts = [c.pt ? `점 ${c.pt}` : '', c.ln ? `선 ${c.ln}` : '', c.pg ? `면 ${c.pg}(테두리를 선으로)` : '', c.none ? `모양 없음 ${c.none}` : ''].filter(Boolean).join(' · ');
-            return `<div class="svm-note nm-imp-shp"><b>SHP</b> ${esc(sheetName)} · ${parts}${c.multi ? ` · 여러 토막 선 ${c.multi}개는 한 선으로 이어 붙임` : ''}<br>좌표계: ${esc(shp.crs)}${shp.raw ? ' → 아래 \'위치 찾기\'에서 TM 원점을 고르세요(김해 GIS 는 동부원점 5187)' : ''}${shp.noDbf ? '<br>속성 파일(.dbf)이 없어 모양만 가져옵니다.' : ` · 글자 ${esc(shp.enc === 'utf-8' ? 'UTF-8' : 'EUC-KR')}`}</div>`;
+        const phSl = K.photos && (hasFiles || phSlotsOf(K).some(sl => phGuess(sl).length)) ? phSlotsOf(K) : [];
+        const nasOn = !!(NP() && (NP().cfg().root || NP().folderName(k)));
+        const phMode = (() => { const v = keep.nmImpPhM || (nasOn || !hasFiles ? 'nas' : 'cloud'); return v === 'cloud' && !hasFiles ? 'nas' : v; })();
+        const phCols = phSl.map(sl => { const g = phGuess(sl); return { sl, ids: (g.length ? g : [-1]).map((c, i) => ({ id: `nmImpP_${sl.k}_${i}`, c })) }; });
+        const defLoc = J ? (xI >= 0 && yI >= 0 ? 'tm' : 'none') : shp ? (shp.raw ? 'tm' : 'none') : latI >= 0 && lngI >= 0 ? 'latlng' : (xI >= 0 && yI >= 0 ? 'tm' : (guessCol(headers, { k: 'ref' }) >= 0 ? 'ftr' : 'addr'));
+        const shpNote = shpI ? (() => {
+            const c = shpI.cnt, parts = [c.pt ? `점 ${c.pt}` : '', c.ln ? `선 ${c.ln}` : '', c.pg ? `면 ${c.pg}(테두리를 선으로)` : '', c.none ? `모양 없음 ${c.none}` : ''].filter(Boolean).join(' · ');
+            return `<div class="svm-note nm-imp-shp"><b>SHP</b> ${esc(S.ss)} · ${parts}${c.multi ? ` · 여러 토막 선 ${c.multi}개는 한 선으로 이어 붙임` : ''}<br>좌표계: ${esc(shpI.crs)}${shpI.raw ? ' → 아래 \'위치 찾기\'에서 TM 원점을 고르세요(김해 GIS 는 동부원점 5187)' : ''}${shpI.noDbf ? '<br>속성 파일(.dbf)이 없어 모양만 가져옵니다.' : ` · 글자 ${esc(shpI.enc === 'utf-8' ? 'UTF-8' : 'EUC-KR')}`}</div>`;
         })() : '';
+        const opts = (hs, v) => `<option value="-1">(고르기)</option>${hs.map((h, i) => `<option value="${i}" ${i === v ? 'selected' : ''}>${esc(h)}</option>`).join('')}`;
+        const L = (v) => { const el = $('nmImpLoc'); return keep.nmImpLoc || v; };
+        const loc = L(defLoc);
         step.innerHTML = `
-            <div class="svm-row"><span class="svm-lbl">${shp ? 'SHP' : '시트'}</span><select class="svm-input" id="nmImpSheet">${wb.SheetNames.map(s => `<option ${s === sheetName ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select>
-                <span class="svm-lbl" style="flex-basis:60px;${shp ? 'display:none' : ''}">제목줄</span><input class="svm-input" id="nmImpHead" type="number" min="1" value="${headRow}" style="width:70px;${shp ? 'display:none' : ''}"></div>
+            ${S.xl && S.shp ? `<div class="svm-row"><span class="svm-lbl">넣는 방법</span><select class="svm-input" id="nmImpMode"><option value="join" ${S.mode === 'join' ? 'selected' : ''}>엑셀 + SHP 합치기 (번호로 맞춤)</option><option value="xl" ${S.mode === 'xl' ? 'selected' : ''}>엑셀만</option><option value="shp" ${S.mode === 'shp' ? 'selected' : ''}>SHP 만</option></select></div>` : ''}
+            ${S.mode !== 'shp' ? `<div class="svm-row"><span class="svm-lbl">엑셀 시트</span><select class="svm-input" id="nmImpSheet">${S.xl.SheetNames.map(s => `<option ${s === S.xs ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select>
+                <span class="svm-lbl" style="flex-basis:46px">제목줄</span><input class="svm-input" id="nmImpHead" type="number" min="1" value="${S.xh}" style="width:62px"></div>` : ''}
+            ${S.mode !== 'xl' ? `<div class="svm-row"><span class="svm-lbl">SHP</span><select class="svm-input" id="nmImpShp">${S.shp.SheetNames.map(s => `<option ${s === S.ss ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select></div>` : ''}
             ${shpNote}
-            <div class="svm-note">${esc(fileName)} · 자료 ${rows.length}${shp ? '개' : '줄'}. 양식 항목마다 ${shp ? 'SHP 속성(필드)' : '엑셀의 어느 열'}인지 고르세요(이름이 비슷한 것은 미리 골라 두었습니다).</div>
+            ${J ? `<div class="svm-row"><span class="svm-lbl">번호 맞추기</span><select class="svm-input" id="nmImpKx" title="엑셀 열">${opts(J.X.headers, S.kx)}</select><b>=</b><select class="svm-input" id="nmImpKs" title="SHP 필드">${opts(J.T.headers.slice(0, -1), S.ks)}</select></div>
+                <div class="svm-note nm-imp-join ${J.hit === J.X.rows.length ? 'ok' : 'warn'}">엑셀 ${J.X.rows.length}줄 가운데 <b>${J.hit}줄</b>의 위치를 SHP 에서 찾았습니다.${J.X.rows.length - J.hit ? ` 못 찾은 ${J.X.rows.length - J.hit}줄은 ${defLoc === 'tm' ? '엑셀 좌표로 찾거나 ' : ''}위치 없이 들어갑니다.` : ''}
+                ${J.left ? `<label class="nm-imp-chk"><input type="checkbox" id="nmImpRest" ${S.rest ? 'checked' : ''}> 엑셀에 없는 SHP 객체 ${J.left}개도 넣기</label>` : ''}</div>`
+            : S.xl && S.shp && S.mode === 'xl' && S.kx < 0 ? '<div class="svm-note nm-imp-join warn">엑셀과 SHP 에서 서로 맞는 번호 칸을 찾지 못해 엑셀만 골라 두었습니다. 번호 칸이 있으면 \'합치기\'를 고르고 직접 정해 주세요.</div>' : ''}
+            <div class="svm-note">자료 <b>${rows.length}건</b>. 양식 항목마다 ${shp ? 'SHP 속성(필드)' : '엑셀의 어느 열'}인지 확인하세요(이름이 비슷한 것은 미리 골라 두었습니다).</div>
             <div class="nm-imp-grid">${K.fields.map(fd => `<span>${esc(fd.l)}</span>${colSel('nmImpC_' + fd.k, guessCol(headers, fd))}`).join('')}
-                <span>상태</span>${colSel('nmImpC__st', stI)}</div>
+                <span>상태</span>${colSel('nmImpC__st', stCol(headers))}</div>
             <div class="svm-note">상태 열의 글자가 ${K.status.map(x => `'${esc(x.n)}'`).join('·')} 중 하나이면 그대로, '완료'가 들어 있으면 ${esc((K.status.find(x => x.k === 'done') || K.status[0]).n)}, 그 밖에는 ${esc(K.status[0].n)}(으)로 넣습니다.</div>
             <div class="svm-row"><span class="svm-lbl">위치 찾기</span><select class="svm-input" id="nmImpLoc">
-                <option value="latlng" ${defLoc === 'latlng' ? 'selected' : ''}>위도·경도 열</option>
-                <option value="tm" ${defLoc === 'tm' ? 'selected' : ''}>X·Y 좌표 열 (TM 동부원점 EPSG:5187)</option>
-                <option value="tm5186">X·Y 좌표 열 (TM 중부원점 EPSG:5186)</option>
-                <option value="ftr" ${defLoc === 'ftr' ? 'selected' : ''}>관리번호로 관로·밸브 찾기</option>
-                <option value="addr" ${defLoc === 'addr' ? 'selected' : ''}>주소로 찾기 (부과 수용가 주소와 같은 곳)</option>
-                <option value="none" ${defLoc === 'none' ? 'selected' : ''}>${shp ? 'SHP 모양만 (모양 없는 것은 위치 없이)' : '위치 없이 가져오기 (나중에 지정)'}</option></select></div>
+                <option value="latlng" ${loc === 'latlng' ? 'selected' : ''}>위도·경도 열</option>
+                <option value="tm" ${loc === 'tm' ? 'selected' : ''}>X·Y 좌표 열 (TM 동부원점 EPSG:5187)</option>
+                <option value="tm5186" ${loc === 'tm5186' ? 'selected' : ''}>X·Y 좌표 열 (TM 중부원점 EPSG:5186)</option>
+                <option value="ftr" ${loc === 'ftr' ? 'selected' : ''}>관리번호로 관로·밸브 찾기</option>
+                <option value="addr" ${loc === 'addr' ? 'selected' : ''}>주소로 찾기 (부과 수용가 주소와 같은 곳)</option>
+                <option value="none" ${loc === 'none' ? 'selected' : ''}>${shpI ? 'SHP 모양만 (모양 없는 것은 위치 없이)' : '위치 없이 가져오기 (나중에 지정)'}</option></select></div>
             <div class="nm-imp-grid" id="nmImpXY">
                 <span>위도 / X</span>${colSel('nmImpX', defLoc === 'tm' ? xI : latI)}
                 <span>경도 / Y</span>${colSel('nmImpY', defLoc === 'tm' ? yI : lngI)}
                 <span>도형 (WKT)</span>${colSel('nmImpW', wktI)}
             </div>
-            <div class="svm-note">도형 열(WKT: POINT·LINESTRING, 위경도 또는 위에서 고른 TM)에 값이 있는 줄은 그 모양(선 포함)으로 넣고, 없는 줄은 위의 방법으로 찾습니다. 위치를 찾지 못한 줄도 '위치 없음'으로 가져오고, 목록에서 눌러 위치를 지정할 수 있습니다.</div>
-            ${phSl.length ? `<div class="svm-note">zip 안 사진 ${impPhotos.size}장 · 사진 칸마다 파일 이름이 든 열을 고르세요(한 칸에 여러 장이면 ; 로 나눔).</div>
-            <div class="nm-imp-grid">${phSl.map(sl => `<span>사진: ${esc(sl.t)}</span>${colSel('nmImpP_' + sl.k, phGuess(sl))}`).join('')}</div>` : ''}
+            <div class="svm-note">위치를 찾지 못한 줄도 '위치 없음'으로 들어가고, 목록에서 눌러 위치를 지정할 수 있습니다.</div>
+            ${phSl.length ? `<div class="nm-imp-ph"><div class="svm-row"><span class="svm-lbl"><b>사진</b></span><select class="svm-input" id="nmImpPhM">
+                <option value="nas" ${phMode === 'nas' ? 'selected' : ''}>회사 폴더(NAS)에 두고 이름만 저장 (클라우드 용량 안 씀)</option>
+                <option value="cloud" ${phMode === 'cloud' ? 'selected' : ''} ${hasFiles ? '' : 'disabled'}>클라우드에 올리기 (휴대폰에서도 보임)${hasFiles ? '' : ' - 사진 폴더를 먼저 고르세요'}</option>
+                <option value="off" ${phMode === 'off' ? 'selected' : ''}>사진은 빼고 글자·위치만</option></select></div>
+                <div class="nm-imp-grid" ${phMode === 'off' ? 'hidden' : ''}>${phCols.map(p => `<span>${esc(p.sl.t)}${p.sl.n > 1 ? ` <small>최대 ${p.sl.n}장</small>` : ''}</span><div class="nm-imp-multi">${p.ids.map(x => colSel(x.id, x.c)).join('')}</div>`).join('')}
+                ${phMode === 'cloud' ? `<span>사진 크기</span><select class="svm-input" id="nmImpPhQ"><option value="1024" ${keep.nmImpPhQ === '800' ? '' : 'selected'}>보통 (긴 변 1,024px · 지금 쓰는 크기)</option><option value="800" ${keep.nmImpPhQ === '800' ? 'selected' : ''}>작게 (긴 변 800px · 용량 약 절반)</option></select>` : ''}</div>
+                <div class="svm-note" id="nmImpPhEst"></div></div>` : ''}
             ${recI >= 0 ? `<label class="nm-imp-chk"><input type="checkbox" id="nmImpUpd" checked> 기록 ID(REC_ID)가 같은 기록은 이 파일 내용(속성·모양·상태)으로 고치기 <span class="nm-imp-sub">이 프로그램에서 내보낸 SHP·엑셀을 고쳐서 다시 넣을 때</span></label>` : ''}
             ${(() => {   // 같은 번호의 기존 기록에 채우기 (예: SHP 로 먼저 넣은 누수 → 엑셀 대장 값 채움)
                 const sf = K.fields.find(x => x.k === 'sno'), sc = sf ? guessCol(headers, sf) : -1;
                 if (sc < 0) return '';
-                const nz = (s) => String(s || '').trim().replace(/\.0+$/, '').replace(/^0+(?=\d)/, '');
-                const ex = new Set(Object.values(data[k] || {}).filter(r => r && !r.deleted && r.f && r.f.sno).map(r => nz(r.f.sno)));
-                const hit = ex.size ? rows.filter(r => ex.has(nz(cellText(r[sc])))).length : 0;
+                const ex = new Set(Object.values(data[k] || {}).filter(r => r && !r.deleted && r.f && r.f.sno).map(r => keyNorm(r.f.sno)));
+                const hit = ex.size ? rows.filter(r => ex.has(keyNorm(r[sc]))).length : 0;
                 return hit ? `<label class="nm-imp-chk"><input type="checkbox" id="nmImpMerge" checked> 같은 ${esc(sf.l.replace(/\s*\(.*$/, ''))}의 기존 기록 ${hit}건은 새로 만들지 않고 이 파일 값으로 채우기 <span class="nm-imp-sub">파일의 빈 칸은 원래 값 그대로, 위치는 그대로, 상태는 파일 값으로</span></label>` : '';
             })()}
             <label class="nm-imp-chk"><input type="checkbox" id="nmImpSkip" checked> 이미 들어 있는 기록(같은 번호, 또는 같은 날짜·위치·내용)은 건너뛰기</label>
             ${addrFd ? `<label class="nm-imp-chk"><input type="checkbox" id="nmImpAddr" ${addrOn ? 'checked' : ''}> ${esc(addrFd.l.replace(/\s*\(.*$/, ''))} 칸이 비어 있으면 위치로 주소(지번) 찾아 채우기 <span class="nm-imp-sub">건당 약 0.1~0.3초</span></label>` : ''}
             <button type="button" class="svm-btn primary" id="nmImpRun"><i class="fa-solid fa-file-import"></i> ${rows.length}건 가져오기</button>
             <div id="nmImpResult" class="svm-note"></div>`;
-        step.dataset.sheet = sheetName;
-        step.dataset.head = String(headRow);
-        $('nmImpSheet').onchange = (e) => { step.dataset.sheet = e.target.value; showImportMapping(k, fileName, wb); };
-        $('nmImpHead').onchange = (e) => { step.dataset.head = String(Math.max(1, parseInt(e.target.value, 10) || 1)); showImportMapping(k, fileName, wb); };
-        $('nmImpRun').onclick = () => runImport(k, fileName, headers, rows, phSl, { recI, mngI, shp });
+        const remember = () => { const v = {}; step.querySelectorAll('.nm-imp-col').forEach(s => { v[s.id] = s.value; }); v.nmImpLoc = $('nmImpLoc').value; if ($('nmImpPhM')) v.nmImpPhM = $('nmImpPhM').value; v.nmImpPhQ = $('nmImpPhQ') ? $('nmImpPhQ').value : keep.nmImpPhQ; S.sel = { tk, v }; };
+        const again = (id, fn) => { const el = $(id); if (el) el.onchange = () => { fn(el); showImportMapping(); }; };
+        const rekey = () => { if (S.mode === 'join') { const g = guessKey(xlTable(S), shpTable(S)); S.kx = g.kx; S.ks = g.ks; } };
+        again('nmImpMode', el => { S.mode = el.value; if (S.kx < 0) rekey(); });
+        again('nmImpSheet', el => { S.xs = el.value; S.xh = bestHead(k, S.xl, S.xs).row; rekey(); });
+        again('nmImpHead', el => { S.xh = Math.max(1, parseInt(el.value, 10) || 1); rekey(); });
+        again('nmImpShp', el => { S.ss = el.value; rekey(); });
+        again('nmImpKx', el => { S.kx = +el.value; });
+        again('nmImpKs', el => { S.ks = +el.value; });
+        again('nmImpRest', el => { S.rest = el.checked; });
+        step.querySelectorAll('.nm-imp-col').forEach(s => s.addEventListener('change', remember));
+        again('nmImpPhM', remember);
+        ['nmImpLoc', 'nmImpPhQ'].forEach(id => { const el = $(id); if (el) el.addEventListener('change', remember); });
+        const phc = () => phCols.map(p => ({ k: p.sl.k, n: p.sl.n, c: p.ids.map(x => parseInt(($(x.id) || {}).value || '-1', 10)).filter(c => c >= 0) }));
+        if (phSl.length && phMode !== 'off') {
+            const est = () => (phMode === 'nas' ? checkNas(k, rows, phc()) : estimatePhotos(S, k, rows, phc()));
+            step.querySelectorAll('.nm-imp-multi select, #nmImpPhQ').forEach(s => s.addEventListener('change', est));
+            est();
+        }
+        $('nmImpRun').onclick = () => runImport(k, S.mode === 'join' ? `${S.label} (엑셀+SHP)` : S.label, headers, rows, phSl.length && phMode === 'cloud' ? phc() : [], { nas: phSl.length && phMode === 'nas' ? phc() : null, recI, mngI, shp, src: J ? '엑셀+SHP' : shp ? 'SHP' : '엑셀' });
+    }
+    // 한 줄의 사진 파일 {b:[],a:[],s:[]} (칸보다 많은 것은 over, 못 찾은 것은 miss)
+    function rowPhotos(row, phc) {
+        const Q = { b: [], a: [], s: [], miss: 0, over: 0 };
+        phc.forEach(p => {
+            const names = p.c.flatMap(c => cellText(row[c]).split(/[;,\n]+/)).map(x => x.trim()).filter(Boolean);
+            names.forEach(nm => { const e = findPhoto(nm); if (!e) { Q.miss++; } else if (Q[p.k].length >= p.n) Q.over++; else Q[p.k].push(e); });
+        });
+        return Q;
+    }
+    // 한 줄에 적힌 사진 이름 {b,a,s} (회사 폴더에 둘 때). 열이 여러 개면 자리를 지킴(원경이 비면 빈 자리)
+    function rowNames(row, phc) {
+        const Q = { b: [], a: [], s: [] };
+        phc.forEach(p => { Q[p.k] = p.c.flatMap(c => { const v = cellText(row[c]).split(/[;,\n]+/).map(x => x.trim()).filter(Boolean); return v.length ? v : ['']; }).slice(0, p.n); });
+        return Q;
+    }
+    async function checkNas(k, rows, phc) {
+        const el = $('nmImpPhEst');
+        if (!el) return;
+        const tk = el._t = {}, names = rows.flatMap(r => { const Q = rowNames(r, phc); return [...Q.b, ...Q.a, ...Q.s].filter(Boolean); });
+        if (!names.length) { el.innerHTML = '사진 이름이 적힌 칸이 없습니다.'; return; }
+        const head = `사진 이름 <b>${names.length.toLocaleString()}개</b>를 기록에 넣습니다. 사진 파일은 회사 폴더에 그대로 둡니다.<br>`, st = NP() ? NP().status(k) : 'off';
+        const btn = (t) => ` <button type="button" class="nm-imp-clr nas" id="nmImpNas">${t}</button>`;
+        if (st !== 'ready') { el.innerHTML = head + (st === 'off' ? '이 기기에서는 사진이 있는지 확인할 수 없습니다. PC 크롬·엣지에서 보입니다.' : '사진 폴더를 연결하면 파일이 있는지 미리 확인합니다. 지금 연결하지 않아도 가져올 수 있습니다.' + btn(st === 'prompt' ? '사진 폴더 열기' : '사진 폴더 연결')); }
+        else {
+            el.innerHTML = head + '회사 폴더에서 찾는 중…';
+            const c = await NP().check(k, names);
+            if (el._t !== tk) return;
+            el.innerHTML = head + (!c ? '<b class="nm-imp-red">회사 폴더를 읽지 못했습니다.</b>' + btn('다시 연결') : `회사 폴더 '${esc(NP().folderName(k))}' 의 사진 ${c.n.toLocaleString()}장에서 <b>${c.hit.toLocaleString()}개</b>를 찾았습니다.${c.miss.length ? ` <b class="nm-imp-red">못 찾음 ${c.miss.length.toLocaleString()}개</b> (예: ${c.miss.slice(0, 3).map(esc).join(', ')}) - 나중에 폴더에 넣으면 보입니다.` : ''}${c.dup ? `<br>같은 이름의 파일이 여러 폴더에 있는 것 ${c.dup}개는 첫 번째 것을 씁니다.` : ''}`);
+        }
+        const b = $('nmImpNas'); if (b) b.onclick = async () => { await NP().open(k); checkNas(k, rows, phc); };
+    }
+    // 올릴 사진 수와 용량 어림: 고르게 뽑은 6장을 실제로 줄여 봄
+    async function estimatePhotos(S, k, rows, phc) {
+        const el = $('nmImpPhEst');
+        if (!el) return;
+        const tk = el._t = {}, q = $('nmImpPhQ').value;
+        let n = 0, miss = 0, over = 0; const all = [];
+        rows.forEach(r => { const Q = rowPhotos(r, phc); miss += Q.miss; over += Q.over; ['b', 'a', 's'].forEach(s => { n += Q[s].length; all.push(...Q[s]); }); });
+        if (!n) { el.innerHTML = `엑셀 칸에 적힌 이름과 맞는 사진이 없습니다${miss ? ` (이름 ${miss}개, 같은 이름의 파일을 찾지 못함)` : ''}.`; return; }
+        el.textContent = `맞는 사진 ${n.toLocaleString()}장 · 용량을 재는 중…`;
+        const smp = [...new Set([0, 1, 2, 3, 4, 5].map(i => all[Math.floor(i * (all.length - 1) / 5)]))];
+        let sum = 0, c = 0;
+        for (const e of smp) { try { sum += (await compressImg(new Blob([await e.ab()]), +q)).length; c++; } catch (er) {} if (el._t !== tk) return; }
+        const mb = c ? sum / c * n / 1e6 : n * PH_MB;
+        const have = Object.keys(KINDS).reduce((a, x) => a + phTotal(x), 0) * PH_MB;
+        el.innerHTML = `맞는 사진 <b>${n.toLocaleString()}장</b>${miss ? ` · 파일 없음 ${miss}개` : ''}${over ? ` · 양식 칸보다 많아 빼는 사진 ${over}장` : ''}<br>줄여서 올리면 약 <b>${mbText(mb)}</b> (무료 저장 공간 1GB 의 ${(mb / 10).toFixed(mb < 100 ? 1 : 0)}%)${have >= 1 ? ` · 관망관리에 이미 있는 사진 약 ${mbText(have)}` : ''}${mb + have > 600 ? '<br><b class="nm-imp-red">용량이 커서 권하지 않습니다. 사진 크기를 [작게]로 하거나 꼭 필요한 칸만 고르세요.</b>' : ''}`;
+    }
+    let phBusy = false;
+    window.addEventListener('beforeunload', (e) => { if (phBusy) { e.preventDefault(); e.returnValue = ''; } });
+    // 사진 올리기: items = [기록 ID, async () => {b,a,s}(dataURL)]. 사진과 장수(ph)를 한 번에 써서, 끊겨도 올라간 것만 장수에 남고 다시 가져오면 이어짐
+    async function putPhotos(k, items, say) {
+        const db = getDb(), st = { done: 0, n: 0, miss: 0, err: 0, stop: false };
+        phBusy = true;
+        let batch = {}, size = 0, ids = [], cnt = 0, bad = 0;
+        const flush = async () => {
+            if (!ids.length) return;
+            let ok = !db;
+            for (let t = 0; db && !ok && t < 3; t++) {   // 잠깐 끊긴 것은 다시 해 봄
+                if (t) await new Promise(r => setTimeout(r, 1500 * t));
+                try { await Promise.race([db.ref().update(batch), new Promise((_, rj) => setTimeout(() => rj(new Error('timeout')), 90000))]); ok = true; } catch (e) { console.warn('[NetManage] 사진 저장 실패', e); if (/timeout|permission/i.test(String((e && (e.code || e.message)) || e))) break; }
+            }
+            if (ok) { st.done += ids.length; st.n += cnt; bad = 0; ids.forEach(([id, ph]) => { if (data[k][id]) data[k][id].ph = ph; photoCache.delete(id); }); } else { st.err += ids.length; bad++; }
+            batch = {}; size = 0; ids = []; cnt = 0;
+        };
+        try {
+            for (let q = 0; q < items.length && !st.stop && bad < 2; q++) {
+                const [id, get] = items[q];
+                const P = await get(st), old = (data[k][id] || {}).ph || {}, ph = { b: old.b || 0, a: old.a || 0, s: old.s || 0, t: new Date().toISOString() };
+                ['b', 'a', 's'].forEach(s => { if (!P[s] || !P[s].length) return; batch[`${PHOTO_PATH}/${id}/${s}`] = P[s]; ph[s] = P[s].length; cnt += P[s].length; size += P[s].reduce((a, u) => a + u.length, 0); });
+                batch[`${PATH}/${k}/${id}/ph`] = ph;
+                ids.push([id, ph]);
+                if (size > 4e6 || ids.length >= 10) await flush();
+                if (say) say(q + 1, items.length, st);
+            }
+            await flush();
+        } finally { phBusy = false; }
+        st.left = items.length - st.done;
+        return st;
+    }
+
+    // ───────────────────────── 레이어 기록 모두 지우기 · 되살리기 (2026-12-27 사용자 요청: 예전 자료를 클라우드에서 지우고 최신 파일로 바꾸기) ─────────────────────────
+    // 관리자만. 먼저 백업 zip(기록 + 사진 원래 내용 그대로)을 PC 로 받고, 기록과 사진을 40건씩 함께 지움(중간에 끊겨도 짝이 맞음). 이력(history)은 남김.
+    async function loadPhotosStrict(id) {
+        for (let t = 0; ; t++) {
+            try {
+                const snap = await Promise.race([getDb().ref(PHOTO_PATH + '/' + id).once('value'), new Promise((_, rj) => setTimeout(() => rj(new Error('timeout')), 30000))]);
+                const v = snap.val() || {}, arr = (x) => (Array.isArray(x) ? x : Object.values(x || {})).filter(u => typeof u === 'string' && u);
+                return { b: arr(v.b), a: arr(v.a), s: arr(v.s) };
+            } catch (e) { if (t >= 2) throw e; }
+        }
+    }
+    async function backupZip(k, say) {
+        const K = KINDS[k], recs = data[k] || {}, ids = Object.keys(recs), zip = new JSZip(), photos = {};
+        let n = 0;
+        const withPh = ids.filter(id => recs[id].ph && (recs[id].ph.b || recs[id].ph.a || recs[id].ph.s));
+        await runPool(withPh.map(id => async () => {
+            const P = await loadPhotosStrict(id), o = {};
+            ['b', 'a', 's'].forEach(s => { o[s] = P[s].map((u, i) => { const m = /^data:([^;]+);base64,(.*)$/.exec(u); if (!m) return u; const f = `사진/${String(recs[id].no || id).replace(/[\\/:*?"<>|]/g, '_')}_${id}_${s}${i + 1}.${m[1] === 'image/png' ? 'png' : m[1] === 'image/webp' ? 'webp' : 'jpg'}`; zip.file(f, m[2], { base64: true, compression: 'STORE' }); n++; return f; }); });
+            photos[id] = o;
+        }), 4, (d, t) => say(`사진 받는 중… ${d}/${t}건`));
+        if (Object.keys(photos).length !== withPh.length) throw new Error('사진을 모두 받지 못했습니다');
+        const at = new Date();
+        zip.file('nm_backup.json', JSON.stringify({ v: 1, kind: k, name: K.name, at: at.toISOString(), n: ids.length, photoN: n, records: recs, photos }), { compression: 'DEFLATE' });
+        zip.file('읽어보기.txt', `\uFEFF${K.name} 백업 (${ids.length}건 · 사진 ${n}장)\r\n\r\n되살리기: 5.관망관리 → [가져오기]에서 이 zip 을 그대로 고르면 됩니다.\r\nnm_backup.json 과 사진 폴더의 이름은 바꾸지 마세요.\r\n`);
+        say('zip 만드는 중…');
+        const blob = await zip.generateAsync({ type: 'blob', streamFiles: true });
+        const p2 = (x) => String(x).padStart(2, '0'), name = `${K.name}_백업_${today().replace(/-/g, '')}_${p2(at.getHours())}${p2(at.getMinutes())}.zip`;
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob); a.download = name;
+        document.body.appendChild(a); a.click();
+        setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 60000);
+        return { name, n, size: blob.size };
+    }
+    async function openClear(k) {
+        const K = KINDS[k];
+        if (!isAdminUser()) { alert('모두 지우기는 관리자만 할 수 있습니다.'); return; }
+        openModal(`${K.name} 모두 지우기`, '<div class="svm-note" id="nmClr">클라우드 기록을 받는 중…</div>', [{ label: '닫기' }]);
+        const got = await need(15000), box = $('nmClr');
+        if (!box) return;
+        if (!got && getDb()) { box.textContent = '클라우드 기록을 받지 못했습니다. 인터넷 연결을 확인하고 다시 열어 주세요.'; return; }
+        const ids = Object.keys(data[k] || {}), live = records(k), ph = phTotal(k), ap = live.filter(r => r.applied).length;
+        if (!ids.length) { box.innerHTML = `${esc(K.name)}에 지울 기록이 없습니다.`; return; }
+        const cnt = K.status.map(s => [s.n, live.filter(r => stKey(k, r) === s.k).length]).filter(x => x[1]).map(x => `${esc(x[0])} ${x[1]}`).join(' · ');
+        box.outerHTML = `<div id="nmClr"><div class="nm-clr-big"><b>${esc(K.name)} ${live.length}건</b>${cnt ? ` (${cnt})` : ''}${ids.length > live.length ? ` · 삭제 표시된 ${ids.length - live.length}건` : ''}<br>사진 ${ph.toLocaleString()}장${ph ? ` (약 ${mbText(ph * PH_MB)})` : ''}</div>
+            <div class="svm-note">클라우드에서 지워져 <b>모든 직원 화면에서 사라집니다.</b> 다른 관리 레이어와 관망도(관로·밸브)는 그대로입니다.${ap ? `<br>이 중 ${ap}건은 관망도에 이미 반영했습니다. 반영된 값은 관망도에 남습니다.` : ''}</div>
+            <label class="nm-imp-chk"><input type="checkbox" id="nmClrBak" checked> <b>지우기 전에 백업 zip 을 PC 로 받기</b> <span class="nm-imp-sub">되돌리려면 이 파일이 필요합니다. [가져오기]에 넣으면 사진까지 그대로 되살아납니다</span></label>
+            <div class="svm-row"><span class="svm-lbl">확인</span><input class="svm-input" id="nmClrTxt" placeholder="지우려면 '지우기' 라고 적으세요" autocomplete="off"></div>
+            <button type="button" class="svm-btn danger" id="nmClrRun" disabled><i class="fa-solid fa-trash"></i> ${ids.length}건 모두 지우기</button>
+            <div class="svm-note" id="nmClrMsg"></div></div>`;
+        const run = $('nmClrRun'), txt = $('nmClrTxt'), msg = (t) => { const m = $('nmClrMsg'); if (m) m.innerHTML = t; };
+        txt.oninput = () => { run.disabled = txt.value.trim() !== '지우기'; };
+        run.onclick = async () => {
+            const by = askName('지우기');
+            if (!by) return;
+            run.disabled = txt.disabled = true;
+            let bak = null;
+            if ($('nmClrBak').checked) {
+                try { bak = await backupZip(k, (t) => msg(esc(t))); } catch (e) { console.warn('[NetManage] 백업 실패', e); msg('<b class="nm-imp-red">백업을 다 받지 못해 지우지 않았습니다.</b> 인터넷 연결을 확인하고 다시 해 주세요.'); run.disabled = txt.disabled = false; return; }
+                if (!confirm(`백업 파일을 내려받았습니다.\n${bak.name} (${mbText(bak.size / 1e6)}, 사진 ${bak.n}장)\n\n다운로드 폴더에 파일이 있는지 확인한 뒤 [확인]을 누르면 ${K.name} ${ids.length}건을 지웁니다.`)) { msg('지우지 않았습니다. 백업 파일은 받아 두었습니다.'); run.disabled = txt.disabled = false; return; }
+            }
+            let done = 0, res = 'ok';
+            for (let i = 0; i < ids.length && (res === 'ok' || res === 'local'); i += 40) {
+                const u = {}, part = ids.slice(i, i + 40);
+                part.forEach(id => { u[`${PATH}/${k}/${id}`] = null; u[`${PHOTO_PATH}/${id}`] = null; });
+                if (i + 40 >= ids.length) u[`${BASE}/recent/${newKey('CLEAR')}`] = { fid: 'CLEAR', at: new Date().toISOString(), by, layer: K.name, code: '', summary: `전체 삭제 ${ids.length}건${ph ? ` (사진 ${ph}장)` : ''}` };
+                res = await writeUpdates(u, 30000);
+                if (res === 'ok' || res === 'local') { part.forEach(id => { delete data[k][id]; photoCache.delete(id); }); done += part.length; msg(`지우는 중… ${done}/${ids.length}건`); }
+            }
+            selectedId = null; saveCache(); refreshAll();
+            if (document.querySelector('#facilityDetailContent[data-owner^="nm:"]') && typeof window.closeSidePanel === 'function') window.closeSidePanel();
+            if (done < ids.length) { msg(`<b class="nm-imp-red">${done}건을 지우고 멈췄습니다 (남은 기록 ${ids.length - done}건).</b> 인터넷 연결이나 권한을 확인하고 창을 다시 열어 이어서 지워 주세요.`); return; }
+            msg(`<b>${done}건을 지웠습니다.</b>${bak ? ` 백업: ${esc(bak.name)}` : ''}<br><button type="button" class="svm-btn primary" id="nmClrNext"><i class="fa-solid fa-file-import"></i> 최신 파일 올리기</button>`);
+            $('nmClrNext').onclick = () => openImport(k);
+        };
+    }
+    // 클라우드 사진을 회사 폴더로 옮기기 (2026-12-28): 폴더에 쓰고 다시 읽어 확인한 것만 클라우드에서 지움
+    function openMovePhotos() {
+        const ks = Object.keys(KINDS).filter(k => KINDS[k].photos && NP() && NP().isOwner(k) && NP().status(k) === 'ready');
+        if (!ks.length) { alert('폴더가 연결된 레이어 가운데 옮길 권한이 있는 것이 없습니다 (관리자 또는 담당자).'); return; }
+        const thisY = String(new Date().getFullYear()), yOf = (r) => String((r.f || {}).date || r.createdAt || '').slice(0, 4) || '날짜 없음';
+        openModal('클라우드 사진을 회사 폴더로 옮기기', `<div class="svm-note">고른 기록의 사진을 회사 폴더에 저장하고, 제대로 저장됐는지 확인한 뒤 클라우드에서 지웁니다. 대장에서는 그대로 보이지만 <b>휴대폰에서는 보이지 않게 됩니다.</b></div>
+            <div class="svm-row"><span class="svm-lbl">레이어</span><select class="svm-input" id="nmMvK">${ks.map(k => `<option value="${k}" ${k === activeLayer ? 'selected' : ''}>${esc(KINDS[k].name)}</option>`).join('')}</select></div>
+            <div id="nmMvY"></div><label class="nm-imp-chk"><input type="checkbox" id="nmMvDone" checked> 처리가 끝난 것만 <span class="nm-imp-sub" id="nmMvSt"></span></label>
+            <div class="nm-imp-now" id="nmMvN"></div>
+            <button type="button" class="svm-btn primary" id="nmMvRun"><i class="fa-solid fa-right-left"></i> 옮기기</button> <button type="button" class="svm-btn" id="nmMvStop" hidden>멈추기</button><div class="svm-note" id="nmMvMsg"></div>`, [{ label: '닫기' }]);
+        const cur = () => $('nmMvK').value, all = () => records(cur()).filter(hasPh);
+        const list = () => { const ys = new Set([...document.querySelectorAll('#nmMvY input:checked')].map(x => x.value)), d = $('nmMvDone').checked; return all().filter(r => ys.has(yOf(r)) && (!d || !['todo', 'hold', 'check'].includes(stKey(cur(), r)))); };
+        const count = () => { const l = list(), n = l.reduce((a, r) => a + (r.ph.b || 0) + (r.ph.a || 0) + (r.ph.s || 0), 0); $('nmMvN').innerHTML = `옮길 기록 <b>${l.length}건</b> · 사진 ${n.toLocaleString()}장 (약 ${mbText(n * PH_MB)})`; $('nmMvRun').disabled = !l.length; };
+        const years = () => {
+            const c = {}; all().forEach(r => { c[yOf(r)] = (c[yOf(r)] || 0) + 1; });
+            $('nmMvY').innerHTML = `<div class="nas-years">${Object.keys(c).sort().map(y => `<label class="nm-imp-chk"><input type="checkbox" value="${esc(y)}" ${y < thisY ? 'checked' : ''}> ${esc(y)}${/^\d/.test(y) ? '년' : ''} ${c[y]}건</label>`).join('') || '클라우드에 사진이 있는 기록이 없습니다.'}</div>`;
+            $('nmMvSt').textContent = KINDS[cur()].status.filter(s => !['todo', 'hold', 'check'].includes(s.k)).map(s => s.n).join('·');
+            document.querySelectorAll('#nmMvY input').forEach(x => x.onchange = count);
+            count();
+        };
+        $('nmMvK').onchange = years; $('nmMvDone').onchange = count; years();
+        $('nmMvRun').onclick = async () => {
+            const k = cur(), K = KINDS[k], l = list(), msg = (t) => { const m = $('nmMvMsg'); if (m) m.innerHTML = t; };
+            if (!await NP().allowWrite(k)) { msg('폴더에 저장하도록 허용해 주세요. NAS 에서 이 계정에 [읽기 쓰기] 권한도 있어야 합니다.'); return; }
+            if (!confirm(`${K.name} ${l.length}건의 사진을 회사 폴더로 옮기고 클라우드에서 지울까요?\n옮긴 뒤에는 휴대폰에서 보이지 않습니다.`)) return;
+            const by = askName('옮기기');
+            if (!by) return;
+            let stop = false, done = 0, n = 0, err = '', skip = 0;
+            const sb = $('nmMvStop'); sb.hidden = false; sb.onclick = () => { stop = true; sb.disabled = true; };
+            $('nmMvRun').disabled = true; phBusy = true;
+            try {
+                for (const r of l) {
+                    if (stop) break;
+                    const raw = data[k][r.id], was = JSON.stringify(raw), P = await loadPhotosStrict(r.id), pf = { b: pfOf(raw, 'b'), a: pfOf(raw, 'a'), s: pfOf(raw, 's') };
+                    let c = 0;
+                    for (const s of ['b', 'a', 's']) for (let i = 0; i < P[s].length; i++) {
+                        const m = /^data:image\/(\w+);base64,(.*)$/.exec(P[s][i]);
+                        if (!m) throw new Error('사진 형식을 알 수 없습니다 (' + r.no + ')');
+                        const bin = atob(m[2]), u8 = Uint8Array.from(bin, x => x.charCodeAt(0));
+                        const p = await NP().save(k, nasPhotoPath(k, raw, s, i, m[1]), u8);
+                        const h = pf[s].indexOf(''); if (h >= 0) pf[s][h] = p; else pf[s].push(p);
+                        c++;
+                    }
+                    if (!c || JSON.stringify(data[k][r.id]) !== was) { skip++; continue; }      // 그새 누가 고친 기록은 그대로 둠
+                    const now = new Date().toISOString(), ph = { b: 0, a: 0, s: 0 }, np = pfPack(pf), u = {};
+                    u[`${PATH}/${k}/${r.id}/pf`] = np; u[`${PATH}/${k}/${r.id}/ph`] = ph; u[`${PHOTO_PATH}/${r.id}`] = null;
+                    u[`${BASE}/history/${r.id}/${newKey(r.id)}`] = { at: now, by, layer: K.name, code: r.no || '', manage: k, created: false, changes: { pf: { from: '클라우드', to: `회사 폴더 ${c}장` } }, memo: '', photos: 0 };
+                    const res = await writeUpdates(u, 30000);
+                    if (res !== 'ok') throw new Error('클라우드에 저장하지 못했습니다');
+                    if (data[k][r.id]) { data[k][r.id].pf = np; data[k][r.id].ph = ph; }
+                    photoCache.delete(r.id); done++; n += c;
+                    msg(`옮기는 중… ${done}/${l.length}건 (사진 ${n}장)`);
+                }
+            } catch (e) { console.warn('[NetManage] 사진 옮기기 실패', e); err = (e && e.name === 'NotAllowedError' ? '폴더에 쓸 수 없습니다 (NAS 의 [읽기 쓰기] 권한을 확인하세요)' : (e && e.message) || String(e)); }
+            phBusy = false;
+            if (done) await writeUpdates({ [`${BASE}/recent/${newKey('MOVE')}`]: { fid: 'MOVE', at: new Date().toISOString(), by, layer: K.name, code: '', summary: `클라우드 사진 ${n}장을 회사 폴더로 옮김 (${done}건)` } });
+            saveCache(); refreshAll();
+            if (!$('nmMvY')) return;
+            sb.hidden = true; sb.disabled = false; years();
+            msg(`<b>${done}건 · 사진 ${n}장을 옮겼습니다.</b>${skip ? ` 그새 바뀐 기록 ${skip}건은 그대로 두었습니다.` : ''}${err ? `<br><b class="nm-imp-red">멈췄습니다: ${esc(err)}</b> 옮기지 못한 사진은 클라우드에 그대로 있습니다.` : stop ? ' 멈췄습니다. 나머지는 클라우드에 그대로 있습니다.' : ''}`);
+        };
+    }
+    async function showRestore(S) {
+        const step = $('nmImpStep');
+        let B;
+        try { B = JSON.parse(await S.backup.tx()); if (!KINDS[B.kind] || !B.records) throw new Error('형식'); } catch (e) { step.innerHTML = '<div class="svm-note nm-imp-join warn">백업 파일을 읽지 못했습니다.</div>'; return; }
+        const k = B.kind, K = KINDS[k];
+        await need(15000);
+        const ids = Object.keys(B.records), add = ids.filter(id => !(data[k] || {})[id]), at = new Date(B.at);
+        const all = [...S.srcs, ...S.dirs], file = (f) => all.find(x => x.name === f || x.name.endsWith('/' + f));
+        step.innerHTML = `<div class="svm-note nm-imp-shp"><b>${esc(K.name)} 백업</b> · ${at.toLocaleString('ko-KR')} · ${ids.length}건 · 사진 ${B.photoN || 0}장<br>지금 없는 <b>${add.length}건</b>을 그때 내용 그대로 되살립니다.${ids.length - add.length ? ` 이미 있는 ${ids.length - add.length}건은 지금 내용을 그대로 둡니다.` : ''}${records(k).length - (ids.length - add.length) > 0 ? '<br>백업 뒤에 새로 넣은 기록도 그대로 남습니다. 통째로 되돌리려면 먼저 모두 지우고 되살리세요.' : ''}</div>
+            <button type="button" class="svm-btn primary" id="nmImpRun" ${add.length && isAdminUser() ? '' : 'disabled'}><i class="fa-solid fa-rotate-left"></i> ${add.length}건 되살리기</button>${isAdminUser() ? '' : ' <span class="nm-imp-sub">관리자만 할 수 있습니다</span>'}<div id="nmImpResult" class="svm-note"></div>`;
+        $('nmImpRun').onclick = async () => {
+            const by = askName('되살리기');
+            if (!by) return;
+            const btn = $('nmImpRun'), say = (t) => { const r = $('nmImpResult'); if (r) r.innerHTML = t; };
+            btn.disabled = true; say('저장 중…');
+            const u = {}, put = {};
+            add.forEach(id => { const r = JSON.parse(JSON.stringify(B.records[id])); if (B.photos && B.photos[id]) delete r.ph; put[id] = r; u[`${PATH}/${k}/${id}`] = r; });
+            u[`${BASE}/recent/${newKey('RESTORE')}`] = { fid: 'RESTORE', at: new Date().toISOString(), by, layer: K.name, code: '', summary: `백업에서 되살림 ${add.length}건 추가` };
+            const res = await writeUpdates(u, 30000);
+            if (res === 'error' || res === 'timeout') { btn.disabled = false; say('저장하지 못했습니다. 잠시 후 다시 시도해 주세요.'); return; }
+            Object.assign(data[k], put); saveCache(); refreshAll();
+            let miss = 0;
+            const toUrl = async (f) => { if (/^data:/.test(f)) return f; const e = file(f); if (!e) { miss++; return null; } const mime = /\.png$/i.test(f) ? 'image/png' : /\.webp$/i.test(f) ? 'image/webp' : 'image/jpeg'; const b64 = e.b64 ? await e.b64() : await new Promise(async (r) => { const fr = new FileReader(); fr.onload = () => r(String(fr.result).split(',')[1]); fr.readAsDataURL(new Blob([await e.ab()])); }); return `data:${mime};base64,${b64}`; };
+            const items = add.filter(id => B.photos && B.photos[id]).map(id => [id, async () => { const o = {}; for (const s of ['b', 'a', 's']) o[s] = (await Promise.all((B.photos[id][s] || []).map(toUrl))).filter(Boolean); return o; }]);
+            const st = items.length ? await putPhotos(k, items, (d, n) => say(`사진 되살리는 중… ${d}/${n}건`)) : { n: 0, left: 0 };
+            saveCache(); refreshAll();
+            say(`<b>${add.length}건을 되살렸습니다.</b> 사진 ${st.n}장${miss ? ` (zip 에 없는 사진 ${miss}장)` : ''}${st.left ? ` <b class="nm-imp-red">· 사진을 못 올린 기록 ${st.left}건</b>` : ''}`);
+        };
     }
     // WKT(POINT·LINESTRING, MULTI 는 이어 붙임) → g. 값이 경위도 범위면 위경도(x=경도), 아니면 TM(lon0)
     function parseWkt(str, lon0) {
@@ -3786,8 +4355,8 @@
         const wi = parseInt(($('nmImpW') || {}).value || '-1', 10);
         const lon0 = loc === 'tm5186' ? 127 : 129;
         const skipDup = !$('nmImpSkip') || $('nmImpSkip').checked;
-        const phc = {};
-        phSl.forEach(sl => { phc[sl.k] = parseInt(($('nmImpP_' + sl.k) || {}).value || '-1', 10); });
+        // 클라우드 기록을 못 받은 채로 넣으면 같은 자료가 두 번 들어갈 수 있음
+        if (getDb() && !await need(10000)) { alert('클라우드에 있는 기록을 받지 못했습니다. 인터넷 연결을 확인한 뒤 다시 눌러 주세요.'); return; }
         const by = askName('가져오기');
         if (!by) return;
         const btn = $('nmImpRun');
@@ -3799,9 +4368,31 @@
         let found = 0, noLoc = 0, skipped = 0, phMiss = 0, added = 0;
         const base = Date.now();
         const usedNo = new Map();
-        const have = new Set();
-        if (skipDup) Object.values(data[k] || {}).forEach(r => { if (r && !r.deleted) have.add(impSig(r.f)); });
-        const phQueue = [];   // [id, {b:[zip 항목], a:[], s:[]}]
+        const have = new Map();   // 같은 기록 판단 → 기록 ID
+        if (skipDup) Object.keys(data[k] || {}).forEach(id => { const r = data[k][id]; if (r && !r.deleted) have.set(impSig(r.f), id); });
+        const phQueue = [];   // [id, {b:[파일], a:[], s:[]}] · phSl = [{k 칸, n 최대 장수, c:[열]}]
+        let phOver = 0, linked = 0;
+        // 회사 폴더에 둔 사진 이름: 클라우드 사진이 이미 있는 칸은 그대로 → 바뀐 pf (안 바뀌면 null)
+        const newPf = (raw, row) => {
+            if (!opt.nas) return null;
+            const Q = rowNames(row, opt.nas), old = raw || {}, P = {};
+            ['b', 'a', 's'].forEach(s => { P[s] = Q[s].some(Boolean) && !(old.ph && old.ph[s]) ? Q[s] : pfOf(old, s); });
+            const pf = pfPack(P);
+            if (!pf || JSON.stringify(pf) === JSON.stringify(pfPack({ b: pfOf(old, 'b'), a: pfOf(old, 'a'), s: pfOf(old, 's') }))) return null;
+            linked += pfN({ pf }) - pfN(old);
+            return pf;
+        };
+        // 다른 내용은 그대로 두고 pf 만 (같은 기록을 통째로 쓰는 경우와 겹치지 않게)
+        const setPf = (id, pf) => { const p = `${PATH}/${k}/${id}`; if (updates[p]) updates[p].pf = pf; else pfOnly.set(id, pf); };
+        const pfOnly = new Map();
+        // 이미 사진이 있는 칸은 그대로 두고 빈 칸만
+        const queuePh = (id, row, old) => {
+            if (!phSl.length) return;
+            const Q = rowPhotos(row, phSl);
+            phMiss += Q.miss; phOver += Q.over;
+            if (old) ['b', 'a', 's'].forEach(s => { if (old[s]) Q[s] = []; });
+            if (Q.b.length + Q.a.length + Q.s.length) phQueue.push([id, Q]);
+        };
         // 관리번호: 연도별로 이어서 부여 (이미 쓴 번호는 건너뜀)
         const allocNo = (y) => {
             let no;
@@ -3833,7 +4424,7 @@
                 const cand = (snoIdx.get(normSno(f.sno)) || []).filter(id => !merged.has(id) && (!y || !snoYear(id) || snoYear(id) === y));
                 if (cand.length === 1) { recId = cand[0]; prevRaw = data[k][recId]; fillOnly = true; merged.add(recId); }
             }
-            if (!prevRaw && skipDup && have.has(impSig(f))) { skipped++; continue; }
+            if (!prevRaw && skipDup && have.has(impSig(f))) { const hid = have.get(impSig(f)), pf = newPf(data[k][hid], row); queuePh(hid, row, data[k][hid].ph || {}); if (pf) setPf(hid, pf); skipped++; continue; }
             const stc = col('_st');
             const stv = stc >= 0 ? cellText(row[stc]) : '';
             const exact = K.status.find(x => stv && stv.includes(x.n));
@@ -3877,6 +4468,7 @@
             } catch (e) {}
             // 기록 ID 가 같은 기록 고치기 (파일에 있는 항목만 바꿈, 빈 칸 = 지움)
             if (prevRaw) {
+                queuePh(recId, row, prevRaw.ph || {});
                 const prev = normRec(k, { id: recId, ...prevRaw });
                 const nf = { ...(prev.f || {}) };
                 const isNum = (fd) => fd.type === 'num' || !!fd.num;
@@ -3892,8 +4484,10 @@
                 if (stKey(k, prev) !== nst) changes.st = { from: statusOf(k, prev.st).n, to: statusOf(k, nst).n };
                 let ng = prevRaw.g || null;
                 if (g && !(fillOnly && prevRaw.g) && !sameGeom(prevRaw.g, g)) { ng = g; changes.g = { from: '', to: g.t === 'pt' ? '위치 이동' : '모양 바뀜' }; if (g.t === 'ln' && col('len') < 0 && K.fields.some(x => x.k === 'len')) nf.len = (Math.round(lengthM(g.c) * 10) / 10).toString(); }
-                if (!Object.keys(changes).length) { same++; continue; }
+                const pf = newPf(prevRaw, row);
+                if (!Object.keys(changes).length) { if (pf) setPf(recId, pf); same++; continue; }
                 const out = { ...prevRaw, f: nf, st: nst, g: ng, at: now, by };
+                if (pf) { out.pf = pf; changes.pf = { from: `${pfN(prevRaw)}장`, to: `${pfN({ pf })}장` }; }
                 // 가져오기로 만든 기록의 관리번호 연도가 새 날짜와 다르면 그 해 번호로 다시 (예: 날짜 없이 L-2026 → 탐사일시 2025 → L-2025)
                 const ny = String(nf.date || '').slice(0, 4);
                 if (prevRaw.imp && /^\d{4}$/.test(ny) && out.no && out.no.split('-')[1] !== ny) { usedNos.delete(out.no); out.no = allocNo(ny); changes.no = { from: prevRaw.no, to: out.no }; }
@@ -3919,27 +4513,15 @@
             // 기록 ID: 내보낸 파일의 REC_ID 가 여기 없으면 그대로 씀(다른 곳에서 옮겨 올 때 연결 유지)
             const id = (recId && /^[A-Z][A-Z0-9]{4,}$/.test(recId) && !(data[k] || {})[recId] && !updates[`${PATH}/${k}/${recId}`]) ? recId : K.prefix + (base + i).toString(36).toUpperCase();
             if (doAddr && g && !f[addrFd.k]) { const c = centerOf(g); if (c) addrQ.push([`${PATH}/${k}/${id}`, c[0], c[1]]); }
-            // 사진: 파일 이름만 확인해 두고(장수), 올리기는 기록 저장 뒤 묶음으로
-            let ph;
-            if (phSl.length) {
-                const Q = { b: [], a: [], s: [] };
-                phSl.forEach(sl => {
-                    const c = phc[sl.k];
-                    if (c < 0) return;
-                    cellText(row[c]).split(/[;,\n]+/).map(x => x.trim()).filter(Boolean).slice(0, sl.n).forEach(nm => {
-                        const ent = impPhotos && impPhotos.get(nm.split(/[\\/]/).pop().toLowerCase());
-                        if (ent) Q[sl.k].push(ent); else phMiss++;
-                    });
-                });
-                if (Q.b.length + Q.a.length + Q.s.length) { phQueue.push([id, Q]); ph = { b: Q.b.length, a: Q.a.length, s: Q.s.length }; }
-            }
+            queuePh(id, row, null);
             const rec = { no, st, g, ref, f, createdAt: now, createdBy: by, at: now, by, imp: { file: fileName, row: i + 1 } };
-            if (ph) rec.ph = ph;
+            const pf = newPf(null, row); if (pf) rec.pf = pf;
             updates[`${PATH}/${k}/${id}`] = JSON.parse(JSON.stringify(rec));
             added++;
             if (i % 200 === 0) { res.textContent = `준비 중… ${i + 1}/${rows.length}`; await new Promise(r => setTimeout(r, 0)); }
         }
-        if (!added && !updated) { btn.disabled = false; res.innerHTML = `<b>새로 넣거나 고칠 기록이 없습니다.</b>${skipped ? ` 이미 들어 있는 기록 ${skipped}건을 건너뛰었습니다.` : ''}${same ? ` 기록 ID 가 같은 ${same}건은 바뀐 내용이 없습니다.` : ''}`; return; }
+        pfOnly.forEach((pf, id) => { const p = `${PATH}/${k}/${id}`; if (updates[p]) updates[p].pf = pf; else updates[p + '/pf'] = pf; });
+        if (!added && !updated && !phQueue.length && !pfOnly.size) { btn.disabled = false; res.innerHTML = `<b>새로 넣거나 고칠 기록이 없습니다.</b>${skipped ? ` 이미 들어 있는 기록 ${skipped}건을 건너뛰었습니다.` : ''}${same ? ` 이미 들어 있는 ${same}건은 바뀐 내용이 없습니다.` : ''}`; return; }
         // 비어 있는 주소: 위치로 찾아 채움 (6곳씩 함께, 한 곳 5초까지)
         if (addrQ.length) {
             const m = mm();
@@ -3951,50 +4533,38 @@
             }), 6, (d, n) => { res.textContent = `주소 찾는 중… ${d}/${n}`; });
         }
         const key = newKey('IMPORT');
-        const src = isShp ? 'SHP' : '엑셀';
-        updates[`${BASE}/recent/${key}`] = { fid: 'IMPORT', at: now, by, layer: K.name, code: fileName, summary: `${src} 가져오기${added ? ` ${added}건` : ''}${updated ? ` · 고침 ${updated}건` : ''}${phQueue.length ? ` (사진 ${phQueue.length}건)` : ''}` };
+        const src = opt.src || (isShp ? 'SHP' : '엑셀');
+        updates[`${BASE}/recent/${key}`] = { fid: 'IMPORT', at: now, by, layer: K.name, code: fileName, summary: `${src} 가져오기${added ? ` ${added}건` : ''}${updated ? ` · 고침 ${updated}건` : ''}${phQueue.length ? ` (사진 ${phQueue.length}건)` : ''}${linked ? ` (회사 폴더 사진 ${linked}장)` : ''}` };
         res.textContent = '저장 중…';
-        const result = await writeUpdates(updates);
+        const result = await writeUpdates(updates, 40000);
         if (result === 'error') { btn.disabled = false; res.textContent = '저장하지 못했습니다. 잠시 후 다시 시도해 주세요.'; return; }
         Object.keys(updates).forEach(p => {
             if (!p.startsWith(PATH + '/')) return;
+            if (p.endsWith('/pf')) { const r = data[k][p.split('/').slice(-2)[0]]; if (r) r.pf = updates[p]; return; }
             const id = p.split('/').pop();
             data[k][id] = updates[p];
         });
         saveCache();
         refreshAll();
-        // 사진: 기록 8건씩 줄여서(긴 변 1280px JPEG) 따로 저장
-        let phN = 0, phErr = 0;
+        // 사진: 한 장씩 줄여서 묶음으로 저장 (멈추거나 끊기면 다시 가져오기 할 때 이어서)
+        let ps = { n: 0, left: 0 };
         if (phQueue.length) {
-            const db = getDb();
-            const mime = (n) => /\.png$/i.test(n) ? 'image/png' : /\.gif$/i.test(n) ? 'image/gif' : /\.webp$/i.test(n) ? 'image/webp' : /\.bmp$/i.test(n) ? 'image/bmp' : 'image/jpeg';
-            let batch = {};
-            const flush = async () => {
-                if (!Object.keys(batch).length) return;
-                if (db) {
-                    try { await Promise.race([db.ref().update(batch), new Promise((_, rj) => setTimeout(() => rj(new Error('timeout')), 60000))]); }
-                    catch (e) { phErr++; console.warn('[NetManage] 사진 저장 실패', e); }
-                }
-                batch = {};
-            };
-            for (let q = 0; q < phQueue.length; q++) {
-                const [id, Q] = phQueue[q];
+            const q = +(($('nmImpPhQ') || {}).value || 1024);
+            const items = phQueue.map(([id, Q]) => [id, async () => {
                 const P = { b: [], a: [], s: [] };
-                for (const sk of ['b', 'a', 's']) {
-                    for (const ent of Q[sk]) {
-                        try { const ab = await ent.async('arraybuffer'); P[sk].push(await compressImg(new Blob([ab], { type: mime(String(ent.name).replace(/\0+$/, '')) }))); phN++; } catch (e) { phMiss++; }
-                    }
-                }
-                batch[`${PHOTO_PATH}/${id}`] = P;
-                if (!db) photoCache.set(id, P);
-                res.textContent = `사진 올리는 중… ${q + 1}/${phQueue.length}건 (${phN}장)`;
-                if ((q + 1) % 8 === 0) await flush();
-            }
-            await flush();
+                for (const sk of ['b', 'a', 's']) for (const ent of Q[sk]) { try { P[sk].push(await compressImg(new Blob([await ent.ab()]), q)); } catch (e) { phMiss++; } }
+                return P;
+            }]);
+            res.innerHTML = `<b>글자와 위치는 저장했습니다.</b> <span id="nmImpPg"></span> <button type="button" class="svm-btn" id="nmImpStop">사진 멈추기</button><br>다 올릴 때까지 이 창을 닫지 마세요.`;
+            const t0 = Date.now();
+            let cur = null;
+            $('nmImpStop').onclick = () => { if (cur) cur.stop = true; };
+            ps = await putPhotos(k, items, (d, n, st) => { cur = st; const pg = $('nmImpPg'), left = (Date.now() - t0) / d * (n - d) / 1000; if (pg) pg.textContent = `사진 올리는 중… ${d}/${n}건 (남은 시간 약 ${left > 90 ? Math.round(left / 60) + '분' : Math.max(1, Math.round(left)) + '초'})`; });
+            saveCache();
             refreshAll();
         }
         btn.disabled = false;
-        res.innerHTML = `<b>${added ? `${added}건을 가져왔습니다.` : ''}${updated ? ` ${updated}건을 고쳤습니다.` : ''}</b>${added ? ` 위치 찾음 ${found}건 · 위치 없음 ${noLoc}건` : ''}${addrQ.length ? ` · 주소 찾기 ${addrQ.length}건` : ''}${same ? ` · 바뀐 내용 없음 ${same}건` : ''}${skipped ? ` · 이미 있어 건너뜀 ${skipped}건` : ''}${phQueue.length ? ` · 사진 ${phN}장${phMiss ? ` (못 찾은 파일 ${phMiss}개)` : ''}${phErr ? ` · 사진 저장 실패 ${phErr}묶음` : ''}` : ''}<br>${esc(resultMsg(result))}`;
+        res.innerHTML = `<b>${added ? `${added}건을 가져왔습니다.` : !updated ? (phQueue.length ? '사진을 넣었습니다.' : '사진 이름을 넣었습니다.') : ''}${updated ? ` ${updated}건을 고쳤습니다.` : ''}</b>${added ? ` 위치 찾음 ${found}건 · 위치 없음 ${noLoc}건` : ''}${addrQ.length ? ` · 주소 찾기 ${addrQ.length}건` : ''}${same ? ` · 바뀐 내용 없음 ${same}건` : ''}${skipped ? ` · 이미 있어 건너뜀 ${skipped}건` : ''}${linked ? ` · 회사 폴더 사진 ${linked.toLocaleString()}장 연결` : ''}${phQueue.length ? ` · 사진 ${ps.n}장${phMiss ? ` (못 찾은 파일 ${phMiss}개)` : ''}${phOver ? ` (양식 칸보다 많아 뺀 사진 ${phOver}장)` : ''}${ps.left ? `<br><b class="nm-imp-red">사진을 아직 못 올린 기록 ${ps.left}건</b> · [가져오기]를 다시 누르면 이어서 올립니다` : ''}` : ''}<br>${esc(resultMsg(result))}`;
     }
 
     function refreshAll() {
@@ -4011,6 +4581,7 @@
     }
 
     // ───────────────────────── 초기화 ─────────────────────────
+    let nasT = 0;
     function init() {
         const bar = $('nmBar');
         if (bar && window.L) { L.DomEvent.disableClickPropagation(bar); L.DomEvent.disableScrollPropagation(bar); }
@@ -4018,6 +4589,8 @@
         on('nmBarCancel', () => { relocating = null; stopPlacing(); });
         on('nmBarDone', finishLine);
         on('nmBarUndo', () => { if (placing && placing.pts.length) { placing.pts.pop(); drawPlacing(); setBar(true, $('nmBarTitle').textContent, placingHint()); } });
+        // 회사 폴더를 연결하거나 다시 읽으면 단추·대장을 다시 그림
+        document.addEventListener('nas-change', () => { clearTimeout(nasT); nasT = setTimeout(() => { if (kind) { renderPanel(); if (reportState && reportState.type === 'ledger') refreshAll(); } if (phEdit && (phEdit.pf.b.length || phEdit.pf.a.length || phEdit.pf.s.length || (NP() && NP().status(phEdit.kind) === 'ready'))) renderPhEdit(); }, 150); });
         document.addEventListener('keydown', (e) => {
             if (!placing || /INPUT|TEXTAREA|SELECT/.test((e.target && e.target.tagName) || '')) return;
             if (e.key === 'Escape') { relocating = null; stopPlacing(); }
@@ -4033,9 +4606,10 @@
         ui: {
             open: () => { reportState = null; reportSel = null; const el = reportEl(); el.classList.remove('min'); el.style.display = 'flex'; return el; },
             ready: (el) => { initWindow(el); if (el.dataset.geo === '1') applyGeo(el, readGeo(el)); },
-            close: closeReport, print: printDoc, combine: combinePrint, parseRange, fitVisible, flash, snapshot: gisSnapshot, blkName: normBlkName, runPool
+            close: closeReport, print: printDoc, combine: combinePrint, parseRange, fitVisible, flash, snapshot: gisSnapshot, blkName: normBlkName, runPool, modal: openModal
         },
         hasRecord: (id) => !!recById(id),
+        load, need,
         openRecord: (id) => openRecord(id, true),
         setView,
         isActive: () => !!kind,
@@ -4055,7 +4629,12 @@
         exportKindShp,
         exportShp,
         openShpDialog,
+        openImport,
+        openClear,
+        openMovePhotos,
         _shpLayer: shpLayer,
+        // NAS 저장·자료 찾기(js/nasFiles.js)가 쓰는 것
+        _nas: { ready: () => ready, busy: () => phBusy || !!printSink, raw: (k) => data[k] || {}, shpLayer, shpRecords, loadPhotosStrict, photoPath: nasPhotoPath, pfOf, hasPh, photosOf, printIds, parseWkt, statusName: (k, r) => statusOf(k, stKey(k, r)).n, today },
         runAging,
         syncNetPanel,
         toggleNetPanel: () => setShowLayers(!showLayers),
@@ -4064,6 +4643,6 @@
         tmToWgs,
         shpTables,
         _state: () => ({ kind, data, draft, placing, base: BASE }),
-        _resetDb: () => { listening = false; listen(); }
+        _resetDb: () => { listening = false; ready = false; listen(); }
     };
 })();

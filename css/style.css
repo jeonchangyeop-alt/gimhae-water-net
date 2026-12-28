@@ -14691,3 +14691,92 @@ body.acc-readonly #btnFieldAdd { display: none !important; }
 .ad-drawing .ad-h { display: flex; align-items: center; justify-content: center; cursor: move !important; }
 .ad-h i { width: 13px; height: 13px; border-radius: 50%; border: 3px solid; background: #FFFFFF; box-shadow: 0 0 0 1px #FFFFFF; }
 .ad-h.mid i { width: 9px; height: 9px; border-width: 2px; opacity: 0.75; }
+
+/* ── 5.관망관리: 가져오기(엑셀+SHP+사진 폴더) · 모두 지우기 (2026-12-27) ── */
+.nm-imp-now { font-size: 12.5px; color: #334155; margin: 4px 0 8px; }
+.nm-imp-clr { border: 1px solid #FCA5A5; background: #FEF2F2; color: #B91C1C; border-radius: 6px; padding: 3px 8px; font-size: 12px; font-weight: 700; cursor: pointer; margin-left: 6px; }
+.nm-imp-clr:hover { background: #FEE2E2; }
+.nm-imp-help summary { cursor: pointer; color: #1D4ED8; font-weight: 700; margin-top: 2px; }
+.nm-imp-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; }
+.nm-imp-pick label.svm-btn { cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+#nmImpPicked { font-size: 12px; font-weight: 700; color: #0F766E; overflow-wrap: anywhere; }
+.nm-imp-join { border-radius: 6px; padding: 6px 8px; border: 1px solid; }
+.nm-imp-join.ok { background: #F0FDF4; border-color: #86EFAC; color: #166534; }
+.nm-imp-join.warn { background: #FFFBEB; border-color: #FCD34D; color: #92400E; }
+.nm-imp-join .nm-imp-chk { margin: 4px 0 0; color: inherit; }
+.nm-imp-ph { border: 1px solid #CBD5E1; border-radius: 8px; padding: 4px 10px 8px; margin: 8px 0; }
+.nm-imp-multi { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
+.nm-imp-multi .svm-input { flex: 1 1 110px; min-width: 0; }
+.nm-imp-red { color: #B91C1C; }
+.nm-clr-big { font-size: 14px; line-height: 1.6; background: #FEF2F2; border: 1px solid #FCA5A5; color: #7F1D1D; border-radius: 8px; padding: 8px 12px; margin-bottom: 8px; }
+.svm-btn.danger { background: #DC2626; border-color: #DC2626; color: #FFFFFF; }
+.svm-btn.danger:disabled { opacity: 0.45; cursor: default; }
+.nm-import-card .svm-row { margin-bottom: 6px; }
+
+/* ── 5.관망관리: 회사 폴더(NAS) 사진 (2026-12-28, js/nasPhotos.js) ── */
+.nm-nas-line { display: flex; align-items: center; gap: 6px; width: 100%; border: 1px solid #CBD5E1; background: #F8FAFC; color: #334155; border-radius: 7px; padding: 5px 9px; margin: 0 0 7px; font-size: 12px; font-weight: 700; cursor: pointer; text-align: left; }
+.nm-nas-line:hover { background: #EFF6FF; border-color: #93C5FD; }
+.nm-nas-line b { margin-left: auto; color: #0F766E; }
+.nm-who { font-size: 11px; font-weight: 700; color: #0F766E; margin: 1px 0 3px 28px; }
+.nm-nas-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; background: #FFFBEB; border: 1px solid #FCD34D; color: #78350F; border-radius: 8px; padding: 7px 12px; margin: 0 0 10px; font-size: 13px; }
+.nm-nas-wait { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; height: 100%; padding: 4px; color: #475569; font-size: 11px; text-align: center; overflow-wrap: anywhere; }
+.nm-nas-wait small { color: #64748B; }
+.nm-ph-it.nas .nm-ph-nm { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; width: 100%; height: 100%; background: #F1F5F9; color: #475569; font-size: 9.5px; overflow: hidden; word-break: break-all; text-align: center; }
+.nm-ph-it.nas b { position: absolute; left: 0; bottom: 0; background: #0F766E; color: #FFFFFF; font-size: 9px; padding: 1px 4px; border-radius: 0 4px 0 0; }
+button.nm-ph-add { background: none; padding: 0; }
+.nas-step { margin: 12px 0 6px; font-size: 14px; color: #0F172A; }
+.nas-grid { display: grid; grid-template-columns: auto minmax(70px, 0.8fr) minmax(100px, 1.3fr) auto; gap: 5px 8px; align-items: center; font-size: 13px; color: #1E293B; }
+.nas-grid > b { font-size: 12px; color: #475569; }
+.nas-grid .svm-input { min-width: 0; width: 100%; box-sizing: border-box; }
+.nas-st { font-size: 12px; font-weight: 700; white-space: nowrap; }
+.nas-st.o { color: #15803D; } .nas-st.w { color: #B45309; } .nas-st.x { color: #64748B; }
+.nas-act { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
+.nas-link { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; padding: 6px 0; color: #1E293B; font-size: 13px; }
+.nas-link > span { flex: 1 1 150px; } .nas-link .svm-note { flex: 1 1 100%; margin: 0; }
+.nas-link code { background: #F1F5F9; padding: 1px 5px; border-radius: 4px; overflow-wrap: anywhere; }
+.nas-copy, .nm-imp-clr.nas { border: 1px solid #93C5FD; background: #EFF6FF; color: #1D4ED8; border-radius: 6px; padding: 2px 8px; font-size: 12px; font-weight: 700; cursor: pointer; }
+.nas-years { display: flex; flex-wrap: wrap; gap: 2px 14px; }
+
+/* ── 5.관망관리: NAS 저장 · 자료 찾기 (2026-12-28, js/nasFiles.js) ── */
+.nf-line { margin: 0 0 7px; }
+.nf-line .nm-nas-line { margin: 0 0 3px; background: #EFF6FF; border-color: #93C5FD; color: #1D4ED8; }
+.nf-st { font-size: 11px; color: #475569; padding: 0 2px; overflow-wrap: anywhere; }
+.nf-err { color: #B91C1C; font-weight: 700; }
+.nf-sts { font-size: 12.5px; color: #1E293B; line-height: 1.8; }
+.nf-sts b { display: inline-block; min-width: 92px; }
+.svm-card.nf-card { width: min(980px, 96vw); height: min(820px, 92vh); height: min(820px, 92dvh); display: flex; flex-direction: column; }
+.nf-card .svm-body { flex: 1; min-height: 0; max-height: none; display: flex; flex-direction: column; overflow: hidden; }
+.nf-bar { display: flex; gap: 6px; }
+.nf-bar input { flex: 1 1 200px; min-width: 0; } .nf-bar select { flex: 0 1 130px; min-width: 0; }
+.nf-tabs { display: flex; gap: 4px; margin: 8px 0; border-bottom: 1px solid #CBD5E1; }
+.nf-tabs button { border: 0; background: none; padding: 7px 14px; font-size: 13.5px; font-weight: 700; color: #475569; cursor: pointer; border-bottom: 3px solid transparent; }
+.nf-tabs button.on { color: #1D4ED8; border-color: #2563EB; }
+.nf-act { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; font-size: 13px; color: #1E293B; margin-bottom: 8px; }
+.nf-act label { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.nf-gap { flex: 1; } .nf-msg { flex: 1 1 100%; color: #0F766E; } .nf-msg:empty { display: none; }
+.nf-body { flex: 1; min-height: 0; overflow: auto; border: 1px solid #E2E8F0; border-radius: 8px; background: #FFFFFF; color: #1E293B; }
+.nf-none { padding: 40px 12px; text-align: center; color: #64748B; }
+.nf-tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
+.nf-tbl th { position: sticky; top: 0; z-index: 1; background: #F1F5F9; text-align: left; padding: 7px 8px; white-space: nowrap; }
+.nf-tbl td { padding: 6px 8px; border-top: 1px solid #E2E8F0; } .nf-tbl td:nth-child(-n+4) { white-space: nowrap; } .nf-tbl small { color: #64748B; }
+.nf-tbl tbody tr { cursor: pointer; } .nf-tbl tbody tr:hover { background: #EFF6FF; }
+.nf-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; padding: 8px; }
+.nf-ph { position: relative; display: flex; flex-direction: column; border: 2px solid #E2E8F0; border-radius: 8px; overflow: hidden; cursor: pointer; }
+.nf-ph.on { border-color: #2563EB; background: #EFF6FF; }
+.nf-ph input { position: absolute; left: 6px; top: 6px; width: 17px; height: 17px; }
+.nf-ph > i, .nf-ph > img { height: 104px; width: 100%; } .nf-ph > img { object-fit: cover; } .nf-ph > i { display: flex; align-items: center; justify-content: center; background: #F1F5F9; color: #64748B; font-size: 22px; } .nf-ph > i.nf-no { font-size: 12px; font-style: normal; }
+.nf-ph span { padding: 4px 6px; font-size: 11.5px; overflow-wrap: anywhere; line-height: 1.3; } .nf-ph small, .nf-doc small { display: block; color: #64748B; font-size: 11px; }
+.nf-ph button { position: absolute; right: 4px; top: 4px; width: 28px; height: 28px; border: 0; border-radius: 6px; background: rgba(15, 23, 42, 0.7); color: #FFFFFF; cursor: pointer; }
+.nf-doc { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-bottom: 1px solid #E2E8F0; font-size: 13px; }
+.nf-doc > span { flex: 1; min-width: 0; overflow-wrap: anywhere; } .nf-doc .svm-btn { padding: 5px 9px; font-size: 12px; white-space: nowrap; }
+.nf-ext { flex: none; width: 46px; text-align: center; border-radius: 5px; padding: 4px 0; font-size: 11px; background: #E2E8F0; color: #334155; }
+.nf-ext.shp { background: #FFEDD5; color: #9A3412; } .nf-ext.pdf { background: #FEE2E2; color: #991B1B; } .nf-ext.xlsx, .nf-ext.xlsm, .nf-ext.xls { background: #DCFCE7; color: #166534; }
+.nf-tbl .nm-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; border: 0; }
+.nf-more { display: block; margin: 10px auto; }
+.nf-big { position: fixed; inset: 0; z-index: 100000; background: rgba(0, 0, 0, 0.88); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; color: #FFFFFF; font-size: 13px; cursor: zoom-out; padding: 12px; }
+.nf-big img { max-width: 100%; max-height: calc(100% - 40px); }
+.nf-shp { position: absolute; left: 50%; top: 14px; transform: translateX(-50%); z-index: 1200; max-width: min(380px, 80%); background: #FFFFFF; color: #1E293B; border: 2px solid #EA580C; border-radius: 9px; padding: 7px 10px; font-size: 13px; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25); cursor: default; }
+.nf-shp button { border: 0; background: #EA580C; color: #FFFFFF; border-radius: 6px; padding: 4px 9px; margin-left: 8px; font-weight: 700; cursor: pointer; }
+.nf-shp div { max-height: 260px; overflow: auto; } .nf-shp table { border-collapse: collapse; margin-top: 6px; font-size: 12px; } .nf-shp th { text-align: left; padding: 2px 10px 2px 0; white-space: nowrap; color: #475569; vertical-align: top; }
+@media (max-width: 640px) { .nf-bar { flex-wrap: wrap; } .nf-bar input { flex-basis: 100%; } .nf-bar select { flex: 1; } .nf-gap { display: none; } .nf-doc { flex-wrap: wrap; } .nf-doc > span { flex-basis: 70%; } }
+@media (max-height: 540px) { .nf-card .svm-body { overflow: auto; display: block; } .nf-body { max-height: none; overflow: visible; } }

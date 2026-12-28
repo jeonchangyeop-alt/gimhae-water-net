@@ -172,7 +172,7 @@
         box2.innerHTML = lines.join('');
     }
     // 항목 키 → 이름 (관리 레이어는 KINDS 의 l, 시설물은 키 그대로가 대부분 영문이라 흔한 것만 한글로)
-    const COMMON = { year: '년도', mat: '관종', dia: '구경', len: '연장', dep: '심도', turn: '회전수', state: '개폐 상태', cde: '종류', name: '명칭', memo: '비고', mno: '계량기번호', cat: '업종', date: '날짜', part: '부위', cause: '원인', qty: '수량', rdate: '복구일', st: '상태', ph: '사진', cno: '수용가번호' };
+    const COMMON = { pf: '회사 폴더 사진', year: '년도', mat: '관종', dia: '구경', len: '연장', dep: '심도', turn: '회전수', state: '개폐 상태', cde: '종류', name: '명칭', memo: '비고', mno: '계량기번호', cat: '업종', date: '날짜', part: '부위', cause: '원인', qty: '수량', rdate: '복구일', st: '상태', ph: '사진', cno: '수용가번호' };
     function labelOf(r, k) {
         const N = window.NetManage;
         if (N && N.KINDS) {
@@ -184,8 +184,9 @@
         return COMMON[k] || k;
     }
 
-    function goTo(fid) {
+    async function goTo(fid) {
         if (!fid) return;
+        if (window.NetManage && window.NetManage.need && /^[BLUN][A-Z0-9]{5,}$/.test(fid)) await window.NetManage.need(5000);   // 관망관리 기록은 필요할 때 받음
         const N = window.NetManage, FE = window.FacilityEditor, m = window.mapManager;
         if (N && N.hasRecord && N.hasRecord(fid)) { close(); N.openRecord(fid); return; }
         let it = FE && FE.itemById ? FE.itemById(fid) : null;

@@ -100,7 +100,8 @@
     }
 
     // ── 창 ──
-    function open(scope) {
+    async function open(scope) {
+        if (scope !== 'survey' && NM() && NM().need) await NM().need(6000);
         const old = $('laModal');
         if (old) old.remove();
         const rows = collect(scope);

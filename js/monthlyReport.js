@@ -818,7 +818,8 @@
     }
     // 5.관망관리 누수관리의 미수리 → '참고2 미수리 현황'
     function leaks() { try { return NetManage.records('leak').filter((r) => r.st === 'todo'); } catch (e) { return []; } }
-    function fillLeaks() {
+    async function fillLeaks() {
+        if (window.NetManage && NetManage.need) await NetManage.need(6000);   // 관망관리 기록은 필요할 때 받음
         commitAll();
         const t = S.doc.tables().find((x) => x.cols === 5 && sq(x.get(0, 0)) === '탐사번호'); if (!t) { msg("보고서에 '미수리 현황' 표가 없습니다", 'warn'); return; }
         const memo5 = {}; for (let r = 1; r < t.rows; r++) memo5[sq(t.get(r, 0))] = t.get(r, 4);

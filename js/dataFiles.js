@@ -149,7 +149,7 @@
         const ls = LS_COPY.concat(work ? LS_WORK : []);
         let n = ls.filter(filledLs).length;
         ls.forEach((k) => { try { localStorage.removeItem(k); } catch (e) {} });
-        n += (await Promise.all([clearCache(), idbClear('gimhae_basedata_v1'), idbClear('gimhae_orig_dbf_v1'), idbClear(BIL, work ? ['doc', 'draft', 'fixes'] : ['doc'])])).reduce((a, b) => a + b, 0);
+        n += (await Promise.all([clearCache(), idbClear('gimhae_basedata_v1'), idbClear('gimhae_orig_dbf_v1'), idbClear('gimhae_net_manage_v1' + LSX), idbClear('gimhae_nas_v1' + LSX), idbClear(BIL, work ? ['doc', 'draft', 'fixes'] : ['doc'])])).reduce((a, b) => a + b, 0);
         return n;
     }
 
