@@ -236,6 +236,7 @@
         cw.id = 'mmChartWin';
         cw.className = 'mm-cw';
         cw.innerHTML = `<div class="mm-cw-head"><i class="fa-solid fa-chart-column"></i> <b class="mm-cw-title"></b><small class="mm-cw-sub"></small>
+                <button type="button" class="mm-cw-col" title="그래프 배경·라벨 색"><i class="fa-solid fa-palette"></i></button>
                 <button type="button" class="mm-cw-png" title="그래프 그림으로 저장"><i class="fa-solid fa-image"></i></button>
                 <button type="button" class="mm-cw-x" title="닫기 (Esc)"><i class="fa-solid fa-xmark"></i></button></div>
             <div class="mm-cw-bar">
@@ -246,12 +247,11 @@
             <div class="mm-cw-stat"></div>
             <div class="mm-cw-body"><div class="chart-viewport-box mm-cw-vp"><div class="chart-inner-canvas-container mm-cw-inner"><canvas></canvas><div class="target-nmf-external-label" style="display:none"></div></div></div><div class="mm-cw-msg"></div></div>
             ${['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw'].map(d => `<div class="mm-cw-rz mm-cw-rz-${d}" data-d="${d}"></div>`).join('')}`;
-        // 현대화관리 칸 안에 붙여 다른 탭·화면으로 가면 함께 숨고, 돌아오면 그대로 보임 (position: fixed)
-        ($('sectionDashModern') || document.body).appendChild(cw);
         const g0 = cwOpt.geo;
         if (g0 && g0.w) Object.assign(cw.style, { left: Math.min(g0.x, innerWidth - 120) + 'px', top: Math.min(Math.max(0, g0.y), innerHeight - 60) + 'px', width: g0.w + 'px', height: g0.h + 'px' });
         cw.querySelector('.mm-cw-mnf').checked = cwOpt.mnf !== false;
         cw.querySelector('.mm-cw-x').onclick = closeWin;
+        cw.querySelector('.mm-cw-col').onclick = (ev) => window.ChartStyle.open(ev.currentTarget);
         cw.querySelector('.mm-cw-png').onclick = () => {
             if (!cwChart) return;
             const a = document.createElement('a');
@@ -302,6 +302,7 @@
         // 크기 조절(CSS resize) 뒤 그래프 맞춤·저장
         if (window.ResizeObserver) { let t = 0; new ResizeObserver(() => {
             if (!cw.getClientRects().length || !cw.clientWidth) return;   // 다른 탭으로 가 숨을 때는 건너뜀
+            if (stale) { redraw(); return; }
             const vp = cw.querySelector('.mm-cw-vp'), inner = cw.querySelector('.mm-cw-inner');
             if (cwChart && vp && inner) { inner.style.width = Math.max(vp.clientWidth - 10, cwChart.data.labels.length * 36) + 'px'; cwChart.resize(); }
             clearTimeout(t); t = setTimeout(saveGeo, 300);
@@ -315,7 +316,7 @@
         const r = cw.getBoundingClientRect();
         cwOpt.geo = { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) }; cwSave();
     }
-    function closeWin() { if (!cw) return; cw.classList.remove('open'); if (cwChart) { cwChart.destroy(); cwChart = null; } }
+    function closeWin() { if (!cw) return; if (window.ChartStyle) window.ChartStyle.close(); document.querySelectorAll('td.mm-cw-on').forEach(td => td.classList.remove('mm-cw-on')); cw.classList.remove('open'); if (cwChart) { cwChart.destroy(); cwChart = null; } }
     function quick(q) {
         const ds = allDates(); if (!ds.length) return;
         const last = ds[ds.length - 1];
@@ -324,6 +325,10 @@
             const g = cwSel && GROUPS[cwSel.g];
             const l = g && g.period ? monthsOf(g, year) : null;
             if (l) { const a = l[0], b = l[l.length - 1]; s = ymd(new Date(a.y, a.m - 2, 16)); e = ymd(new Date(b.y, b.m - 1, 15)); if (e > last) e = last; }
+            else if (cwSel && !g) {   // 유수율 리포트: 표에 보이는 시작 월 ~ 종료 월의 검침 기간
+                const ml = YIELD_REPORT_MONTHS.slice(currentYieldStartIdx, currentYieldEndIdx + 1).map(x => /(\d+)년\s+(\d+)월/.exec(x.label)).filter(Boolean), a = ml[0], b = ml[ml.length - 1];
+                if (a) { s = ymd(new Date(2000 + +a[1], a[2] - 2, 16)); e = ymd(new Date(2000 + +b[1], b[2] - 1, 15)); if (s < ds[0]) s = ds[0]; if (e > last) e = last; }
+            }
             else { s = `${year}-01-01`; e = `${year}-12-31`; if (e > last) e = last; }
         } else if (q !== 'all') {
             const t = new Date(last + 'T00:00:00'); t.setDate(t.getDate() - (+q - 1)); s = ymd(t);
@@ -331,9 +336,21 @@
         }
         cwOpt.s = s; cwOpt.e = e; cwOpt.q = q; cwSave();
     }
-    function openChart(gi, name, kind) {
+    // 유수율 리포트에서 블록 하나 (현대화 묶음과 상관없음)
+    function openBlock(name, host) { show({ g: null, name, kind: 'block' }, host); }
+    function openChart(gi, name, kind) { show({ g: gi, name, kind }, 'sectionDashModern'); }
+    const isOpen = () => !!(cw && cwSel && cw.classList.contains('open'));
+    // 창을 열어 둔 채 리포트에서 다른 블록을 고르면 따라감
+    function follow(name, host) { if (isOpen() && cw.parentNode === $(host) && cwSel.name !== name) openBlock(name, host); }
+    // 색·밤낮모드를 바꿨을 때 (보던 날짜 그대로)
+    let stale = false;   // 다른 탭에 숨어 있는 동안 색이 바뀜 → 다시 보일 때 그림
+    function redraw() { if (!isOpen()) return; if (!cw.getClientRects().length) { stale = true; return; } const vp = cw.querySelector('.mm-cw-vp'), x = vp.scrollLeft; draw(); vp.scrollLeft = x; }
+    function show(sel, host) {
         ensureWin();
-        cwSel = { g: gi, name, kind };
+        // 그 탭의 칸 안에 붙여 다른 탭·화면으로 가면 함께 숨고, 돌아오면 그대로 보임 (position: fixed)
+        const h = $(host) || document.body;
+        if (cw.parentNode !== h) h.appendChild(cw);
+        const { g: gi, name } = cwSel = sel;
         if (!cwOpt.s || !cwOpt.e || cwOpt.q) quick(cwOpt.q || '90');   // 빠른 단추로 고른 기간은 새 자료에 맞춰 다시 계산
         cw.classList.add('open');
         // 저장된 위치·크기가 지금 화면보다 크거나 밖이면 안으로 (PC 에서 옮긴 창을 휴대폰에서 열 때 등)
@@ -342,19 +359,20 @@
             const w = Math.min(r.width, innerWidth - 8), h = Math.min(r.height, innerHeight - 8);
             Object.assign(cw.style, { width: w + 'px', height: h + 'px', left: Math.max(4, Math.min(r.left, innerWidth - w - 4)) + 'px', top: Math.max(4, Math.min(r.top, innerHeight - h - 4)) + 'px' });
         }
-        document.querySelectorAll('#mmTables td.mm-cw-on').forEach(td => td.classList.remove('mm-cw-on'));
-        const td = document.querySelector(`#mmTables td.col-block[data-mm-g="${gi}"][data-mm-r="${CSS.escape(name)}"]`);
+        document.querySelectorAll('td.mm-cw-on').forEach(td => td.classList.remove('mm-cw-on'));
+        const td = document.querySelector(gi === null ? `#yieldMatrixBody td.col-block[data-block="${CSS.escape(name)}"]` : `#mmTables td.col-block[data-mm-g="${gi}"][data-mm-r="${CSS.escape(name)}"]`);
         if (td) td.classList.add('mm-cw-on');
         draw();
     }
     function draw() {
         if (!cw || !cwSel) return;
-        const g = GROUPS[cwSel.g], sel = cwSel;
+        stale = false;
+        const g = GROUPS[cwSel.g] || { name: typeof getBlockRegion === 'function' ? getBlockRegion(cwSel.name) : '', blocks: [cwSel.name] }, sel = cwSel, one = cwSel.g === null;
         const sub = { total: g.master ? `${g.blocks.join('+')} + ${g.outside}` : g.blocks.join(' + '), master: '총괄 유량계 (점선 = 소블록 합)', outside: `${g.master} − 소블록 합`, block: g.name }[sel.kind];
         cw.querySelector('.mm-cw-title').textContent = sel.name;
         cw.querySelector('.mm-cw-sub').textContent = sub;
         cw.querySelector('.mm-cw-s').value = cwOpt.s || ''; cw.querySelector('.mm-cw-e').value = cwOpt.e || '';
-        cw.querySelectorAll('.mm-cw-q [data-q]').forEach(b => { b.classList.toggle('on', b.dataset.q === cwOpt.q); if (b.dataset.q === 'period') b.title = g.period ? '이 사업 기간(검침 기간 기준)' : `${year}년`; });
+        cw.querySelectorAll('.mm-cw-q [data-q]').forEach(b => { b.classList.toggle('on', b.dataset.q === cwOpt.q); if (b.dataset.q !== 'period') return; b.textContent = one ? '조회 기간' : '사업 기간'; b.title = one ? '표에 보이는 시작 월 ~ 종료 월 (검침 기간 기준)' : g.period ? '이 사업 기간(검침 기간 기준)' : `${year}년`; });
         const msg = cw.querySelector('.mm-cw-msg'), stat = cw.querySelector('.mm-cw-stat'), tl = cw.querySelector('.target-nmf-external-label');
         if (typeof Chart === 'undefined') { msg.textContent = '그래프 도구를 불러오는 중입니다…'; return; }
         if (typeof ChartDataLabels !== 'undefined') { try { Chart.register(ChartDataLabels); } catch (e) {} }
@@ -370,12 +388,13 @@
         // ── 1.공급량 분석 그래프(app.js renderSupplyAnalyticsChart)와 같은 양식 ──
         //  일공급량 = 파란 막대(막대 안 아래쪽 흰 숫자), 야간최소유량 = 빨간 선(점 위 빨간 숫자), x = 날짜(45도), 점당 36px 넓히고 옆으로 넘김,
         //  누수 수리일 빨간 점선 + '수리', 소블록은 목표야간최소유량 연두 점선 + 오른쪽 위 글상자
-        const isNavy = document.body.classList.contains('theme-navy');
+        const cs = window.ChartStyle.get();   // 배경·라벨 색 (js/chartStyle.js, 보는 사람이 고름)
         const vp = cw.querySelector('.mm-cw-vp'), inner = cw.querySelector('.mm-cw-inner');
         inner.style.width = Math.max((vp.clientWidth || 500) - 10, dates.length * 36) + 'px';
+        vp.style.background = cs.bg;
         const BAR = 'rgba(37, 99, 235, 0.70)', BAR_B = '#2563EB';
         const STACK = ['rgba(37, 99, 235, 0.70)', 'rgba(22, 163, 74, 0.70)', 'rgba(245, 158, 11, 0.75)', 'rgba(219, 39, 119, 0.70)', 'rgba(124, 58, 237, 0.70)', 'rgba(8, 145, 178, 0.70)'];
-        const barLabel = (get) => ({ display: true, color: '#FFFFFF', anchor: 'start', align: 'top', offset: 6, font: { weight: 'bold', size: 10 }, formatter: (v, c) => { const x = get(c.dataIndex); return has(x) && x > 0 ? Math.round(x).toLocaleString() : ''; } });
+        const barLabel = (get) => ({ display: true, color: cs.num, anchor: 'start', align: 'top', offset: 6, font: { weight: 'bold', size: 10 }, formatter: (v, c) => { const x = get(c.dataIndex); return has(x) && x > 0 ? Math.round(x).toLocaleString() : ''; } });
         const ds = [];
         if (sel.kind === 'total') {
             const first = rows.find(r => r.parts) || { parts: [] };
@@ -398,12 +417,13 @@
         const showN = cwOpt.mnf !== false && mns.length > 0;
         if (showN) ds.push({
             label: '야간최소유량', type: 'line', data: rows.map(r => (has(r.mnf) ? +r.mnf.toFixed(1) : null)),
-            borderColor: '#FF3B30', backgroundColor: '#FF3B30', borderWidth: 2, pointRadius: 4, pointHoverRadius: 6, fill: false, yAxisID: 'y1', order: 0,
-            datalabels: { display: true, color: '#FF3B30', anchor: 'end', align: 'top', offset: 8, font: { weight: 'bold', size: 11 }, formatter: v => (typeof v === 'number' && v > 0 ? v.toFixed(1) : '') }
+            borderColor: cs.mnf, backgroundColor: cs.mnf, borderWidth: 2, pointRadius: 4, pointHoverRadius: 6, fill: false, yAxisID: 'y1', order: 0,
+            datalabels: { display: true, color: cs.mnf, anchor: 'end', align: 'top', offset: 8, font: { weight: 'bold', size: 11 }, formatter: v => (typeof v === 'number' && v > 0 ? v.toFixed(1) : '') }
         });
         // 누수 수리일: 소블록은 그 블록, 총괄은 소블록 모두(이름 함께)
         const ann = {};
-        const repBlocks = sel.kind === 'block' ? [sel.name] : g.blocks;
+        // 누수 대장의 블록 이름은 한림직결1·진례직결·대동5처럼 리포트 이름과 다름
+        const repBlocks = sel.kind !== 'block' ? g.blocks : [sel.name, ...({ '진례(직결)': ['진례직결'], '명동산단(중블록)': ['명동산단'], '대동5+6': ['대동5', '대동6'] }[sel.name] || [/^한림[1-5]$/.test(sel.name) ? sel.name.replace('한림', '한림직결') : ''])].filter(Boolean);
         const rep = (window.GlobalWaterData && window.GlobalWaterData.repairData) || {};
         const byDay = {};
         repBlocks.forEach(b => (rep[b] || []).forEach(r => { const d = String(r).trim().replace(/\//g, '-'); if (dates.includes(d)) (byDay[d] = byDay[d] || []).push(b); }));
@@ -422,29 +442,28 @@
             if (x && x.goalMnf) { tN = x.goalMnf; tNote = ` (통합유수율 ${g.goal}% · ${ymText(x)} 기준)`; }
         }
         if (tN !== null) ann.target = { type: 'line', yMin: tN, yMax: tN, yScaleID: 'y1', borderColor: '#39FF14', borderWidth: 2, borderDash: [6, 6] };
-        tl.style.cssText = isNavy
-            ? 'position:absolute;top:10px;right:20px;z-index:10;font-size:11.5px;color:#34D399;background:#064E3B;padding:4px 12px;border-radius:6px;border:1.5px solid #059669;font-weight:800;box-shadow:0 2px 6px rgba(0,0,0,0.3);pointer-events:none;'
-            : 'position:absolute;top:10px;right:20px;z-index:10;font-size:11.5px;color:#16A34A;background:#FFFFFF;padding:4px 12px;border-radius:6px;border:1.5px solid #86EFAC;font-weight:800;box-shadow:0 2px 6px rgba(0,0,0,0.06);pointer-events:none;';
+        tl.style.cssText = cs.target;
         tl.textContent = tN !== null ? `목표야간최소유량: ${tN.toFixed(1)} m³/h${tNote}` : '';
         tl.style.display = tN !== null ? 'block' : 'none';
         const stacked = sel.kind === 'total';
         if (cwChart) { cwChart.destroy(); cwChart = null; }
         cwChart = new Chart(cw.querySelector('canvas').getContext('2d'), {
             type: 'bar',
+            plugins: [window.ChartStyle.plugin],
             data: { labels: dates, datasets: ds },
             options: {
                 responsive: true, maintainAspectRatio: false, animation: { duration: 250 },
                 layout: { padding: { top: 40, bottom: 12, left: 8, right: 12 } },
                 interaction: { mode: 'index', intersect: false },
                 scales: {
-                    y: { type: 'linear', display: true, position: 'left', stacked, title: { display: true, text: sel.kind === 'outside' ? '구역외 공급량' : '일공급량', color: isNavy ? '#94A3B8' : '#475569', font: { size: 12, weight: 'bold' } },
-                        grid: { color: isNavy ? 'rgba(255, 255, 255, 0.08)' : '#F1F5F9' }, ticks: { color: isNavy ? '#CBD5E1' : '#64748B', font: { size: 10 }, callback: v => v.toLocaleString() }, grace: '15%' },
-                    y1: { type: 'linear', display: showN, position: 'right', title: { display: true, text: '야간최소유량', color: '#FF3B30', font: { size: 12, weight: 'bold' } },
-                        grid: { drawOnChartArea: false }, ticks: { color: '#FF3B30', font: { size: 10 } }, grace: '20%' },
-                    x: { stacked, grid: { color: isNavy ? 'rgba(255, 255, 255, 0.05)' : '#F8FAFC' }, ticks: { color: isNavy ? '#E2E8F0' : '#334155', font: { size: 10, weight: '600' }, maxRotation: 45, minRotation: 45 } }
+                    y: { type: 'linear', display: true, position: 'left', stacked, title: { display: true, text: sel.kind === 'outside' ? '구역외 공급량' : '일공급량', color: cs.title, font: { size: 12, weight: 'bold' } },
+                        grid: { color: cs.grid }, ticks: { color: cs.tick, font: { size: 10 }, callback: v => v.toLocaleString() }, grace: '15%' },
+                    y1: { type: 'linear', display: showN, position: 'right', title: { display: true, text: '야간최소유량', color: cs.mnf, font: { size: 12, weight: 'bold' } },
+                        grid: { drawOnChartArea: false }, ticks: { color: cs.mnf, font: { size: 10 } }, grace: '20%' },
+                    x: { stacked, grid: { color: cs.xgrid }, ticks: { color: cs.xtick, font: { size: 10, weight: '600' }, maxRotation: 45, minRotation: 45 } }
                 },
                 plugins: {
-                    legend: { display: true, position: 'top', labels: { boxWidth: 14, padding: 18, font: { size: 11, weight: 'bold' }, color: isNavy ? '#E2E8F0' : undefined } },
+                    legend: { display: true, position: 'top', labels: { boxWidth: 14, padding: 18, font: { size: 11, weight: 'bold' }, color: cs.legend } },
                     datalabels: { display: true },
                     annotation: { annotations: ann },
                     tooltip: {
@@ -540,7 +559,7 @@
         }).join('');
         const note = document.querySelector('#sectionDashModern .mm-filter-note');
         if (note) note.textContent = GROUPS.map(g => g.period ? `${g.name}: ${periodText(g, year).replace('사업 기간 ', '')} (연도 선택과 무관)` : `${g.name}: ${year}년 1월~12월`).join(' · ') + ' · 평균 = 부과량이 올라온 최신 달까지';
-        if (cw && cw.classList.contains('open') && cwSel) {   // 다시 그린 표에도 고른 칸 표시, 새 자료면 그래프도 맞춤
+        if (isOpen() && cwSel.g !== null) {   // 다시 그린 표에도 고른 칸 표시, 새 자료면 그래프도 맞춤
             const td = box.querySelector(`td.col-block[data-mm-g="${cwSel.g}"][data-mm-r="${CSS.escape(cwSel.name)}"]`);
             if (td) td.classList.add('mm-cw-on');
             if (cwOpt.q) quick(cwOpt.q);
@@ -595,5 +614,5 @@
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
     else init();
 
-    window.ModernManage = { render, outsideBilled, GROUPS, groupYear, groupRows, monthsOf, avgLabel, addGoal, openChart, closeChart: closeWin, setYear: (y) => { year = y; render(); } };
+    window.ModernManage = { render, outsideBilled, GROUPS, groupYear, groupRows, monthsOf, avgLabel, addGoal, openChart, openBlock, follow, redraw, closeChart: closeWin, setYear: (y) => { year = y; render(); } };
 })();

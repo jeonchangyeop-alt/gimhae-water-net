@@ -31,6 +31,8 @@
             urls.forEach(function (u, i) {
                 var s = document.createElement('script');
                 s.src = u; s.async = false;
+                // 숫자표시는 오자마자 등록: 그래프가 하나라도 먼저 만들어진 뒤 등록하면 그 그래프에서 오류가 나 모든 그래프 그리기가 멈춤 (2026-12-28)
+                if (/datalabels/.test(u)) s.onload = function () { Object.values(Chart.instances || {}).forEach(function (c) { c.destroy(); }); Chart.register(ChartDataLabels); };
                 if (i === urls.length - 1) s.onload = s.onerror = function () { window.__libsReady = true; document.dispatchEvent(new CustomEvent('libs-ready')); };
                 document.head.appendChild(s);
             });
@@ -43,7 +45,7 @@
         ]);
     </script>
     <!-- 커스텀 스타일 -->
-    <link rel="stylesheet" href="css/style.css?v=20261228B">
+    <link rel="stylesheet" href="css/style.css?v=20261228C">
     <link rel="stylesheet" href="css/chargeReview.css?v=20261223A">
     <link rel="stylesheet" href="css/monthlyReport.css?v=20261225C">
 </head>
@@ -639,6 +641,9 @@
                                         <span id="chartRepairBadge" style="font-size: 11px; padding: 3px 10px; border-radius: 14px; background: rgba(255,59,48,0.12); color: #FF3B30; border: 1px solid rgba(255,59,48,0.25); font-weight: 700; display:none;">미수리 건수 : 01건</span>
                                     </div>
                                     <div class="chart-tools">
+                                        <button type="button" class="dash-btn-sm secondary" id="btnSupplyChartColor" onclick="window.ChartStyle.open(this)" title="그래프 배경·라벨 색 고르기">
+                                            <i class="fa-solid fa-palette"></i> 색상
+                                        </button>
                                         <button class="dash-btn-sm secondary" id="btnExportSupplyChartImage">
                                             <i class="fa-solid fa-image"></i> 차트 저장
                                         </button>
@@ -916,7 +921,7 @@
                                 </div>
                                 
                                 <div class="yield-table-footer">
-                                    <span><i class="fa-solid fa-circle-info" style="color:#0284C7;"></i> 블록명을 클릭하면 우측에 <strong>최근 3개월 유수율·MNF 비교 및 종합 진단</strong>이 자동 연동됩니다.</span>
+                                    <span><i class="fa-solid fa-circle-info" style="color:#0284C7;"></i> 블록명을 누르면 <strong>공급량 그래프</strong>가 뜨고, 오른쪽 비교·진단도 그 블록으로 바뀝니다.</span>
                                     <span id="yieldTableSummaryBadge" class="yts-count-pill">-</span>
                                 </div>
                             </div>
@@ -3395,7 +3400,8 @@
 <script src="js/surveyReport.js?v=20261222A"></script>
 <script src="js/layerApply.js?v=20261228A"></script>
 <script src="js/origExport.js?v=20261224A"></script>
-<script src="js/modernManage.js?v=20261225B"></script>
+<script src="js/chartStyle.js?v=20261228C"></script>
+<script src="js/modernManage.js?v=20261228C"></script>
 <script src="js/leakManage.js?v=20261217B"></script>
 <script src="js/supplyAudit.js?v=20261221B"></script>
 <script src="js/supplyReview.js?v=20261222A"></script>
@@ -3411,7 +3417,7 @@
 <script src="js/hwpDoc.js?v=20261225C"></script>
 <script src="js/noiseSurvey.js?v=20261225A"></script>
 <script src="js/monthlyReport.js?v=20261228A"></script>
-<script src="js/app.js?v=20261224A"></script>
+<script src="js/app.js?v=20261228C"></script>
 
 <script>
     // 카카오톡 인앱 브라우저 감지 시 안내 및 크롬 전환

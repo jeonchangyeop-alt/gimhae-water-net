@@ -1657,8 +1657,17 @@ function applyAppTheme(theme) {
         if (typeof renderYieldChart === 'function' && document.getElementById('chartYieldMnfTrend')) {
             renderYieldChart(currentYieldSelectedBlock);
         }
+        if (window.ModernManage) window.ModernManage.redraw();
     }
 }
+// 그래프 색을 바꾸면 이미 그린 공급량 그래프를 그 자리에서 다시 그림 (보던 날짜 그대로)
+document.addEventListener('chart-style-change', () => {
+    if (window.ModernManage) window.ModernManage.redraw();
+    if (!supplyAnalyticsChartInstance) return;
+    const vp = document.getElementById('chartViewportBox'), x = vp ? vp.scrollLeft : 0;
+    renderSupplyAnalyticsChart(currentSelectedSupplyBlock, currentActiveSupplyDates);
+    if (vp) vp.scrollLeft = x;
+});
 
 function toggleAppTheme() {
     const isCurrentlyNavy = document.body.classList.contains('theme-navy');
@@ -2238,7 +2247,8 @@ function renderSupplyAnalyticsChart(blockName, availableDates) {
         }
     }
 
-    const isNavy = document.body.classList.contains('theme-navy');
+    const cs = window.ChartStyle.get();   // 배경·라벨 색 (js/chartStyle.js, 보는 사람이 고름)
+    if (viewportBox) viewportBox.style.background = cs.bg;
 
     // 차트 우측 상단 플로팅 라벨 (목표야간최소유량 표기)
     let targetLabelObj = innerContainer ? innerContainer.querySelector('.target-nmf-external-label') : null;
@@ -2248,11 +2258,7 @@ function renderSupplyAnalyticsChart(blockName, availableDates) {
         innerContainer.appendChild(targetLabelObj);
     }
     if (targetLabelObj) {
-        if (isNavy) {
-            targetLabelObj.style.cssText = 'position: absolute; top: 10px; right: 20px; z-index: 10; font-size: 11.5px; color: #34D399; background: #064E3B; padding: 4px 12px; border-radius: 6px; border: 1.5px solid #059669; font-weight: 800; box-shadow: 0 2px 6px rgba(0,0,0,0.3); pointer-events: none;';
-        } else {
-            targetLabelObj.style.cssText = 'position: absolute; top: 10px; right: 20px; z-index: 10; font-size: 11.5px; color: #16A34A; background: #FFFFFF; padding: 4px 12px; border-radius: 6px; border: 1.5px solid #86EFAC; font-weight: 800; box-shadow: 0 2px 6px rgba(0,0,0,0.06); pointer-events: none;';
-        }
+        targetLabelObj.style.cssText = cs.target;
 
         if (targetNmfVal !== null) {
             targetLabelObj.innerHTML = `목표야간최소유량: ${targetNmfVal.toFixed(1)} m³/h`;
@@ -2272,6 +2278,7 @@ function renderSupplyAnalyticsChart(blockName, availableDates) {
 
     supplyAnalyticsChartInstance = new Chart(ctx, {
         type: 'bar',
+        plugins: [window.ChartStyle.plugin],
         data: {
             labels: availableDates, // 전체 날짜 (YYYY-MM-DD) 표기
             datasets: [
@@ -2286,7 +2293,7 @@ function renderSupplyAnalyticsChart(blockName, availableDates) {
                     // 일공급량 막대 내부 하단에 흰색 숫자로 표출 (기존 규격)
                     datalabels: {
                         display: true,
-                        color: '#FFFFFF',
+                        color: cs.num,
                         anchor: 'start',
                         align: 'top',
                         offset: 6,
@@ -2298,8 +2305,8 @@ function renderSupplyAnalyticsChart(blockName, availableDates) {
                     label: '야간최소유량',
                     data: cleanNightMin,
                     type: 'line',
-                    borderColor: '#FF3B30',
-                    backgroundColor: '#FF3B30',
+                    borderColor: cs.mnf,
+                    backgroundColor: cs.mnf,
                     borderWidth: 2,
                     pointRadius: 4,
                     pointHoverRadius: 6,
@@ -2309,7 +2316,7 @@ function renderSupplyAnalyticsChart(blockName, availableDates) {
                     // 야간최소유량 포인트 바로 위에 빨간색 숫자로 표출 (기존 규격)
                     datalabels: {
                         display: true,
-                        color: '#FF3B30',
+                        color: cs.mnf,
                         anchor: 'end',
                         align: 'top',
                         offset: 8,
@@ -2338,12 +2345,12 @@ function renderSupplyAnalyticsChart(blockName, availableDates) {
                     title: {
                         display: true,
                         text: '일공급량',
-                        color: isNavy ? '#94A3B8' : '#475569',
+                        color: cs.title,
                         font: { size: 12, weight: 'bold' }
                     },
-                    grid: { color: isNavy ? 'rgba(255, 255, 255, 0.08)' : '#F1F5F9' },
+                    grid: { color: cs.grid },
                     ticks: {
-                        color: isNavy ? '#CBD5E1' : '#64748B',
+                        color: cs.tick,
                         font: { size: 10 },
                         callback: val => val.toLocaleString()
                     },
@@ -2356,20 +2363,20 @@ function renderSupplyAnalyticsChart(blockName, availableDates) {
                     title: {
                         display: true,
                         text: '야간최소유량',
-                        color: '#FF3B30',
+                        color: cs.mnf,
                         font: { size: 12, weight: 'bold' }
                     },
                     grid: { drawOnChartArea: false },
                     ticks: {
-                        color: '#FF3B30',
+                        color: cs.mnf,
                         font: { size: 10 }
                     },
                     grace: '20%'
                 },
                 x: {
-                    grid: { color: isNavy ? 'rgba(255, 255, 255, 0.05)' : '#F8FAFC' },
+                    grid: { color: cs.xgrid },
                     ticks: {
-                        color: isNavy ? '#E2E8F0' : '#334155',
+                        color: cs.xtick,
                         font: { size: 10, weight: '600' },
                         maxRotation: 45,
                         minRotation: 45
@@ -2383,7 +2390,8 @@ function renderSupplyAnalyticsChart(blockName, availableDates) {
                     labels: {
                         boxWidth: 14,
                         padding: 18,
-                        font: { size: 11, weight: 'bold' }
+                        font: { size: 11, weight: 'bold' },
+                        color: cs.legend
                     }
                 },
                 datalabels: {
@@ -4200,7 +4208,7 @@ function renderYieldMatrixTable() {
 
         // 행 1: 공급량 (적산차) - rowspan 4로 블록명 병합
         bodyHtml += `<tr class="${rowClass}" data-block="${bName}">`;
-        bodyHtml += `<td rowspan="4" class="col-block" data-block="${bName}" title="클릭하여 ${bName} 상세 진단 및 차트 보기">${bName}</td>`;
+        bodyHtml += `<td rowspan="4" class="col-block" data-block="${bName}" title="눌러서 ${bName} 공급량 그래프 보기 (오른쪽 분석도 이 블록으로)">${bName}</td>`;
         bodyHtml += `<td class="col-type">공급량 (적산차)</td>`;
         for (let i = currentYieldStartIdx; i <= currentYieldEndIdx; i++) {
             const val = series.supply[i];
@@ -4244,6 +4252,8 @@ function renderYieldMatrixTable() {
             const bName = tr.getAttribute('data-block');
             if (bName) {
                 selectYieldBlock(bName);
+                // 블록명 칸 = 공급량 그래프 창 (5.현대화관리와 같은 창, 2026-12-28 사용자 요청)
+                if (e.target.closest('td.col-block') && window.ModernManage) window.ModernManage.openBlock(bName, 'sectionDashYield');
             }
         });
     });
@@ -4268,6 +4278,7 @@ function selectYieldBlock(blockName) {
     });
 
     renderYieldRightPanel(blockName);
+    if (window.ModernManage) window.ModernManage.follow(blockName, 'sectionDashYield');   // 그래프 창을 열어 두었으면 그 블록으로
 }
 
 /**

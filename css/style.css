@@ -14780,3 +14780,21 @@ button.nm-ph-add { background: none; padding: 0; }
 .nf-shp div { max-height: 260px; overflow: auto; } .nf-shp table { border-collapse: collapse; margin-top: 6px; font-size: 12px; } .nf-shp th { text-align: left; padding: 2px 10px 2px 0; white-space: nowrap; color: #475569; vertical-align: top; }
 @media (max-width: 640px) { .nf-bar { flex-wrap: wrap; } .nf-bar input { flex-basis: 100%; } .nf-bar select { flex: 1; } .nf-gap { display: none; } .nf-doc { flex-wrap: wrap; } .nf-doc > span { flex-basis: 70%; } }
 @media (max-height: 540px) { .nf-card .svm-body { overflow: auto; display: block; } .nf-body { max-height: none; overflow: visible; } }
+
+/* ── 공급량 그래프 색 고르기 (2026-12-28, js/chartStyle.js) ── */
+.cs-pop { position: fixed; z-index: 5000; width: min(420px, calc(100vw - 12px)); max-height: calc(100vh - 12px); overflow-y: auto; box-sizing: border-box; background: #FFFFFF; color: #1E293B; border: 1px solid #CBD5E1; border-radius: 12px; box-shadow: 0 12px 32px rgba(15, 23, 42, 0.28); padding: 10px 12px; font-size: 12.5px; }
+.cs-head, .cs-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.cs-head b { font-size: 14px; } .cs-x { border: 0; background: none; font-size: 15px; color: #64748B; cursor: pointer; padding: 4px 6px; }
+.cs-row { margin: 5px 0; } .cs-row small { color: #64748B; margin-left: 5px; }
+.cs-row > div { display: grid; grid-template-columns: repeat(8, 1fr); gap: 2px; margin-top: 3px; }
+.cs-row button { display: flex; flex-direction: column; align-items: center; gap: 3px; border: 2px solid transparent; background: none; border-radius: 8px; padding: 4px 0; font-size: 10.5px; line-height: 1.2; white-space: nowrap; color: inherit; cursor: pointer; }
+.cs-row button:hover { background: #F1F5F9; } .cs-row button.on { border-color: #2563EB; background: #EFF6FF; font-weight: 700; } .cs-row button:disabled { opacity: 0.3; cursor: not-allowed; }
+.cs-row i { width: 26px; height: 20px; border-radius: 5px; border: 1px solid #94A3B8; }
+.cs-foot { border-top: 1px solid #E2E8F0; padding-top: 8px; } .cs-foot span { color: #64748B; font-size: 11px; } .cs-reset { flex: none; border: 1px solid #CBD5E1; background: #FFFFFF; color: #334155; border-radius: 7px; padding: 5px 10px; font-size: 12px; font-weight: 700; cursor: pointer; }
+body.theme-navy .cs-pop { background: #0F1B33; border-color: #334155; color: #E2E8F0; }
+body.theme-navy .cs-row button:hover { background: #1E293B; } body.theme-navy .cs-row button.on { background: #1E3A8A; border-color: #60A5FA; }
+body.theme-navy .cs-foot { border-color: #1E293B; } body.theme-navy .cs-foot span, body.theme-navy .cs-row small, body.theme-navy .cs-x { color: #94A3B8; } body.theme-navy .cs-reset { background: #0B1528; border-color: #334155; color: #E2E8F0; }
+.chart-viewport-box { border-radius: 6px; }
+body.theme-navy .mm-cw-head button { color: #CBD5E1; }
+@media (orientation: landscape) and (max-height: 540px) { .mm-cw { top: 6px; height: calc(100vh - 12px); max-height: none; } }
+.yield-matrix-table td.col-block.mm-cw-on { outline: 2.5px solid #2563EB; outline-offset: -2.5px; }
