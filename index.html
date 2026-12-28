@@ -45,7 +45,7 @@
         ]);
     </script>
     <!-- 커스텀 스타일 -->
-    <link rel="stylesheet" href="css/style.css?v=20261228C">
+    <link rel="stylesheet" href="css/style.css?v=20261228D">
     <link rel="stylesheet" href="css/chargeReview.css?v=20261223A">
     <link rel="stylesheet" href="css/monthlyReport.css?v=20261225C">
 </head>
@@ -1042,6 +1042,10 @@
                                 <div class="yhb-month-filter">
                                     <label for="mmYear">연도:</label>
                                     <select id="mmYear" class="yield-select-sm"></select>
+                                    <span class="mm-unit" id="mmUnit" role="group" aria-label="공급량·부과량 표시">
+                                        <button type="button" data-u="day" title="공급량·부과량을 하루 평균(m³/일)으로 보기"><i class="fa-solid fa-calendar-day"></i> 일평균</button>
+                                        <button type="button" data-u="month" title="공급량·부과량을 한 달 합계(m³/월)로 보기"><i class="fa-solid fa-calendar-days"></i> 월사용량</button>
+                                    </span>
                                     <span class="mm-filter-note">진영현대화: 2026.07 ~ 2027.06 · 구산현대화: 1월~12월 · 평균 = 부과량이 올라온 최신 달까지</span>
                                 </div>
                                 <div class="yhb-btn-group">
@@ -3401,7 +3405,7 @@
 <script src="js/layerApply.js?v=20261228A"></script>
 <script src="js/origExport.js?v=20261224A"></script>
 <script src="js/chartStyle.js?v=20261228C"></script>
-<script src="js/modernManage.js?v=20261228C"></script>
+<script src="js/modernManage.js?v=20261228D"></script>
 <script src="js/leakManage.js?v=20261217B"></script>
 <script src="js/supplyAudit.js?v=20261221B"></script>
 <script src="js/supplyReview.js?v=20261222A"></script>
@@ -3413,7 +3417,7 @@
 <script src="js/elevPick.js?v=20261221A"></script>
 <script src="js/areaDraw.js?v=20261224A"></script>
 <script src="js/chargeReview.js?v=20261223C"></script>
-<script src="js/blockExcel.js?v=20261224A"></script>
+<script src="js/blockExcel.js?v=20261228D"></script>
 <script src="js/hwpDoc.js?v=20261225C"></script>
 <script src="js/noiseSurvey.js?v=20261225A"></script>
 <script src="js/monthlyReport.js?v=20261228B"></script>

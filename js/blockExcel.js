@@ -26,7 +26,7 @@
     /**
      * o = { sheet, title, info, cols:[글자|Date], items:[{name, fmt, color?, bold?}], blocks:[{name, sub?, rows:[[값…]…]}] }
      *  값이 없으면 null → '-', 글자는 그대로('달성')
-     *  더 줄 수 있는 것(현대화관리, 2026-12-24): 블록마다 다른 항목 blocks[].items · 마지막 칸(평균) 바탕·너비 last:{fill, width}(이때는 한 폭에 맞춰 인쇄) · 다른 시트에 이어 넣기 build(o, wb)
+     *  더 줄 수 있는 것(현대화관리, 2026-12-24): 블록마다 다른 항목 blocks[].items · 마지막 칸(평균) 바탕·너비 last:{fill, width, n: 칸 수}(이때는 한 폭에 맞춰 인쇄) · 다른 시트에 이어 넣기 build(o, wb)
      */
     function build(o, into) {
         const wb = into || new window.ExcelJS.Workbook();
@@ -45,7 +45,7 @@
         ws.getColumn(1).width = wName;
         ws.getColumn(2).width = wName;
         for (let c = 3; c <= nCol; c++) ws.getColumn(c).width = wVal;
-        if (o.last) ws.getColumn(nCol).width = o.last.width;
+        if (o.last) for (let i = 0; i < (o.last.n || 1); i++) ws.getColumn(nCol - i).width = o.last.width;
 
         const t = ws.getCell(1, 1);
         t.value = o.title; t.font = { name: FONT, size: 16, bold: true }; t.alignment = { vertical: 'middle' };
@@ -77,7 +77,7 @@
             if (c === 1) s = { font: { name: FONT, size: 11, bold: true, color: { argb: sub ? 'FF595959' : 'FF000000' } }, fill: solid('FFF7F7F7'), alignment: { horizontal: 'center', vertical: 'middle', wrapText: true } };
             else if (c === 2) s = { font: { name: FONT, size: 10, bold: !!it.bold, color }, alignment: { horizontal: 'center', vertical: 'middle' } };
             else s = { font: { name: FONT, size: 10, bold: !!it.bold, color }, alignment: { horizontal: 'right', vertical: 'middle', indent: 1 }, numFmt: it.fmt };
-            if (o.last && c === nCol) s.fill = solid(o.last.fill);
+            if (o.last && c > nCol - (o.last.n || 1)) s.fill = solid(o.last.fill);
             s.border = border(r, c, items.length);
             return (cache[key] = s);
         };

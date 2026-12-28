@@ -197,6 +197,36 @@
     }
 
 
+    // ───────────────────────── 월사용량 (2026-12-28 사용자 요청: 일평균 ↔ 월사용량 선택) ─────────────────────────
+    //  월사용량 = 반올림 전 일평균 × 검침 기간 일수(전월 16일 ~ 당월 15일). 부과량은 부과자료의 그 달 사용량과 같음.
+    //  계측이 빠진 날도 일평균으로 채운 셈이라 유수율은 일평균과 같음. 검침 기간이 아직 안 끝난 달은 자료가 있는 날까지만(표에 *)
+    const UNIT_KEY = 'mm_unit_v1';
+    let unit = 'day'; try { if (localStorage.getItem(UNIT_KEY) === 'month') unit = 'month'; } catch (e) {}
+    const isMonth = () => unit === 'month';
+    const val = (x, k) => (isMonth() && (k === 'supply' || k === 'billed') ? x[k === 'supply' ? 'tS' : 'tB'] : x[k]);
+    function addMonthly(g, list, rows) {
+        const ds = allDates(), end = ds[ds.length - 1] || '', by = (k) => rows.find(r => r.kind === k), T = by('total'), M = by('master'), O = by('outside'), B = rows.filter(r => r.kind === 'block');
+        const add = (L) => { const a = L.filter(has); return a.length ? a.reduce((s, x) => s + x, 0) : null; };
+        list.forEach(({ y, m }, i) => {
+            const P = periodDates(y, m), n = P.length, up = P.filter(d => d <= end).length;
+            const set = (x, s, b) => { const k = has(b) ? n : up; x.tS = has(s) ? s * k : null; x.tB = has(b) ? b * n : null; x.days = k; x.open = k < n && has(s) ? P[k - 1] : ''; };
+            const raw = B.map(r => {
+                const x = r.months[i], c = typeof computeDynamicYieldSeries === 'function' ? computeDynamicYieldSeries(r.name, [{ label: `${String(y).slice(2)}년 ${m}월` }]) : null;
+                const pick = (v, w) => (has(v) && has(w) && Math.abs(v - w) <= 0.51 ? v : w);      // 표에 적힌 일평균과 같은 값일 때만 반올림 전 값을 씀
+                const o = { s: pick(c && c.rawSupply[0], x.supply), b: pick(c && c.rawBilled[0], x.billed) }; set(x, o.s, o.b); return o;
+            });
+            const s = add(raw.map(o => o.s)), b = add(raw.map(o => o.b)), out = O && O.months[i];
+            if (out) set(out, out.supply, out.billed);
+            if (M) { const x = M.months[i]; set(x, x.supply, has(x.billed) ? b + out.billed : null); }
+            const on = out && has(out.supply); set(T.months[i], on ? (s || 0) + out.supply : s, on && has(out.billed) ? (b || 0) + out.billed : b);
+        });
+        rows.forEach(r => {
+            const ms = rows.avgIdx.map(i => r.months[i]); r.sum = {};
+            ['tS', 'tB'].forEach(k => { r.sum[k] = add(ms.map(x => x[k])); r.avg[k] = avg(ms.map(x => x[k])); });
+        });
+        return rows;
+    }
+
     // ───────────────────────── 블록 공급량 그래프 창 (2026-12-21 사용자 요청) ─────────────────────────
     //  표의 블록 칸을 누르면 작은 창(#mmChartWin)이 떠서 일공급량(막대) + 야간최소(선) 그래프.
     //  기간은 1.공급량 분석과 따로(창 안 시작·끝 날짜, 빠른 단추). 창은 끌어 옮기고 오른쪽 아래를 끌어 크기 조절,
@@ -496,18 +526,19 @@
     }
     function rowsHtml(r, gi) {
         const isTotal = r.kind === 'total';
-        const lab = { supply: '공급량 (적산차)', billed: '부과량 (일평균)', yield: isTotal ? '통합유수율 (%)' : '유수율 (%)', mnf: '야간최소 (평균)', cut: '목표절감량', goalMnf: '목표야간최소' };
+        const mo = isMonth(), lab = { supply: mo ? '공급량 (월합계)' : '공급량 (적산차)', billed: mo ? '부과량 (월사용량)' : '부과량 (일평균)', yield: isTotal ? '통합유수율 (%)' : '유수율 (%)', mnf: '야간최소 (평균)', cut: '목표절감량', goalMnf: '목표야간최소' };
         const cls = { supply: 'val-supply', billed: 'val-billed', yield: 'val-yield', mnf: 'val-mnf', cut: 'mm-goal-cut', goalMnf: 'mm-goal-mnf' };
         const goal = isTotal && GROUPS[gi].goal;
         const keys = ['supply', 'billed', 'yield', 'mnf', ...(goal ? ['cut', 'goalMnf'] : [])];
         // 칸 설명: 목표절감량은 하루 양도, 목표야간최소는 계산식
-        const tip = (x, k, j) => (j === 0 ? x.note || '' : k === 'cut' && has(x.cut) ? (x.cut > 0 ? `하루 ${Math.round(x.cut * 24).toLocaleString()} m³ 줄이면 통합유수율 ${goal}%` : `통합유수율 ${goal}% 이상`) : k === 'goalMnf' && has(x.goalMnf) ? `야간최소 ${x.mnf.toFixed(1)} − 목표절감량 ${x.cut.toFixed(1)}` : '');
+        const day = (x, k) => (mo && has(val(x, k)) ? `일평균 ${Math.round(x[k]).toLocaleString()} × ${x.days}일${x.open && k === 'supply' ? ` (${+x.open.slice(5, 7)}/${+x.open.slice(8)}까지, 검침 기간이 아직 안 끝남)` : ''}` : '');
+        const tip = (x, k, j) => (j === 0 ? [day(x, k), x.note].filter(Boolean).join(' · ') : k === 'billed' ? day(x, k) : k === 'cut' && has(x.cut) ? (x.cut > 0 ? `하루 ${Math.round(x.cut * 24).toLocaleString()} m³ 줄이면 통합유수율 ${goal}%` : `통합유수율 ${goal}% 이상`) : k === 'goalMnf' && has(x.goalMnf) ? `야간최소 ${x.mnf.toFixed(1)} − 목표절감량 ${x.cut.toFixed(1)}` : '');
         const sub = r.kind === 'master' ? '<small>총괄 유량계</small>' : r.kind === 'outside' ? '<small>3-7 − 소블록 합<br>부과 = 직접 사용</small>' : '';
         return keys.map((k, j) => `<tr class="mm-${r.kind}-row ${j === keys.length - 1 ? 'block-row-last' : ''} ${j > 3 ? 'mm-goal-row' : ''}">
             ${j === 0 ? `<td rowspan="${keys.length}" class="col-block mm-${r.kind}-block mm-cw-cell" data-mm-g="${gi}" data-mm-r="${esc(r.name)}" data-mm-k="${r.kind}" title="눌러서 ${esc(r.name)} 일공급량 그래프 보기">${esc(r.name)}${sub ? '<br>' + sub : ''}</td>` : ''}
-            <td class="col-type"${j > 3 ? ' title="m³/h"' : ''}>${lab[k]}</td>
-            ${r.months.map(x => `<td class="${cls[k]} ${x.supply < 0 && k === 'supply' ? 'mm-neg' : ''}" ${tip(x, k, j) ? `title="${esc(tip(x, k, j))}"` : ''}>${fmt(x[k], k)}${j === 0 && x.note && r.kind === 'total' && /없음/.test(x.note) ? '<sup class="mm-partial">*</sup>' : ''}</td>`).join('')}
-            <td class="${cls[k]} mm-avg" title="${j > 3 ? '평균 공급량·부과량으로 계산' : `값이 있는 ${r.avgN[k]}개월 평균`}">${fmt(r.avg[k], k)}</td></tr>`).join('');
+            <td class="col-type"${j > 3 ? ' title="m³/h"' : mo && j < 2 ? ' title="m³/월"' : ''}>${lab[k]}</td>
+            ${r.months.map(x => `<td class="${cls[k]} ${x.supply < 0 && k === 'supply' ? 'mm-neg' : ''}" ${tip(x, k, j) ? `title="${esc(tip(x, k, j))}"` : ''}>${fmt(val(x, k), k)}${mo && j === 0 && x.open ? '<sup class="mm-partial">*</sup>' : ''}${j === 0 && x.note && r.kind === 'total' && /없음/.test(x.note) ? '<sup class="mm-partial">*</sup>' : ''}</td>`).join('')}
+            <td class="${cls[k]} mm-avg" title="${j > 3 ? '평균 공급량·부과량으로 계산' : `값이 있는 ${r.avgN[k]}개월 평균`}">${fmt(val(r.avg, k), k)}</td>${mo ? `<td class="${cls[k]} mm-avg mm-sum">${j < 2 ? fmt(r.sum[j ? 'tB' : 'tS'], k) : ''}</td>` : ''}</tr>`).join('');
     }
     // 표 위 목표 요약: 유수율이 나온 가장 최근 달
     function goalHtml(g, total) {
@@ -547,18 +578,20 @@
         const t0 = performance.now();
         box.innerHTML = GROUPS.map((g, gi) => {
             const list = monthsOf(g, year), rows = groupRows(g, list);
+            if (isMonth()) addMonthly(g, list, rows);
             return `<div class="mm-group">
                 <h4 class="mm-group-title" style="--c:${g.color}"><i class="fa-solid fa-city"></i> ${esc(g.name)} <small>${g.period ? `<b class="mm-period">${periodText(g, year)}</b> · ` : `${year}년 · `}${g.master ? `${esc(g.total)} = 진영3-7 자료가 있는 달은 진영3~7 + 구역외, 없는 달은 진영3~7 합` : `${esc(g.total)} = ${g.blocks.map(esc).join(' + ')}`}</small></h4>
                 ${goalHtml(g, rows[0])}
                 <div class="yield-table-viewport mm-viewport">
                     <table class="yield-matrix-table mm-table">
-                        <thead><tr><th class="th-block">블록명</th><th class="th-type">데이터 구분</th>${list.map(x => `<th>${colLabel(g, x)}</th>`).join('')}<th class="mm-avg" title="공급량과 부과량이 함께 있는 달의 평균 (부과량이 올라온 최신 달까지)">평균<small>${avgLabel(g, list, rows)}</small></th></tr></thead>
+                        <thead><tr><th class="th-block">블록명</th><th class="th-type">데이터 구분</th>${list.map(x => `<th>${colLabel(g, x)}</th>`).join('')}<th class="mm-avg" title="공급량과 부과량이 함께 있는 달의 평균 (부과량이 올라온 최신 달까지)">${isMonth() ? '월평균' : '평균'}<small>${avgLabel(g, list, rows)}</small></th>${isMonth() ? `<th class="mm-avg mm-sum" title="월평균에 넣은 달의 합계">합계<small>${avgLabel(g, list, rows)}</small></th>` : ''}</tr></thead>
                         <tbody>${rows.map(r => rowsHtml(r, gi)).join('')}</tbody>
                     </table>
                 </div></div>`;
         }).join('');
         const note = document.querySelector('#sectionDashModern .mm-filter-note');
-        if (note) note.textContent = GROUPS.map(g => g.period ? `${g.name}: ${periodText(g, year).replace('사업 기간 ', '')} (연도 선택과 무관)` : `${g.name}: ${year}년 1월~12월`).join(' · ') + ' · 평균 = 부과량이 올라온 최신 달까지';
+        if (note) note.textContent = GROUPS.map(g => g.period ? `${g.name}: ${periodText(g, year).replace('사업 기간 ', '')} (연도 선택과 무관)` : `${g.name}: ${year}년 1월~12월`).join(' · ') + ' · 평균 = 부과량이 올라온 최신 달까지' + (isMonth() ? ' · 월사용량(m³/월) = 일평균 × 검침 기간 일수(전월 16일~당월 15일)' : '');
+        document.querySelectorAll('#mmUnit [data-u]').forEach(b => { const on = b.dataset.u === unit; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
         if (isOpen() && cwSel.g !== null) {   // 다시 그린 표에도 고른 칸 표시, 새 자료면 그래프도 맞춤
             const td = box.querySelector(`td.col-block[data-mm-g="${cwSel.g}"][data-mm-r="${CSS.escape(cwSel.name)}"]`);
             if (td) td.classList.add('mm-cw-on');
@@ -574,15 +607,16 @@
             let wb = null;
             GROUPS.forEach(g => { wb = window.BlockExcel._build(sheetOf(g), wb); });
             return wb;
-        }, `김해시_현대화관리_${year}년.xlsx`, $('mmExport'));
+        }, `김해시_현대화관리_${year}년${isMonth() ? '_월사용량' : ''}.xlsx`, $('mmExport'));
     }
     function sheetOf(g) {
-        const list = monthsOf(g, year), rows = groupRows(g, list), f = (v) => v.toFixed(1);
+        const list = monthsOf(g, year), rows = groupRows(g, list), f = (v) => v.toFixed(1), mo = isMonth();
+        if (mo) addMonthly(g, list, rows);
         const label = (x) => `${String(x.y).slice(2)}년 ${x.m}월`, avgT = avgLabel(g, list, rows);
         const num = (v, k) => (!has(v) ? null : k === 'cut' && v <= 0 ? '달성' : k === 'yield' ? Math.round(v * 10) / 1000 : v);
         const items = [
-            { k: 'supply', name: '공급량 (m³/일)', fmt: '#,##0' },
-            { k: 'billed', name: '부과량 (m³/일)', fmt: '#,##0' },
+            { k: 'supply', name: mo ? '공급량 (m³/월)' : '공급량 (m³/일)', fmt: '#,##0' },
+            { k: 'billed', name: mo ? '부과량 (m³/월)' : '부과량 (m³/일)', fmt: '#,##0' },
             { k: 'yield', name: '유수율 (%)', fmt: '0.0%', color: 'FF1F4E9E', bold: true },
             { k: 'mnf', name: '야간최소 (m³/h)', fmt: '#,##0.0', color: 'FFC00000' }
         ];
@@ -593,12 +627,13 @@
         const info = [`기간: ${label(list[0])} ~ ${label(list[list.length - 1])}`, `목표 통합유수율: ${g.goal}%`];
         if (x) info.push(x.cut > 0 ? `${label(x)} ${f(x.yield)}% → 목표절감량 ${f(x.cut)} m³/h${has(x.goalMnf) ? `, 목표야간최소 ${f(x.goalMnf)} m³/h` : ''}` : `${label(x)} ${f(x.yield)}% (목표 달성)`);
         info.push('평균: 부과량이 올라온 최신 달까지');
+        if (mo) { info.push('월사용량 = 일평균 × 검침 기간 일수'); const o = rows[0].months.findIndex(q => q.open); if (o >= 0) info.push(`${label(list[o])} 공급량은 ${rows[0].months[o].open}까지`); }
         return {
             sheet: g.name, title: `김해시 ${g.name} 유수율`, info: info.join('   |   '),
-            cols: [...list.map(label), avgT ? `평균 (${avgT})` : '평균'], last: { fill: 'FFFFF8E1', width: 26 }, items,
+            cols: [...list.map(label), (mo ? '월평균' : '평균') + (avgT ? ` (${avgT})` : ''), ...(mo ? ['합계' + (avgT ? ` (${avgT})` : '')] : [])], last: { fill: 'FFFFF8E1', width: 26, n: mo ? 2 : 1 }, items,
             blocks: rows.map(r => {
                 const it = r.kind === 'total' ? goalItems : items;
-                return { name: r.kind === 'master' ? `${r.name}\n(총괄 유량계)` : r.kind === 'outside' ? `${r.name}\n(3-7 − 소블록 합)` : r.name, items: it, rows: it.map(t => [...r.months.map(m => num(m[t.k], t.k)), num(r.avg[t.k], t.k)]) };
+                return { name: r.kind === 'master' ? `${r.name}\n(총괄 유량계)` : r.kind === 'outside' ? `${r.name}\n(3-7 − 소블록 합)` : r.name, items: it, rows: it.map(t => [...r.months.map(m => num(val(m, t.k), t.k)), num(val(r.avg, t.k), t.k), ...(mo ? [t.k === 'supply' ? num(r.sum.tS) : t.k === 'billed' ? num(r.sum.tB) : null] : [])]) };
             })
         };
     }
@@ -606,6 +641,8 @@
     function init() {
         const sel = $('mmYear');
         if (sel) sel.addEventListener('change', () => { year = parseInt(sel.value, 10); render(); });
+        const un = $('mmUnit');
+        if (un) un.addEventListener('click', (e) => { const b = e.target.closest('[data-u]'); if (!b || b.dataset.u === unit) return; unit = b.dataset.u; try { localStorage.setItem(UNIT_KEY, unit); } catch (q) {} const L = [...document.querySelectorAll('#mmTables .mm-viewport')].map(v => v.scrollLeft); render(); document.querySelectorAll('#mmTables .mm-viewport').forEach((v, i) => { v.scrollLeft = L[i] || 0; }); });
         const box = $('mmTables');
         if (box) box.addEventListener('click', (e) => { const td = e.target.closest('td.mm-cw-cell'); if (td) openChart(+td.dataset.mmG, td.dataset.mmR, td.dataset.mmK); });
         const x = $('mmExport');
