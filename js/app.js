@@ -2522,10 +2522,12 @@ function exportSupplyChartImage() {
         alert("저장할 차트가 없습니다.");
         return;
     }
-    const link = document.createElement('a');
-    link.download = `${currentSelectedSupplyBlock}_유량분석차트_${currentActiveSupplyDates[0] || ''}.png`;
-    link.href = canvas.toDataURL('image/png');
-    link.click();
+    // 블록명을 넣을지 고르는 창 (js/chartStyle.js)
+    window.ChartStyle.savePng(document.getElementById('btnExportSupplyChartImage'), {
+        canvas: () => document.getElementById('supplyAnalyticsChartCanvas'),
+        name: () => currentSelectedSupplyBlock,
+        file: () => `${currentSelectedSupplyBlock}_유량분석차트_${currentActiveSupplyDates[0] || ''}.png`
+    });
 }
 
 // ==============================================================

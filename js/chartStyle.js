@@ -52,15 +52,41 @@
         pop.querySelector('.cs-x').onclick = close;
         pop.querySelector('.cs-reset').onclick = () => { st = { ...DEF }; changed(); draw(); };
     }
-    function open(btn) {
+    const open = (btn) => popup(btn, draw);
+    function popup(btn, fill) {
         if (pop) { const same = from === btn; close(); if (same) return; }
         from = btn;
         pop = document.createElement('div'); pop.className = 'cs-pop'; pop.setAttribute('role', 'dialog');
-        document.body.appendChild(pop); draw();
+        document.body.appendChild(pop); fill();
         const r = btn.getBoundingClientRect(), w = pop.offsetWidth, h = pop.offsetHeight;
         pop.style.left = Math.max(6, Math.min(r.right - w, innerWidth - w - 6)) + 'px';
         pop.style.top = (r.bottom + 6 + h <= innerHeight ? r.bottom + 6 : Math.max(6, Math.min(r.top - h - 6, innerHeight - h - 6))) + 'px';
         document.addEventListener('pointerdown', out, true); document.addEventListener('keydown', key, true); window.addEventListener('resize', close);
     }
-    window.ChartStyle = { get, plugin, open, close, state: () => ({ ...st }), set: (v) => { Object.assign(st, v); changed(); } };
+    // ── 그림(PNG) 저장 (2026-12-30 사용자 요청: 블록명을 넣어서 / 지금처럼 없이 고르기) ──
+    /** 그래프 위에 블록명 줄을 붙인 새 캔버스. 그래프 자체는 그대로 */
+    function withName(cv, name) {
+        const ch = window.Chart && Chart.getChart(cv), k = (ch && ch.currentDevicePixelRatio) || 1, H = Math.round(46 * k), c = get();
+        const o = document.createElement('canvas'); o.width = cv.width; o.height = cv.height + H;
+        const x = o.getContext('2d'), font = (px) => `bold ${px * k}px ${getComputedStyle(document.body).fontFamily}`;
+        x.fillStyle = c.bg; x.fillRect(0, 0, o.width, o.height);
+        x.fillStyle = c.dark ? '#F8FAFC' : '#0F172A'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.font = font(24);
+        x.fillText(name, o.width / 2, H * 0.56, o.width - 20 * k);
+        x.drawImage(cv, 0, H);
+        return o;
+    }
+    /** o = { canvas(), name(), file() } — 누르는 순간의 그래프·블록명을 씀 */
+    function savePng(btn, o) {
+        popup(btn, () => {
+            pop.classList.add('cs-save');
+            pop.innerHTML = '<div class="cs-head"><b>그래프 그림 저장</b><button type="button" class="cs-x" title="닫기">✕</button></div><button type="button" data-n="1"><b>블록명 넣어서 저장</b><small></small></button><button type="button" data-n=""><b>블록명 없이 저장</b><small>그래프만</small></button>';
+            pop.querySelector('[data-n="1"] small').textContent = `그래프 위에 '${o.name()}'`;
+            pop.querySelector('.cs-x').onclick = close;
+            pop.querySelectorAll('[data-n]').forEach((b) => { b.onclick = () => {
+                const cv = o.canvas(), a = document.createElement('a'); close(); if (!cv) return;
+                a.href = (b.dataset.n ? withName(cv, o.name()) : cv).toDataURL('image/png'); a.download = o.file(); a.click();
+            }; });
+        });
+    }
+    window.ChartStyle = { get, plugin, open, close, savePng, state: () => ({ ...st }), set: (v) => { Object.assign(st, v); changed(); } };
 })();

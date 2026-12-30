@@ -14791,6 +14791,10 @@ button.nm-ph-add { background: none; padding: 0; }
 .cs-row button:hover { background: #F1F5F9; } .cs-row button.on { border-color: #2563EB; background: #EFF6FF; font-weight: 700; } .cs-row button:disabled { opacity: 0.3; cursor: not-allowed; }
 .cs-row i { width: 26px; height: 20px; border-radius: 5px; border: 1px solid #94A3B8; }
 .cs-foot { border-top: 1px solid #E2E8F0; padding-top: 8px; } .cs-foot span { color: #64748B; font-size: 11px; } .cs-reset { flex: none; border: 1px solid #CBD5E1; background: #FFFFFF; color: #334155; border-radius: 7px; padding: 5px 10px; font-size: 12px; font-weight: 700; cursor: pointer; }
+.cs-pop.cs-save { width: min(230px, calc(100vw - 12px)); }
+.cs-save > button { display: block; width: 100%; box-sizing: border-box; margin-top: 6px; padding: 9px 11px; text-align: left; border: 1px solid #CBD5E1; border-radius: 8px; background: #FFFFFF; color: inherit; font-size: 13px; cursor: pointer; }
+.cs-save > button:hover { border-color: #2563EB; background: #EFF6FF; } .cs-save > button small { display: block; margin-top: 2px; color: #64748B; font-size: 11.5px; }
+body.theme-navy .cs-save > button { background: #0B1528; border-color: #334155; } body.theme-navy .cs-save > button:hover { background: #1E293B; border-color: #60A5FA; } body.theme-navy .cs-save > button small { color: #94A3B8; }
 body.theme-navy .cs-pop { background: #0F1B33; border-color: #334155; color: #E2E8F0; }
 body.theme-navy .cs-row button:hover { background: #1E293B; } body.theme-navy .cs-row button.on { background: #1E3A8A; border-color: #60A5FA; }
 body.theme-navy .cs-foot { border-color: #1E293B; } body.theme-navy .cs-foot span, body.theme-navy .cs-row small, body.theme-navy .cs-x { color: #94A3B8; } body.theme-navy .cs-reset { background: #0B1528; border-color: #334155; color: #E2E8F0; }

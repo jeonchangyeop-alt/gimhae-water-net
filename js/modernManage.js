@@ -282,12 +282,9 @@
         cw.querySelector('.mm-cw-mnf').checked = cwOpt.mnf !== false;
         cw.querySelector('.mm-cw-x').onclick = closeWin;
         cw.querySelector('.mm-cw-col').onclick = (ev) => window.ChartStyle.open(ev.currentTarget);
-        cw.querySelector('.mm-cw-png').onclick = () => {
+        cw.querySelector('.mm-cw-png').onclick = (ev) => {
             if (!cwChart) return;
-            const a = document.createElement('a');
-            a.href = cwChart.toBase64Image('image/png', 1);
-            a.download = `공급량_${cwSel ? cwSel.name : ''}_${cwOpt.s}_${cwOpt.e}.png`;
-            a.click();
+            window.ChartStyle.savePng(ev.currentTarget, { canvas: () => cwChart && cwChart.canvas, name: () => (cwSel ? cwSel.name : ''), file: () => `공급량_${cwSel ? cwSel.name : ''}_${cwOpt.s}_${cwOpt.e}.png` });
         };
         const onDate = () => {
             let s = cw.querySelector('.mm-cw-s').value, e = cw.querySelector('.mm-cw-e').value;
@@ -337,7 +334,7 @@
             if (cwChart && vp && inner) { inner.style.width = Math.max(vp.clientWidth - 10, cwChart.data.labels.length * 36) + 'px'; cwChart.resize(); }
             clearTimeout(t); t = setTimeout(saveGeo, 300);
         }).observe(cw); }
-        document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && cw && cw.classList.contains('open') && cw.getClientRects().length && !(e.target && e.target.closest && e.target.closest('input, textarea, select'))) { closeWin(); e.stopPropagation(); } }, true);
+        document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && cw && cw.classList.contains('open') && cw.getClientRects().length && !document.querySelector('.cs-pop') && !(e.target && e.target.closest && e.target.closest('input, textarea, select'))) { closeWin(); e.stopPropagation(); } }, true);
         document.addEventListener('libs-ready', () => { if (cw && cw.classList.contains('open')) draw(); });
         return cw;
     }
