@@ -14823,3 +14823,9 @@ body.theme-navy .mm-unit { border-color: #334155; } body.theme-navy .mm-unit but
 .ov-period-info { flex: 1 1 100%; font-size: 12.5px; color: #475569; background: #F1F5F9; border-radius: 8px; padding: 7px 12px; line-height: 1.6; } .ov-period-info b { color: #0369A1; } .ov-period-info b.ov-warn { color: #B45309; }
 body.theme-navy .ov-period-info { background: #0F172A; color: #CBD5E1; } body.theme-navy .ov-period-info b { color: #7DD3FC; } body.theme-navy .ov-period-info b.ov-warn { color: #FBBF24; }
 @media (max-width: 768px) { .overview-title-group, .overview-controls-group, .overview-controls-group > * { min-width: 0; max-width: 100%; } .ov-pill-btn { flex: none; } .ov-period-info { flex: none; } .ov-range { flex: 1 1 100%; } .ov-range input { flex: 1 1 0; width: auto; min-width: 0; } }
+
+/* 새 관망 자료 알림 (js/dataFiles.js, 2026-12-30) */
+.df-bar { position: fixed; left: 50%; top: 64px; transform: translateX(-50%); z-index: 9000; display: flex; align-items: center; gap: 10px; box-sizing: border-box; width: max-content; max-width: calc(100vw - 24px); padding: 10px 12px 10px 16px; word-break: keep-all; border-radius: 10px; background: #1D4ED8; color: #FFFFFF; font-size: 14px; font-weight: 700; line-height: 1.4; box-shadow: 0 8px 24px rgba(15, 23, 42, 0.35); }
+.df-bar button { flex: none; border: 0; border-radius: 7px; cursor: pointer; font-weight: 800; }
+.df-bar .df-go { padding: 8px 14px; background: #FFFFFF; color: #1D4ED8; white-space: nowrap; }
+.df-bar .df-x { padding: 6px 8px; background: transparent; color: #FFFFFF; }

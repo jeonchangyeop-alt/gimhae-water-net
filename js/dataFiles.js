@@ -66,8 +66,8 @@
         if (typeof CompressionStream === 'function') return new Uint8Array(await new Response(new Blob([u8]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer());
         return (await pako()).gzip(u8);
     }
-    async function gunzip(gz) {   // → Response
-        const o = { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8' } };
+    async function gunzip(gz, ver) {   // → Response (x-ver = 클라우드의 판)
+        const o = { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8', 'x-ver': ver || '' } };
         if (typeof DecompressionStream === 'function') return new Response(new Blob([gz]).stream().pipeThrough(new DecompressionStream('gzip')), o);
         return new Response((await pako()).ungzip(gz), o);   // 오래된 아이폰(16.4 전)
     }
@@ -196,7 +196,7 @@
                 const gz = await pull(m, key, onPart);
                 cleared = false;
                 await cachePut(m, gz);
-                return { gz };
+                return { gz, ver: m.ver };
             } catch (e) { if (k >= 1) throw e; }      // 받는 사이 새 판으로 바뀌었을 수 있어 한 번 더
         }
     }
@@ -224,7 +224,7 @@
         const rec = await (busy[name] || (busy[name] = whenAllowed().then(() => download(name, (a, n) => { tip(name, a, n); if (opt.onPart) opt.onPart(a, n); })).finally(() => { delete busy[name]; })));
         if (!rec) return new Response('null', { status: 404 });
         if (name === FILES[0].name) setFlag(true);
-        return gunzip(rec.gz);
+        return gunzip(rec.gz, rec.ver);
     }
     const json = (name, opt) => get(name, opt).then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); });
 
@@ -242,18 +242,56 @@
                 const c = await cacheGet(f.name);
                 if (c && c.ver === m.ver) continue;
                 if (f.lazy && !c) continue;      // 관망해석 모델은 그 화면을 연 기기만
-                await download(f.name);
+                await again(f.name);
             }
             const g = await cacheGet(FILES[0].name);
             setFlag(!!(g && (!SITE || !g.v || !FILES[0].v || g.v === FILES[0].v)));
         } catch (e) { console.warn('[자료] 기기 보관 채우기를 다음으로 미룸:', e && e.message); }
         document.dispatchEvent(new CustomEvent('data-files-filled'));
     }
+    // ── 새 관망 자료 알림 (2026-12-30) ──
+    //    예전에는 다른 기기에서 새 자료를 올려도 기기에 보관한 예전 관망도가 아무 말 없이 먼저 나오고, 한 번 더 열어야 새것이 보였음
+    //    → 화면에 나온 판(gisPack.js 의 __gisPackVer)과 클라우드의 판이 다르면 바로 받아 두고 [새로 보기] 를 띄움 (열어 둔 동안 올라와도)
+    const dl = {};
+    const again = (name) => dl[name] || (dl[name] = download(name).finally(() => { delete dl[name]; }));   // 같은 자료를 두 번 받지 않게
+    const EXPECT = window.__dataSha || {};      // 이 프로그램과 짝이 맞는 자료의 내용 번호 (build_gis_pack.py 가 index.html 에 적음)
+    const isOther = (m) => !!(m && m.sha && EXPECT[m.name] && m.sha !== EXPECT[m.name]);
+    function bar(text, label, fn) {
+        let el = $('dfBar');
+        if (!text) { if (el) el.remove(); return; }
+        if (!el) { el = document.createElement('div'); el.id = 'dfBar'; el.className = 'df-bar'; el.setAttribute('role', 'status'); document.body.appendChild(el); }
+        el.innerHTML = `<span>${esc(text)}</span><button type="button" class="df-go">${esc(label)}</button><button type="button" class="df-x" title="닫기">✕</button>`;
+        el.querySelector('.df-go').onclick = fn;
+        el.querySelector('.df-x').onclick = () => el.remove();
+    }
+    let watching = false;
+    function watchPack() {
+        if (watching || !db()) return;
+        watching = true;
+        const name = FILES[0].name;
+        Promise.resolve(window.GisPack && window.GisPack.ready).then(() => {
+            db().ref(`${MB}/${keyOf(name)}`).on('value', async (s) => {
+                const m = s.val(), now = window.__gisPackVer;
+                if (!m || !m.ver || !now || !(window.Access && Access.isAllowed())) return;      // now 가 없으면 내 PC 의 data/ 파일을 쓰는 중
+                if (m.ver === now) {
+                    if (isOther(m) && Access.me().admin) bar('클라우드의 관망 자료가 이 프로그램과 맞는 판이 아닙니다. data 폴더의 ' + name + ' 을 올려 주세요.', '자료 올리기', () => { bar(''); openAdmin(); });
+                    else bar('');
+                    return;
+                }
+                try {
+                    while (working) await new Promise((r) => setTimeout(r, 300));      // 이 기기에서 올리는 중이면 끝난 뒤(보관까지 되어 있음)
+                    const c = await cacheGet(name);
+                    if (window.caches && !(c && c.ver === m.ver)) await again(name);
+                    bar('관망도 자료가 새로 올라왔습니다. 지금 화면은 예전 자료입니다.', '새로 보기', () => location.reload());
+                } catch (e) { console.warn('[자료] 새 관망 자료를 받지 못함:', e && e.message); }
+            }, () => { watching = false; });
+        });
+    }
     let outDone = false;
     document.addEventListener('access-change', () => {
         const A = window.Access;
         if (!A) return;
-        if (A.isAllowed()) { outDone = false; fill(); }
+        if (A.isAllowed()) { outDone = false; fill(); watchPack(); }
         else if (A.isOut() && !outDone) {
             outDone = true;
             // 로그아웃·명단에서 빠짐: 사본을 지우고, 화면에 이미 읽어 둔 것까지 없애려고 한 번 새로고침 (저장하지 않은 작업은 남겨 둠)
@@ -273,6 +311,7 @@
         if (f.bin) { if (bytes[0] !== 0x50 || bytes[1] !== 0x4B) throw new Error('zip 파일이 아닙니다'); }
         else try { JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)); } catch (e) { throw new Error('파일 내용이 올바르지 않습니다(JSON 아님)'); }
         const old = await readOnce(`${MB}/${key}`), h = await sha(bytes);
+        if (h && EXPECT[name] && h !== EXPECT[name] && !confirm(`${f.label}: 고른 파일이 지금 프로그램과 맞는 판이 아닙니다(예전 파일일 수 있음).\n작업 폴더의 data 폴더에 있는 파일인지 확인하세요.\n\n그래도 올릴까요?`)) throw new Error('예전 파일로 보여 올리지 않았습니다');
         if (old && old.sha && old.sha === h) {
             if ((old.v || '') !== (v || '')) await db().ref(`${MB}/${key}/v`).set(v || '');
             return { same: true };
@@ -315,7 +354,7 @@
     function closeAdmin() { const w = $('dfWrap'); if (w && !working) { w.remove(); document.removeEventListener('keydown', onEsc, true); } }
     function onEsc(e) { if (e.key === 'Escape' && $('dfWrap')) { e.preventDefault(); e.stopPropagation(); closeAdmin(); } }
     const fmt = (t) => { const d = new Date(t), p = (x) => String(x).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`; };
-    const stateOf = (f) => { const m = meta[keyOf(f.name)]; return !m ? 'none' : (m.v || '') && f.v && m.v !== f.v ? 'old' : 'ok'; };
+    const stateOf = (f) => { const m = meta[keyOf(f.name)]; return !m ? 'none' : isOther(m) ? 'old' : (m.v || '') && f.v && m.v !== f.v ? 'old' : 'ok'; };
     const say = (t, bad) => { const el = $('dfMsg'); if (el) { el.textContent = t || ''; el.classList.toggle('bad', !!bad); } };
     async function openAdmin() {
         const A = window.Access, me = A && A.me();
@@ -355,7 +394,7 @@
         const need = FILES.filter((f) => stateOf(f) !== 'ok').length;
         $('dfList').innerHTML = '<div class="acc-tr acc-th"><span>자료</span><span>클라우드</span><span>크기</span><span>올린 때</span></div>' + FILES.map((f) => {
             const m = meta[keyOf(f.name)], s = stateOf(f);
-            return `<div class="acc-tr" data-n="${esc(f.name)}"><span title="${esc(f.name)}">${esc(f.label)}</span><span class="df-st">${s === 'ok' ? '<span class="acc-badge ok">올라감</span>' : s === 'old' ? '<span class="acc-badge no">data 폴더와 다름</span>' : '<span class="acc-badge no">아직 없음</span>'}</span><span class="acc-dim">${m ? mb(m.gz) : '-'}</span><span class="acc-dim">${m ? `${fmt(m.at)} ${esc(m.by || '')}` : '-'}</span></div>`;
+            return `<div class="acc-tr" data-n="${esc(f.name)}"><span title="${esc(f.name)}">${esc(f.label)}</span><span class="df-st">${s === 'ok' ? '<span class="acc-badge ok">올라감</span>' : s === 'old' ? '<span class="acc-badge no">예전 자료 · 다시 올려 주세요</span>' : '<span class="acc-badge no">아직 없음</span>'}</span><span class="acc-dim">${m ? mb(m.gz) : '-'}</span><span class="acc-dim">${m ? `${fmt(m.at)} ${esc(m.by || '')}` : '-'}</span></div>`;
         }).join('');
         $('dfAll').textContent = need ? `data 폴더 자료를 클라우드로 올리기 (${need}개)` : '모두 올라가 있음 · 다시 확인하며 올리기';
         $('dfAll').disabled = $('dfPick').disabled = working;

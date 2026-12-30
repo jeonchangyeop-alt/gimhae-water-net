@@ -11,7 +11,7 @@
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"/>
     <!-- 관망 자료는 맨 먼저 받기 시작 (푸는 곳: js/gisPack.js). ?v= 는 파일 내용 번호 - build_gis_pack.py --write 가 바꿈 -->
     <!-- (2026-12-21) 로그인한 사람의 기기에는 클라우드에서 받은 것이 보관되어 있으므로 그것을 먼저 꺼냄 (보관함 이름은 js/dataFiles.js 와 같게) -->
-    <script>window.__gisPackUrl = 'data/gimhae_gis_pack.json?v=c16aed72'; window.__gisPackReq = location.protocol === 'file:' ? null : (function (u) {
+    <script>window.__dataSha = {"gimhae_gis_pack.json":"4b57b5abb184d2d1c10417f2","gis_attrs.json":"c0ef164fe94fdb47f76a238e"}; window.__gisPackUrl = 'data/gimhae_gis_pack.json?v=c16aed72'; window.__gisPackReq = location.protocol === 'file:' ? null : (function (u) {
         var pub = /\.github\.io$/i.test(location.hostname) || !!window.__noSiteData;      // 공개 사이트에는 자료 파일이 없음 (js/dataFiles.js SITE)
         function site() { return pub ? null : fetch(u, { cache: 'force-cache' }); }
         var kept = false; try { kept = localStorage.getItem('data_cloud_v1') === '1' && !!window.caches; } catch (e) {}
@@ -45,7 +45,7 @@
         ]);
     </script>
     <!-- 커스텀 스타일 -->
-    <link rel="stylesheet" href="css/style.css?v=20261230B">
+    <link rel="stylesheet" href="css/style.css?v=20261230D">
     <link rel="stylesheet" href="css/chargeReview.css?v=20261223A">
     <link rel="stylesheet" href="css/monthlyReport.css?v=20261225C">
 </head>
@@ -1439,7 +1439,7 @@
                                 <input type="checkbox" id="chkLayer_blocks" class="glc-checkbox" checked data-layer="blocks">
                                 <span class="glc-indicator" style="background: linear-gradient(135deg, #8B5CF6, #10B981, #F59E0B); border-radius:3px; border:1px solid #7C3AED;" title="인접 블록 간 상이한 14색 대비 분할"></span>
                                 <span class="glc-name">블록경계</span>
-                                <span class="glc-count-badge" id="cntLayer_blocks">103</span>
+                                <span class="glc-count-badge" id="cntLayer_blocks">…</span>
                             </label>
                             <button type="button" class="glc-expand-btn" data-target="glcSub_blocks" title="경계선 굵기 및 내부 투명도 설정">
                                 <i class="fa-solid fa-chevron-down"></i>
@@ -1488,7 +1488,7 @@
                                 <input type="checkbox" id="chkLayer_reservoirs" class="glc-checkbox" data-layer="reservoirs">
                                 <span class="glc-indicator glc-indicator-svg"><svg width="14" height="14" viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="20" fill="#fff" stroke="#000" stroke-width="2.5"/><path d="M2 2 L22 2 L12 12 Z M2 22 L22 22 L12 12 Z" fill="#000"/></svg></span>
                                 <span class="glc-name">정수·배수지</span>
-                                <span class="glc-count-badge" id="cntLayer_reservoirs">44</span>
+                                <span class="glc-count-badge" id="cntLayer_reservoirs">…</span>
                             </label>
                             <button type="button" class="glc-expand-btn" data-target="glcSub_reservoirs" title="마커 크기 설정">
                                 <i class="fa-solid fa-chevron-down"></i>
@@ -1545,7 +1545,7 @@
                                 <input type="checkbox" id="chkLayer_boosters" class="glc-checkbox" data-layer="boosters">
                                 <span class="glc-indicator glc-indicator-svg"><svg width="14" height="14" viewBox="0 0 24 24"><rect x="2.5" y="2.5" width="19" height="19" fill="#fff" stroke="#E11D2A" stroke-width="2.5"/><circle cx="12" cy="12" r="4.5" fill="#E11D2A"/></svg></span>
                                 <span class="glc-name">가압장</span>
-                                <span class="glc-count-badge" id="cntLayer_boosters">63</span>
+                                <span class="glc-count-badge" id="cntLayer_boosters">…</span>
                             </label>
                             <button type="button" class="glc-expand-btn" data-target="glcSub_boosters" title="마커 크기 설정">
                                 <i class="fa-solid fa-chevron-down"></i>
@@ -1581,7 +1581,7 @@
                                 <input type="checkbox" id="chkLayer_meters" class="glc-checkbox" data-layer="meters">
                                 <span class="glc-indicator glc-indicator-svg"><svg width="14" height="14" viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="20" fill="#fff" stroke="#000" stroke-width="2.5"/><text x="12" y="17.5" text-anchor="middle" font-size="15" font-family="Arial" fill="#000">M</text></svg></span>
                                 <span class="glc-name">구역유량계</span>
-                                <span class="glc-count-badge" id="cntLayer_meters">326</span>
+                                <span class="glc-count-badge" id="cntLayer_meters">…</span>
                             </label>
                             <button type="button" class="glc-expand-btn" data-target="glcSub_meters" title="심볼 크기 설정">
                                 <i class="fa-solid fa-chevron-down"></i>
@@ -1616,7 +1616,7 @@
                                 <input type="checkbox" id="chkLayer_pipesLm" class="glc-checkbox" checked data-layer="pipesLm">
                                 <span class="glc-indicator-line" style="background:linear-gradient(90deg, #2563EB 33%, #DC2626 33% 66%, #DC2626 66%); border-top:1px dashed #DC2626;"></span>
                                 <span class="glc-name">상수관로 (LM)</span>
-                                <span class="glc-count-badge" id="cntLayer_pipesLm">40,243</span>
+                                <span class="glc-count-badge" id="cntLayer_pipesLm">…</span>
                             </label>
                             <button type="button" class="glc-expand-btn" data-target="glcSub_pipesLm" title="관경별 색상 및 선 굵기 설정 펼치기">
                                 <i class="fa-solid fa-chevron-down"></i>
@@ -1726,7 +1726,7 @@
                                 <input type="checkbox" id="chkLayer_pipesLm2" class="glc-checkbox" data-layer="pipesLm2">
                                 <span class="glc-indicator-line" style="background:#4F46E5;"></span>
                                 <span class="glc-name">상수관로 (LM2)</span>
-                                <span class="glc-count-badge" id="cntLayer_pipesLm2">33,432</span>
+                                <span class="glc-count-badge" id="cntLayer_pipesLm2">…</span>
                             </label>
                             <button type="button" class="glc-expand-btn" data-target="glcSub_pipesLm2" title="선 굵기 설정">
                                 <i class="fa-solid fa-chevron-down"></i>
@@ -1784,7 +1784,7 @@
                                 <input type="checkbox" id="chkLayer_servicePipes" class="glc-checkbox" data-layer="servicePipes">
                                 <span class="glc-indicator-line" style="background:#06B6D4;"></span>
                                 <span class="glc-name">급수관로</span>
-                                <span class="glc-count-badge" id="cntLayer_servicePipes">48,125</span>
+                                <span class="glc-count-badge" id="cntLayer_servicePipes">…</span>
                             </label>
                             <button type="button" class="glc-expand-btn" data-target="glcSub_servicePipes" title="선 굵기 설정">
                                 <i class="fa-solid fa-chevron-down"></i>
@@ -1840,7 +1840,7 @@
                                 <input type="checkbox" id="chkLayer_valves" class="glc-checkbox" checked data-layer="valves">
                                 <span class="glc-indicator" style="background:#F59E0B; border-radius:50%;"><i class="fa-solid fa-arrows-split-up-and-left" style="font-size:7px; color:#fff;"></i></span>
                                 <span class="glc-name">밸브류</span>
-                                <span class="glc-count-badge" id="cntLayer_valves">33,358</span>
+                                <span class="glc-count-badge" id="cntLayer_valves">…</span>
                             </label>
                             <button type="button" class="glc-expand-btn" data-target="glcSub_valves" title="SA 코드별 소분류 및 심볼 크기 설정 펼치기">
                                 <i class="fa-solid fa-chevron-down"></i>
@@ -1989,7 +1989,7 @@
                                 <input type="checkbox" id="chkLayer_billing" class="glc-checkbox" data-layer="billing">
                                 <span class="glc-indicator" style="background:#10B981; border-radius:50%;"><i class="fa-solid fa-house-user" style="font-size:7px; color:#fff;"></i></span>
                                 <span class="glc-name" id="billingLayerName">부과량(26년 1월)</span>
-                                <span class="glc-count-badge" id="cntLayer_billing">55,699</span>
+                                <span class="glc-count-badge" id="cntLayer_billing">…</span>
                             </label>
                             <button type="button" class="glc-expand-btn" data-target="glcSub_billing" title="다량 수용가·블록별 목록 펼치기">
                                 <i class="fa-solid fa-chevron-down"></i>
@@ -3374,7 +3374,7 @@
 <script src="js/topologyCanvas.js?v=20261221D"></script>
 <script src="js/sampleData.js?v=20261112f"></script>
 <!-- 자료 파일 받기: 기기 보관 → 사이트 → 클라우드(로그인한 사람만). cloudSync·gisPack 보다 먼저 -->
-<script src="js/dataFiles.js?v=20261230C"></script>
+<script src="js/dataFiles.js?v=20261230D"></script>
 <script src="js/refData.js?v=20261222A"></script>
 <script src="js/cloudSync.js?v=20261228F"></script>
 <script src="js/consumerCharge.js?v=20261228H"></script>
@@ -3382,7 +3382,7 @@
 <script src="js/imageCompressor.js?v=20261213A"></script>
 <script src="js/offlineStore.js?v=20261112f"></script>
 <!-- 김해시 실제 관망 GIS 공간데이터셋 (data/gimhae_gis_dataset.js 를 작게 묶은 것을 뒤에서 받아 풂) -->
-<script src="js/gisPack.js?v=20261230C"></script>
+<script src="js/gisPack.js?v=20261230D"></script>
 <script src="js/map.js?v=20261230C"></script>
 <!-- 4. 목표유수율 관리 (유수율 검증값·목표 기준표·계통도 자료는 js/refData.js 가 클라우드에서 받음) -->
 <script src="js/targetManager.js?v=20261223A"></script>

@@ -83,6 +83,7 @@
             try {
                 const r = await req();
                 if (!r || !r.ok) throw new Error(r ? 'HTTP ' + r.status : '연결 안 됨');
+                window.__gisPackVer = (r.headers && r.headers.get('x-ver')) || '';      // 화면에 나온 판 (js/dataFiles.js 새 자료 알림)
                 const o = await r.json(), t1 = performance.now();
                 const job = unpack(o);
                 if (window.GisPack) window.GisPack.unpacking = job.catch(() => null);   // js/baseData.js 가 계산을 잠깐 미룸
