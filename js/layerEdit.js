@@ -105,7 +105,7 @@
         const grid = info[2] ? m[info[2]] : null;   // 공간 색인이 없는 레이어(마커·새 레이어)는 항목 값만 바꿈
         if (info[2] && !grid) return;
         const point = isPointItem(it);
-        if (!it._origGeom) it._origGeom = point ? { lat: it.lat, lng: it.lng } : { c: it.coordinates };
+        if (!it._origGeom) it._origGeom = point ? { lat: it.lat, lng: it.lng } : { c: it.coordinates, b: it.brk };
         if (grid && !it._idxOut) grid.remove(it);
         it._idxOut = true;
         markerChanged.add(info[4]);
@@ -123,6 +123,9 @@
             const cs = (g.c || []).map(p => [Number(p[0]), Number(p[1])]);
             if (cs.length < 2) return;
             it.coordinates = cs;
+            // 여러 토막 관로(map.js gisParts): 꼭지점 수가 그대로일 때만 끊긴 자리도 그대로
+            const b = Array.isArray(g.b) ? g.b.map(Number) : it._origGeom.b && it._origGeom.c.length === cs.length ? it._origGeom.b : null;
+            if (b) it.brk = b; else if (it.brk) delete it.brk;
             if (typeof window.gisPreprojectCoords === 'function') it._normCoords = window.gisPreprojectCoords(cs);
             if (grid) grid.insertPoly(it, cs);
         }
@@ -635,6 +638,8 @@
         const bb = bboxOf(cs);
         return [(bb[0] + bb[1]) / 2, (bb[2] + bb[3]) / 2];
     }
+    // 여러 토막 관로면 토막마다 나눠서 (없는 선이 이어져 보이지 않게)
+    const partsOf = (t, geom) => (t.item && t.item.brk && window.gisParts ? window.gisParts({ coordinates: geom, brk: t.item.brk }) : geom);
     function updatePreview() {
         if (!ed || !ed.group) return;
         const t = ed.target;
@@ -648,8 +653,8 @@
         if (!ed.preview) {
             ed.preview = t.kind === 'block'
                 ? L.polygon(ed.geom, { color: '#EC4899', weight: 3, dashArray: '8 5', fillColor: '#EC4899', fillOpacity: 0.1, interactive: false }).addTo(ed.group)
-                : L.polyline(ed.geom, { color: '#EC4899', weight: 4, opacity: 0.95, interactive: false }).addTo(ed.group);
-        } else ed.preview.setLatLngs(ed.geom);
+                : L.polyline(partsOf(t, ed.geom), { color: '#EC4899', weight: 4, opacity: 0.95, interactive: false }).addTo(ed.group);
+        } else ed.preview.setLatLngs(partsOf(t, ed.geom));
     }
     function drawEdit() {
         if (!ed || ed.mode !== 'edit') return;
@@ -740,7 +745,8 @@
             ed.handles.push(mk);
         });
         // 변 가운데 + : 끌면 그 자리에 꼭지점 추가 (확대했을 때만)
-        if (mp.getZoom() >= 16) {
+        // (여러 토막 관로는 끊긴 자리가 밀리지 않게 꼭지점 옮기기만 됨)
+        if (mp.getZoom() >= 16 && !(t.item && t.item.brk)) {
             const n = cs.length;
             const last = closed ? n : n - 1;
             for (let i = 0; i < last; i++) {
@@ -895,7 +901,7 @@
         clearHandles();
         const shapes = ed.multi.map(x => {
             if (x.t.kind === 'point') return L.circleMarker([x.geom.lat, x.geom.lng], { radius: 9, color: '#EC4899', weight: 3, fillOpacity: 0.15, interactive: false }).addTo(ed.group);
-            if (x.t.kind === 'line') return L.polyline(x.geom, { color: '#EC4899', weight: 4, opacity: 0.9, interactive: false }).addTo(ed.group);
+            if (x.t.kind === 'line') return L.polyline(partsOf(x.t, x.geom), { color: '#EC4899', weight: 4, opacity: 0.9, interactive: false }).addTo(ed.group);
             return L.polygon(x.geom, { color: '#EC4899', weight: 3, dashArray: '8 5', fillColor: '#EC4899', fillOpacity: 0.1, interactive: false }).addTo(ed.group);
         });
         const c = centerOf(multiBounds());
@@ -991,6 +997,7 @@
             const rec = t.kind === 'point'
                 ? { lat: r7(geom.lat), lng: r7(geom.lng), at: now, by }
                 : { c: geom.map(p => [r7(p[0]), r7(p[1])]), at: now, by };
+            if (t.kind === 'line' && t.item && t.item.brk) rec.b = t.item.brk;
             updates[BASE + '/geom/' + t.id] = rec;
             history(updates, t.id, by, { at: now, hist: { geom: true } }, t.layerName, summary);
             return { summary, apply: () => { geomRaw[t.id] = rec; } };
@@ -1278,6 +1285,7 @@
 
     function deleteVertex() {
         if (!ed || ed.mode !== 'edit' || ed.selV === null) return;
+        if (ed.target.item && ed.target.item.brk) { alert('여러 토막으로 된 관로라 꼭지점을 지울 수 없습니다. 옮기기와 관로 삭제는 됩니다.'); return; }
         const min = ed.target.kind === 'block' ? 3 : 2;
         if (ed.geom.length <= min) { alert(`꼭지점이 ${min}개보다 적어질 수 없습니다.`); return; }
         ed.geom.splice(ed.selV, 1);

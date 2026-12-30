@@ -338,7 +338,7 @@
                 if (it._geomEdited) moved++;
                 if (only && log.length === nLog && !it._geomEdited && !isNewBlock && !isNewBil) return;
                 recs.push(rec);
-                feats.push({ g: gm });
+                feats.push({ g: gm, b: it.brk });
             });
             // 현장 추가(기존 레이어에 반영된 것)
             (fe.allAdded ? fe.allAdded() : []).forEach(a => {

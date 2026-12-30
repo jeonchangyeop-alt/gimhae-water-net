@@ -186,10 +186,11 @@
         const md = G.dia[i];
         for (const p of cands) {
             if (p._deleted) continue;
-            const nc = p._normCoords;
+            const nc = window.gisNc(p);
             if (!nc) continue;
             const n = nc.length;
             for (let k = 0; k + 3 < n; k += 2) {
+                if (p.brk && p.brk.includes(k / 2 + 1)) continue;
                 const ax = nc[k], ay = nc[k + 1], bx = nc[k + 2], by = nc[k + 3];
                 const vx = bx - ax, vy = by - ay, l2 = vx * vx + vy * vy;
                 const t = l2 ? Math.max(0, Math.min(1, ((x - ax) * vx + (y - ay) * vy) / l2)) : 0;
@@ -220,7 +221,7 @@
         for (let k = 0; k + 3 < nc.length; k += 2) gl += Math.hypot(nc[k + 2] - nc[k], nc[k + 3] - nc[k + 1]);
         for (let k = a; k < e - 1; k++) ml += Math.hypot(G.px[k + 1] - G.px[k], G.py[k + 1] - G.py[k]);
         gl *= 256 * mPerUnit; ml *= mPerUnit;
-        const drawOnGis = gl <= ml * 2 + 20;
+        const drawOnGis = !bestP.brk && gl <= ml * 2 + 20;
         return { id: bestP.id, dia: bestP.dia || null, year: lb.year, mat: lb.mat, d: bd, same: bSame, lbl: bestP.pip_lbl, ax: bpx, ay: bpy, ux: bdx / ul, uy: bdy / ul, nc: drawOnGis ? nc : null };
     }
     function gisOf(i) {

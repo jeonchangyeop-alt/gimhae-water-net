@@ -9,6 +9,7 @@
  *
  * ShpExport.download(zipName, layers, opt)   opt = { enc:'euc-kr'|'utf-8', files:[{ path, data(Uint8Array) }] (사진 등 함께 넣을 파일) }
  *   layers = [{ name, type:'point'|'line'|'polygon', fields:[{ name, label, type:'C'|'N', dec? }], features:[{ g, p }] }]
+ *     b: line 이 여러 토막이면 새 토막이 시작하는 꼭지점 번호들 (2026-12-30)
  *     g: point → [lat,lng],  line → [[lat,lng],…],  polygon → [[lat,lng],…] (바깥 경계 1개)
  *     p: { 필드이름: 값 }
  */
@@ -85,7 +86,8 @@
         let xmin = Infinity, ymin = Infinity, xmax = -Infinity, ymax = -Infinity;
         geoms.forEach(g => g.forEach(p => { if (p[0] < xmin) xmin = p[0]; if (p[0] > xmax) xmax = p[0]; if (p[1] < ymin) ymin = p[1]; if (p[1] > ymax) ymax = p[1]; }));
         if (!geoms.length) { xmin = ymin = xmax = ymax = 0; }
-        const contentLen = geoms.map(g => type === 1 ? 20 : 44 + 4 + 16 * g.length);
+        const cuts = geoms.map((g, i) => (type === 3 && layer.features[i].b) || []);
+        const contentLen = geoms.map((g, i) => type === 1 ? 20 : 44 + 4 * (1 + cuts[i].length) + 16 * g.length);
         const shpLen = 100 + contentLen.reduce((s, c) => s + 8 + c, 0);
         const shp = new DataView(new ArrayBuffer(shpLen));
         const shx = new DataView(new ArrayBuffer(100 + 8 * geoms.length));
@@ -117,10 +119,11 @@
             g.forEach(p => { if (p[0] < bx0) bx0 = p[0]; if (p[0] > bx1) bx1 = p[0]; if (p[1] < by0) by0 = p[1]; if (p[1] > by1) by1 = p[1]; });
             shp.setFloat64(o + 4, bx0, true); shp.setFloat64(o + 12, by0, true);
             shp.setFloat64(o + 20, bx1, true); shp.setFloat64(o + 28, by1, true);
-            shp.setInt32(o + 36, 1, true);
+            shp.setInt32(o + 36, 1 + cuts[i].length, true);
             shp.setInt32(o + 40, g.length, true);
             shp.setInt32(o + 44, 0, true);
-            let q = o + 48;
+            cuts[i].forEach((c, k) => shp.setInt32(o + 48 + k * 4, c, true));
+            let q = o + 48 + 4 * cuts[i].length;
             g.forEach(p => { shp.setFloat64(q, p[0], true); shp.setFloat64(q + 8, p[1], true); q += 16; });
             o += contentLen[i];
         });
@@ -248,10 +251,11 @@
             if (mode === 'cur' && p._deleted && !KEEP_DEL) return;
             const cs = mode === 'orig' && p._origGeom && p._origGeom.c ? p._origGeom.c : (p.coordinates || p.c);
             if (!cs || cs.length < 2) return;
+            const b = mode === 'orig' && p._origGeom && p._origGeom.c ? p._origGeom.b : p.brk;
             const at = FE ? FE.attrsOf(p) : {};
             const lbl = mode === 'orig' ? p.pip_lbl : (p._editLbl || p.pip_lbl);
             const parts = String(lbl || '').split('/');
-            feats.push({ g: cs, p: {
+            feats.push({ g: cs, b, p: {
                 ID: p.id, FTR_IDN: at.ftr ? Math.round(at.ftr) : '', SAA_CDE: at.saa || '',
                 YEAR: parts[0] || '', MAT: parts[1] || '', DIA: (parts[2] || '').replace(/[^0-9.]/g, '') || p.dia || '',
                 LEN: (parts[3] || '').replace(/[^0-9.]/g, '') || p.len || '', DEP: (parts[4] || '').replace(/[^0-9.]/g, ''),

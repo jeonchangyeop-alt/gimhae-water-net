@@ -23,7 +23,7 @@
     const FILES = [
         { name: 'gimhae_gis_pack.json', label: '관망도 (관로·밸브·수용가·블록)', get url() { return window.__gisPackUrl || 'data/gimhae_gis_pack.json'; }, get v() { return (/[?&]v=([\w-]+)/.exec(window.__gisPackUrl || '') || [])[1] || ''; } },
         { name: 'consumer_charge_data.json', label: '수용가 부과 자료', url: 'data/consumer_charge_data.json', v: '20261120A' },
-        { name: 'gis_attrs.json', label: '시설물 추가 속성', url: 'data/gis_attrs.json?v=20261130A', v: '20261130A' },
+        { name: 'gis_attrs.json', label: '시설물 추가 속성', url: 'data/gis_attrs.json?v=20261230A', v: '20261230A' },
         { name: 'net_model.json', label: '관망해석 모델', url: 'data/net_model.json?v=20261203A', v: '20261203A', lazy: true },
         { name: 'consumer_elev.json', label: '수용가 표고', url: 'data/consumer_elev.json?v=20261217A', v: '20261217A' },
         { name: 'hydrant_elev.json', label: '소화전 표고', url: 'data/hydrant_elev.json?v=20261217A', v: '20261217A' },

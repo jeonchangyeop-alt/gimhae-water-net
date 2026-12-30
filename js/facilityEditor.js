@@ -447,7 +447,7 @@
 
     function midPoint(f) {
         if (!isNaN(parseFloat(f.lat)) && !isNaN(parseFloat(f.lng))) return [parseFloat(f.lat), parseFloat(f.lng)];
-        const cs = f.coordinates || f.c;
+        const cs = f.brk && window.gisLongPart ? window.gisLongPart(f) : f.coordinates || f.c;
         if (cs && cs.length) {
             const m = cs[Math.floor(cs.length / 2)];
             if (cs.length >= 2 && cs.length % 2 === 0) {

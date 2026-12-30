@@ -75,6 +75,7 @@
             const pc = p.coordinates || p.c;
             if (!pc || p._deleted) return;
             for (let i = 1; i < pc.length; i++) {
+                if (p.brk && p.brk.includes(i)) continue;      // 토막 사이는 관로가 없음
                 const a = pc[i - 1], c = pc[i];
                 const mlat = (a[0] + c[0]) / 2, mlng = (a[1] + c[1]) / 2;
                 if (!inRing(mlat, mlng, cs)) continue;
@@ -213,10 +214,10 @@
         const k = light ? 1 : 1.6;
         const list = map._bsPipes = map._bsPipes || [];
         const line = (cs, kind) => { const pl = L.polyline(cs, Object.assign({ renderer, interactive: false, lineCap: 'round' }, pipeStyle(kind, k))).addTo(map); list.push([pl, kind, k]); };
-        S.sp.forEach(p => { if (!p._deleted) line(p.coordinates || p.c, 'sp'); });
+        S.sp.forEach(p => { if (!p._deleted) line(p.brk ? window.gisParts(p) : p.coordinates || p.c, 'sp'); });
         S.lm.forEach(p => {
             if (p._deleted) return;
-            line(p.coordinates || p.c, (p.dia || 0) > 500 ? 'big' : 'lm');
+            line(p.brk ? window.gisParts(p) : p.coordinates || p.c, (p.dia || 0) > 500 ? 'big' : 'lm');
         });
     }
     function restylePipes() {

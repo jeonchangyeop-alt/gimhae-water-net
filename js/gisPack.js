@@ -31,6 +31,7 @@
                 out[i] = { id: id(i), dia, mat: md[mi[i]], len, coordinates: cs, pip_lbl: s };
             } else out[i] = { id: id(i), dia, mat: md[mi[i]], len, coordinates: cs };
         }
+        (o.brk || []).forEach(b => { out[b[0]].brk = b[1]; });   // 여러 토막 관로: 새 토막이 시작하는 꼭지점 번호 (2026-12-30)
         return out;
     }
     function valves(o) {
@@ -66,7 +67,7 @@
     function oldFile() {
         return new Promise((res) => {
             const s = document.createElement('script');
-            s.src = 'data/gimhae_gis_dataset.js?v=20261201C';
+            s.src = 'data/gimhae_gis_dataset.js?v=20261230A';
             s.onload = () => res(window.GIMHAE_GIS_DATA || null);
             s.onerror = () => res(null);
             document.head.appendChild(s);

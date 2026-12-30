@@ -55,6 +55,7 @@
                 const pc = p.coordinates || p.c;
                 if (!pc || pc.length < 2) continue;
                 for (let i = 1; i < pc.length; i++) {
+                    if (p.brk && p.brk.includes(i)) continue;      // 토막 사이는 관로가 없음
                     const a = pc[i - 1], c = pc[i];
                     const mlat = (a[0] + c[0]) / 2, mlng = (a[1] + c[1]) / 2;
                     if (!le.pointInRing(mlat, mlng, cs)) continue;

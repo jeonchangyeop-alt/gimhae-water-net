@@ -844,6 +844,40 @@ function gisPreprojectCoords(coords) {
 }
 
 /**
+ * 여러 토막으로 된 관로 (원본 SHP 멀티라인, 2026-12-30)
+ *  - coordinates 에 모든 토막의 꼭지점이 이어서 들어 있고, brk = 새 토막이 시작하는 꼭지점 번호들
+ *    → brk 에 든 꼭지점과 바로 앞 꼭지점 사이에는 관로가 없음. 토막이 하나인 관로(거의 전부)에는 brk 가 없음
+ *  - 관로 선분을 차례로 도는 코드는 gisBrk 로 건너뛰거나 gisParts 로 나눠서 써야 없는 선이 생기지 않음
+ */
+function gisBrk(p, j) { return p.brk !== undefined && p.brk.includes(j); }
+function gisParts(p) {
+    const cs = p.coordinates || p.c || [];
+    if (!p.brk || !p.brk.length) return [cs];
+    const at = [0, ...p.brk, cs.length];
+    return at.slice(1).map((e, i) => cs.slice(at[i], e)).filter(a => a.length >= 2);
+}
+// 가장 긴 토막 (한 줄만 필요한 곳: 가운데 위치·관리 기록)
+function gisLongPart(p) {
+    const ps = gisParts(p);
+    if (ps.length < 2) return ps[0];
+    const len = (a) => { let s = 0; for (let i = 1; i < a.length; i++) s += Math.hypot(a[i][0] - a[i - 1][0], (a[i][1] - a[i - 1][1]) * 0.816); return s; };
+    return ps.reduce((b, a) => (len(a) > len(b) ? a : b));
+}
+// 여러 토막 관로를 그리기 경로에 넣기 (nc = 정규 좌표)
+function gisAddParts(path, p, nc, scale, ox, oy) {
+    for (let j = 0; j < nc.length; j += 2) {
+        const x = nc[j] * scale - ox, y = nc[j + 1] * scale - oy;
+        if (j === 0 || p.brk.includes(j >> 1)) path.moveTo(x, y); else path.lineTo(x, y);
+    }
+}
+// 정규 좌표는 처음 쓸 때 만듦 (화면을 열 때 12만 개를 한꺼번에 만들지 않음, 2026-12-30 속도)
+function gisNc(p) { return p._normCoords || (p._normCoords = gisPreprojectCoords(p.coordinates || p.c)); }
+window.gisBrk = gisBrk;
+window.gisParts = gisParts;
+window.gisLongPart = gisLongPart;
+window.gisNc = gisNc;
+
+/**
  * 관로 라벨(pip_lbl) 표시용 텍스트: 년도/관종/관경/연장/심도 5개 항목만 표시
  * - 원본 라벨 끝에 붙은 용도 항목(예: /배수, /소방, /송수, /농업용수관)은 표시하지 않음
  * - 원본 데이터는 변경하지 않고 화면 표시만 잘라냄
@@ -1870,6 +1904,34 @@ function initGisCanvasLayerClass() {
             }
             dots.forEach((p, ci) => { ctx.fillStyle = cols[ci] || cols[0]; ctx.fill(p); });
         },
+        // 둥근 점 도장 (색마다 한 칸씩 이어 그린 그림 1장, 2026-12-30 속도)
+        //  - 수용가 점 1만여 개를 원으로 칠하면 그래픽카드가 한 번에 약 170ms 걸려 끌고 놓을 때 멈췄음 → 그려 둔 점을 찍으면 약 30ms
+        //  - 기기 픽셀에 맞춰 찍어 흐려지지 않음. 캔버스를 못 만들면 null → 예전처럼 원으로 그림
+        _dotStamp: function (kind, cols, r, dpr) {
+            const key = r + '|' + dpr + '|' + cols.join();
+            const all = this._stamps || (this._stamps = {}), old = all[kind];
+            if (old && old.key === key) { old.seen.clear(); return old; }
+            const S = Math.ceil((r * 2 + 3) * dpr) + 1, cv = (old && old.cv) || document.createElement('canvas');
+            cv.width = S * cols.length; cv.height = S;
+            const c = cv.getContext('2d');
+            if (!c) return null;
+            cols.forEach((col, i) => {
+                c.setTransform(dpr, 0, 0, dpr, S * i, 0);
+                c.beginPath();
+                c.arc(S / 2 / dpr, S / 2 / dpr, r, 0, Math.PI * 2);
+                c.fillStyle = col; c.fill();
+                c.lineWidth = 1; c.strokeStyle = '#FFFFFF'; c.stroke();
+            });
+            return (all[kind] = { key, cv, S, w: S / dpr, h: S / 2, dpr, n: cols.length, seen: new Set() });
+        },
+        _stampDot: function (ctx, st, ci, px, py) {
+            // 아파트처럼 같은 자리(화면 1px 안, 같은 색)에 겹친 점은 한 번만
+            const k = ((((px + 64) & 8191) << 13 | ((py + 64) & 8191)) << 4) | (ci & 15);
+            if (st.seen.has(k)) return;
+            st.seen.add(k);
+            const x = Math.round(px * st.dpr - st.h), y = Math.round(py * st.dpr - st.h);
+            ctx.drawImage(st.cv, st.S * (ci < st.n ? ci : 0), 0, st.S, st.S, x / st.dpr, y / st.dpr, st.w, st.w);
+        },
         // 밸브 심볼 1개 그리기: 지도 회전각(bearingRad)만큼 반대로 돌려 화면에서 항상 똑바로
         _blitValve: function (ctx, cdeKey, r, dpr, px, py, bearingRad) {
             const sprite = this._getValveSprite(cdeKey, r, dpr);
@@ -2069,12 +2131,12 @@ function initGisCanvasLayerClass() {
             //    줌 17 미만은 하지 않고, 17~18 은 화면에 라벨 길이만큼(90px) 보이는 관로만 (속도)
             const BEND = 7, RUN = zoom >= 17 ? 230 : 0, RUN_MIN = zoom >= 19 ? 0 : 90;
             const pipeLabelAnchor = (item, minLen) => {
-                const nc = item._normCoords || gisPreprojectCoords(item.coordinates || item.c);
+                const nc = gisNc(item), bk = item.brk;
                 if (!nc || nc.length < 4) return null;
                 const n = nc.length / 2, X = (k) => nc[k * 2] * scale - originX, Y = (k) => nc[k * 2 + 1] * scale - originY;
                 let bi = -1, bl = 0, bc = null, tot = 0, px = X(0), py = Y(0);
                 for (let j = 1; j < n; j++) {
-                    const qx = X(j), qy = Y(j), c = clipToView(px, py, qx, qy);
+                    const qx = X(j), qy = Y(j), c = bk !== undefined && bk.includes(j) ? null : clipToView(px, py, qx, qy);
                     if (c) {
                         const v = Math.hypot(qx - px, qy - py) * (c[1] - c[0]);
                         tot += v;
@@ -2097,6 +2159,7 @@ function initGisCanvasLayerClass() {
                     let l = bc[0] < 1e-9 ? bi - 1 : 0, r = bc[1] > 1 - 1e-9 ? bi : n - 1, len = bl;
                     while (len < RUN && (l > 0 || r < n - 1)) {
                         let moved = false;
+                        if (bk !== undefined) { if (bk.includes(l)) l = 0; if (bk.includes(r + 1)) r = n - 1; }   // 토막이 끊긴 곳은 넘지 않음
                         if (l > 0) {
                             const ax = X(l - 1), ay = Y(l - 1), c = clipToView(ax, ay, sx, sy);
                             const nx = c ? ax + (sx - ax) * c[0] : 0, ny = c ? ay + (sy - ay) * c[0] : 0;
@@ -2156,12 +2219,16 @@ function initGisCanvasLayerClass() {
                     const spLineWidth = Math.max(0.4, baseW * pipeZoomK * 0.85);
                     const spCap = spLineWidth >= 2.0 ? 'round' : 'butt';
                     const spJoin = spLineWidth >= 2.0 ? 'round' : 'bevel';
-                    const pathSp = new Path2D();
+                    // 관로 수천~2만 개를 한 경로로 칠하면 그래픽카드가 밀려 멈칫함 → 2,000개씩 나눔 (모양 같음, 2026-12-30 속도)
+                    const spPaths = [];
+                    let pathSp = null;
 
                     for (let i = 0; i < len; i++) {
                         const sp = spList[i];
-                        const nc = sp._normCoords;
+                        if (i % 2000 === 0) spPaths.push(pathSp = new Path2D());
+                        const nc = sp._normCoords || gisNc(sp);
                         if (nc && nc.length >= 4) {
+                            if (sp.brk !== undefined) { gisAddParts(pathSp, sp, nc, scale, originX, originY); continue; }
                             const clen = nc.length;
                             const x0 = nc[0] * scale - originX;
                             const y0 = nc[1] * scale - originY;
@@ -2193,7 +2260,7 @@ function initGisCanvasLayerClass() {
                         ctx.lineWidth = spLineWidth + 0.8;
                         ctx.lineCap = spCap;
                         ctx.lineJoin = spJoin;
-                        ctx.stroke(pathSp);
+                        spPaths.forEach(q => ctx.stroke(q));
                     }
 
                     ctx.beginPath();
@@ -2201,7 +2268,7 @@ function initGisCanvasLayerClass() {
                     ctx.lineWidth = spLineWidth;
                     ctx.lineCap = spCap;
                     ctx.lineJoin = spJoin;
-                    ctx.stroke(pathSp);
+                    spPaths.forEach(q => ctx.stroke(q));
 
                     // 1-2. 급수관로 관경 라벨 (zoom >= 17) → 후보로 등록 (배치·표시는 렌더링 마지막에 일괄)
                     if (mm.labelVisibility && mm.labelVisibility.servicePipes && zoom >= 17) {
@@ -2229,12 +2296,15 @@ function initGisCanvasLayerClass() {
                     const lm2LineWidth = Math.max(0.4, baseW * pipeZoomK);
                     const lm2Cap = lm2LineWidth >= 2.0 ? 'round' : 'butt';
                     const lm2Join = lm2LineWidth >= 2.0 ? 'round' : 'bevel';
-                    const pathLm2 = new Path2D();
+                    const lm2Paths = [];
+                    let pathLm2 = null;
 
                     for (let i = 0; i < len; i++) {
                         const p = lm2List[i];
-                        const nc = p._normCoords;
+                        if (i % 2000 === 0) lm2Paths.push(pathLm2 = new Path2D());
+                        const nc = p._normCoords || gisNc(p);
                         if (nc && nc.length >= 4) {
+                            if (p.brk !== undefined) { gisAddParts(pathLm2, p, nc, scale, originX, originY); continue; }
                             const clen = nc.length;
                             const x0 = nc[0] * scale - originX;
                             const y0 = nc[1] * scale - originY;
@@ -2266,7 +2336,7 @@ function initGisCanvasLayerClass() {
                         ctx.lineWidth = lm2LineWidth + 0.8;
                         ctx.lineCap = lm2Cap;
                         ctx.lineJoin = lm2Join;
-                        ctx.stroke(pathLm2);
+                        lm2Paths.forEach(q => ctx.stroke(q));
                     }
 
                     ctx.beginPath();
@@ -2274,7 +2344,7 @@ function initGisCanvasLayerClass() {
                     ctx.lineWidth = lm2LineWidth;
                     ctx.lineCap = lm2Cap;
                     ctx.lineJoin = lm2Join;
-                    ctx.stroke(pathLm2);
+                    lm2Paths.forEach(q => ctx.stroke(q));
 
                     // 2-2. 상수관로 (LM2) 관로 라벨 (zoom >= 16) → 후보로 등록 (배치·표시는 렌더링 마지막에 일괄)
                     if (mm.labelVisibility && mm.labelVisibility.pipesLm2 && zoom >= 16) {
@@ -2317,9 +2387,8 @@ function initGisCanvasLayerClass() {
                     const show500 = subVis.d500 !== false && zoom >= 12;
                     const show250 = subVis.d250 !== false && zoom >= 14;
 
-                    const pathOver = new Path2D();
-                    const path500 = new Path2D();
-                    const path250 = new Path2D();
+                    const paths500 = [], paths250 = [];
+                    let path500 = null, path250 = null, n500 = 0, n250 = 0;
                     let hasOver = false, has500 = false, has250 = false;
                     // 500mm 초과(점선)는 Path2D 대신 좌표로 모아 화면에 보이는 토막만 점선으로 그림 (아래 3-1, 2026-12-22 속도)
                     const overLines = [];
@@ -2331,20 +2400,22 @@ function initGisCanvasLayerClass() {
                         const dia = p.dia || p.d || 100;
                         let targetPath = null;
                         if (dia > 500 && showOver) {
-                            targetPath = pathOver;
+                            targetPath = ovSink;
                             hasOver = true;
                         } else if (dia > 250 && show500) {
+                            if (n500++ % 2000 === 0) paths500.push(path500 = new Path2D());
                             targetPath = path500;
                             has500 = true;
                         } else if (dia <= 250 && show250) {
+                            if (n250++ % 2000 === 0) paths250.push(path250 = new Path2D());
                             targetPath = path250;
                             has250 = true;
                         }
                         if (!targetPath) continue;
-                        if (targetPath === pathOver) targetPath = ovSink;
 
-                        const nc = p._normCoords;
+                        const nc = p._normCoords || gisNc(p);
                         if (nc && nc.length >= 4) {
+                            if (p.brk !== undefined) { gisAddParts(targetPath, p, nc, scale, originX, originY); continue; }
                             const clen = nc.length;
                             const x0 = nc[0] * scale - originX;
                             const y0 = nc[1] * scale - originY;
@@ -2428,7 +2499,7 @@ function initGisCanvasLayerClass() {
                             ctx.lineWidth = w500Actual + 0.8;
                             ctx.lineCap = cap500;
                             ctx.lineJoin = join500;
-                            ctx.stroke(path500);
+                            paths500.forEach(q => ctx.stroke(q));
                         }
 
                         ctx.beginPath();
@@ -2436,7 +2507,7 @@ function initGisCanvasLayerClass() {
                         ctx.lineWidth = w500Actual;
                         ctx.lineCap = cap500;
                         ctx.lineJoin = join500;
-                        ctx.stroke(path500);
+                        paths500.forEach(q => ctx.stroke(q));
                     }
 
                     // 3-3. 0 ~ 250mm 이하 (QField 비비드 파란색 실선)
@@ -2449,7 +2520,7 @@ function initGisCanvasLayerClass() {
                             ctx.lineWidth = w250Actual + 0.8;
                             ctx.lineCap = cap250;
                             ctx.lineJoin = join250;
-                            ctx.stroke(path250);
+                            paths250.forEach(q => ctx.stroke(q));
                         }
 
                         ctx.beginPath();
@@ -2457,7 +2528,7 @@ function initGisCanvasLayerClass() {
                         ctx.lineWidth = w250Actual;
                         ctx.lineCap = cap250;
                         ctx.lineJoin = join250;
-                        ctx.stroke(path250);
+                        paths250.forEach(q => ctx.stroke(q));
                     }
 
                     // 3-4. 상수관로 (LM) 관경 라벨 (zoom >= 16) → 후보로 등록 (배치·표시는 렌더링 마지막에 일괄)
@@ -2496,8 +2567,8 @@ function initGisCanvasLayerClass() {
 
                     if (zoom < 16) {
                         // zoom 15~15.9: 단일 Path2D 일괄 배치로 0.2ms 내 초고속 렌더링
-                        const dotPath = new Path2D();
                         const r = Math.max(2.5, 4.0 * 0.75);
+                        const stamp = this._dotStamp('vlv', ['#D97706'], r, dpr), dotPath = stamp ? null : new Path2D();
                         // 같은 2px 칸에 겹치는 점은 화면상 구분되지 않으므로 1개만 그림 (GPU 래스터 부하 절감)
                         const seenDots = new Set();
                         for (let i = 0; i < len; i++) {
@@ -2513,14 +2584,17 @@ function initGisCanvasLayerClass() {
                             const dotKey = ((px + 4096) >> 1) * 8192 + ((py + 4096) >> 1);
                             if (seenDots.has(dotKey)) continue;
                             seenDots.add(dotKey);
+                            if (stamp) { this._stampDot(ctx, stamp, 0, px, py); continue; }
                             dotPath.moveTo(px + r, py);
                             dotPath.arc(px, py, r, 0, Math.PI * 2);
                         }
-                        ctx.fillStyle = '#D97706';
-                        ctx.strokeStyle = '#FFFFFF';
-                        ctx.lineWidth = 1;
-                        ctx.fill(dotPath);
-                        ctx.stroke(dotPath);
+                        if (dotPath) {
+                            ctx.fillStyle = '#D97706';
+                            ctx.strokeStyle = '#FFFFFF';
+                            ctx.lineWidth = 1;
+                            ctx.fill(dotPath);
+                            ctx.stroke(dotPath);
+                        }
                     } else {
                         // zoom >= 16: 오프스크린 GPU 텍스처 블릿 기반 정밀 SA 심볼 렌더링
                         // (모바일 회전 시 심볼은 그릴 때 회전각만큼 반대로 돌려 똑바로 유지, _blitValve)
@@ -2560,7 +2634,7 @@ function initGisCanvasLayerClass() {
                     // 색 = 블록마다 하나(인접 블록과 다른 색) + 검토필요·경계 외·주소 못 찾음 (js/chargeReview.js tagItems, 2026-12-16)
                     const cols = mm.billingColors || ['#10B981'];
                     const blkHide = mm.billingHidden || null;
-                    const paths = [];
+                    const paths = [], stamp = this._dotStamp('bil', cols, r, dpr);
                     // 표고 라벨 (줌 18 이상, 김해시청에 모아 둔 '주소 못 찾음'은 실제 위치가 아니라 뺌)
                     const eLabels = (zoom >= 18 && mm.billingElevLabel && mm.consumerElev) ? [] : null;
                     for (let i = 0; i < len; i++) {
@@ -2572,9 +2646,13 @@ function initGisCanvasLayerClass() {
                         const py = (b._ny !== undefined) ? (b._ny * scale - originY) : (toLocal([b.lat, b.lng]).y);
                         if (px < minPxX || px > maxPxX || py < minPxY || py > maxPxY) continue;
 
-                        const ci = b._c || 0, p = paths[ci] || (paths[ci] = new Path2D());
-                        p.moveTo(px + r, py);
-                        p.arc(px, py, r, 0, Math.PI * 2);
+                        const ci = b._c || 0;
+                        if (stamp) this._stampDot(ctx, stamp, ci, px, py);
+                        else {
+                            const p = paths[ci] || (paths[ci] = new Path2D());
+                            p.moveTo(px + r, py);
+                            p.arc(px, py, r, 0, Math.PI * 2);
+                        }
                         if (eLabels !== null && b._g !== 3) eLabels.push(px, py, b);
                     }
                     ctx.lineWidth = 1.0;
@@ -2707,9 +2785,10 @@ function initGisCanvasLayerClass() {
                 ctx.lineCap = 'round';
                 if (sel.kind === 'line' && sel.item) {
                     const it = sel.item;
-                    const nc = it._normCoords;
+                    const nc = gisNc(it);
                     const selPath = new Path2D();
-                    if (nc && nc.length >= 4) {
+                    if (nc && nc.length >= 4 && it.brk) gisAddParts(selPath, it, nc, scale, originX, originY);
+                    else if (nc && nc.length >= 4) {
                         selPath.moveTo(nc[0] * scale - originX, nc[1] * scale - originY);
                         for (let j = 2; j < nc.length; j += 2) selPath.lineTo(nc[j] * scale - originX, nc[j + 1] * scale - originY);
                     } else {
@@ -3994,6 +4073,7 @@ class WaterMapManager {
             if (!coords || coords.length < 2) continue;
 
             for (let j = 0; j < coords.length - 1; j++) {
+                if (p.brk !== undefined && p.brk.includes(j + 1)) continue;
                 const a = coords[j];
                 const b = coords[j + 1];
                 const d = this.distToSegmentMeters(lat, lng, a[0], a[1], b[0], b[1]);
@@ -4317,7 +4397,7 @@ class WaterMapManager {
             if (inPx(prev)) { out.push(it); return; }
             for (let i = 1; i < c.length; i++) {
                 const q = mp.latLngToContainerPoint(c[i]);
-                if (inPx(q) || segHits(prev, q)) { out.push(it); return; }
+                if (inPx(q) || (!gisBrk(it, i) && segHits(prev, q))) { out.push(it); return; }
                 prev = q;
             }
         };
@@ -4837,9 +4917,6 @@ class WaterMapManager {
             for (let i = 0; i < len; i++) {
                 const item = list[i];
                 const coords = item.coordinates || item.c;
-                if (!item._normCoords && coords) {
-                    item._normCoords = gisPreprojectCoords(coords);
-                }
                 this.spatialIndexLm.insertPoly(item, coords);
             }
         }
@@ -4849,9 +4926,6 @@ class WaterMapManager {
             for (let i = 0; i < len; i++) {
                 const item = list[i];
                 const coords = item.coordinates || item.c;
-                if (!item._normCoords && coords) {
-                    item._normCoords = gisPreprojectCoords(coords);
-                }
                 this.spatialIndexLm2.insertPoly(item, coords);
             }
         }
@@ -4861,9 +4935,6 @@ class WaterMapManager {
             for (let i = 0; i < len; i++) {
                 const item = list[i];
                 const coords = item.coordinates || item.c;
-                if (!item._normCoords && coords) {
-                    item._normCoords = gisPreprojectCoords(coords);
-                }
                 this.spatialIndexSp.insertPoly(item, coords);
             }
         }
@@ -6598,7 +6669,7 @@ class WaterMapManager {
                     const coords = rawCoords.map(pt => [pt[1], pt[0]]); // GeoJSON 표준: [경도, 위도]
                     features.push({
                         type: "Feature",
-                        geometry: { type: "LineString", coordinates: coords },
+                        geometry: p.brk ? { type: "MultiLineString", coordinates: gisParts(p).map(a => a.map(pt => [pt[1], pt[0]])) } : { type: "LineString", coordinates: coords },
                         properties: {
                             id: p.id,
                             layer: "상수관로(LM)",

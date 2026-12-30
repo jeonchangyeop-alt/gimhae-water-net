@@ -11,7 +11,7 @@
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"/>
     <!-- 관망 자료는 맨 먼저 받기 시작 (푸는 곳: js/gisPack.js). ?v= 는 파일 내용 번호 - build_gis_pack.py --write 가 바꿈 -->
     <!-- (2026-12-21) 로그인한 사람의 기기에는 클라우드에서 받은 것이 보관되어 있으므로 그것을 먼저 꺼냄 (보관함 이름은 js/dataFiles.js 와 같게) -->
-    <script>window.__gisPackUrl = 'data/gimhae_gis_pack.json?v=c82be797'; window.__gisPackReq = location.protocol === 'file:' ? null : (function (u) {
+    <script>window.__gisPackUrl = 'data/gimhae_gis_pack.json?v=c16aed72'; window.__gisPackReq = location.protocol === 'file:' ? null : (function (u) {
         var pub = /\.github\.io$/i.test(location.hostname) || !!window.__noSiteData;      // 공개 사이트에는 자료 파일이 없음 (js/dataFiles.js SITE)
         function site() { return pub ? null : fetch(u, { cache: 'force-cache' }); }
         var kept = false; try { kept = localStorage.getItem('data_cloud_v1') === '1' && !!window.caches; } catch (e) {}
@@ -3374,7 +3374,7 @@
 <script src="js/topologyCanvas.js?v=20261221D"></script>
 <script src="js/sampleData.js?v=20261112f"></script>
 <!-- 자료 파일 받기: 기기 보관 → 사이트 → 클라우드(로그인한 사람만). cloudSync·gisPack 보다 먼저 -->
-<script src="js/dataFiles.js?v=20261228H"></script>
+<script src="js/dataFiles.js?v=20261230C"></script>
 <script src="js/refData.js?v=20261222A"></script>
 <script src="js/cloudSync.js?v=20261228F"></script>
 <script src="js/consumerCharge.js?v=20261228H"></script>
@@ -3382,27 +3382,27 @@
 <script src="js/imageCompressor.js?v=20261213A"></script>
 <script src="js/offlineStore.js?v=20261112f"></script>
 <!-- 김해시 실제 관망 GIS 공간데이터셋 (data/gimhae_gis_dataset.js 를 작게 묶은 것을 뒤에서 받아 풂) -->
-<script src="js/gisPack.js?v=20261221B"></script>
-<script src="js/map.js?v=20261224A"></script>
+<script src="js/gisPack.js?v=20261230C"></script>
+<script src="js/map.js?v=20261230C"></script>
 <!-- 4. 목표유수율 관리 (유수율 검증값·목표 기준표·계통도 자료는 js/refData.js 가 클라우드에서 받음) -->
 <script src="js/targetManager.js?v=20261223A"></script>
 <!-- 9. 기준 및 근거 AI 어시스턴트 (노트북LM Grounded Engine) -->
 <script src="js/standardsLm.js?v=20261221A"></script>
-<script src="js/facilityEditor.js?v=20261221A"></script>
+<script src="js/facilityEditor.js?v=20261230C"></script>
 <script src="js/floatDrag.js?v=20261130B"></script>
 <script src="js/colResize.js?v=20261219A"></script>
 <script src="js/editSession.js?v=20261212A"></script>
-<script src="js/fieldAdd.js?v=20261212C"></script>
-<script src="js/layerEdit.js?v=20261215A"></script>
+<script src="js/fieldAdd.js?v=20261230C"></script>
+<script src="js/layerEdit.js?v=20261230C"></script>
 <script src="js/qgEdit.js?v=20261219A"></script>
 <script src="js/qgSelect.js?v=20261219A"></script>
 <script src="js/changeLog.js?v=20261228A"></script>
 <script defer src="js/access.js?v=20261222C"></script>
 <script defer src="js/cloudBackup.js?v=20261222C"></script>
-<script src="js/blockInfo.js?v=20261224A"></script>
-<script src="js/shpExport.js?v=20261222A"></script>
+<script src="js/blockInfo.js?v=20261230C"></script>
+<script src="js/shpExport.js?v=20261230C"></script>
 <script src="js/nasPhotos.js?v=20261228B"></script>
-<script src="js/netManage.js?v=20261228B"></script>
+<script src="js/netManage.js?v=20261230C"></script>
 <script src="js/nasFiles.js?v=20261228B"></script>
 <script src="js/surveyTargets.js?v=20261222A"></script>
 <script src="js/pressureSurvey.js?v=20261217A"></script>
@@ -3410,19 +3410,19 @@
 <script src="js/consumerSurvey.js?v=20261228H"></script>
 <script src="js/surveyReport.js?v=20261222A"></script>
 <script src="js/layerApply.js?v=20261228A"></script>
-<script src="js/origExport.js?v=20261224A"></script>
+<script src="js/origExport.js?v=20261230C"></script>
 <script src="js/chartStyle.js?v=20261230B"></script>
 <script src="js/modernManage.js?v=20261230B"></script>
 <script src="js/leakManage.js?v=20261217B"></script>
 <script src="js/supplyAudit.js?v=20261228F"></script>
 <script src="js/supplyReview.js?v=20261222A"></script>
 <script src="js/mnfWatch.js?v=20261203E"></script>
-<script src="js/blockSheet.js?v=20261224D"></script>
+<script src="js/blockSheet.js?v=20261230C"></script>
 <script src="js/blockNotice.js?v=20261214A"></script>
-<script src="js/netAnalysis.js?v=20261221A"></script>
+<script src="js/netAnalysis.js?v=20261230C"></script>
 <script src="js/navGo.js?v=20261224A"></script>
 <script src="js/elevPick.js?v=20261221A"></script>
-<script src="js/areaDraw.js?v=20261224A"></script>
+<script src="js/areaDraw.js?v=20261230C"></script>
 <script src="js/chargeReview.js?v=20261228H"></script>
 <script src="js/blockExcel.js?v=20261228D"></script>
 <script src="js/hwpDoc.js?v=20261225C"></script>

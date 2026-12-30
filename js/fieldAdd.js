@@ -80,7 +80,7 @@
                 const q = j === 0 ? prev : mp.latLngToContainerPoint(cs[j]);
                 const dv = Math.hypot(q.x - cp.x, q.y - cp.y);
                 if (dv < bv) { bv = dv; bestV = { lat: cs[j][0], lng: cs[j][1], pipe: p }; }
-                if (j > 0) {
+                if (j > 0 && !(p.brk && p.brk.includes(j))) {
                     const dx = q.x - prev.x, dy = q.y - prev.y;
                     const L2 = dx * dx + dy * dy;
                     if (L2 > 0) {
@@ -124,6 +124,7 @@
             const cs = p.coordinates || p.c;
             if (!cs || cs.length < 2) continue;
             for (let j = 0; j < cs.length - 1; j++) {
+                if (p.brk && p.brk.includes(j + 1)) continue;
                 const d = m.distToSegmentMeters(lat, lng, cs[j][0], cs[j][1], cs[j + 1][0], cs[j + 1][1]);
                 if (d < bd) { bd = d; best = p; }
             }

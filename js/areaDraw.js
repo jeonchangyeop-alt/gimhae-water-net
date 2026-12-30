@@ -78,7 +78,7 @@
         const r = { lm: 0, sp: 0, use: null, area: Math.abs(ar) / 2 * k[0] * k[1], crossed, main: m && m.mainPipe ? m.mainPipe().name : 'LM', ready: !!(m && m.spatialIndexLm && m.gisData) };
         if (!r.ready) return r;
         const fe = window.FacilityEditor, at = fe && fe.loadAttrsReady && fe.loadAttrsReady();
-        const add = (ix, f) => { if (ix) ix.query(bb[0], bb[1], bb[2], bb[3], []).forEach(p => { if (p._deleted) return; const v = lineIn(p.coordinates || p.c || [], ring, bb, k); if (v) f(v, p); }); };
+        const add = (ix, f) => { if (ix) ix.query(bb[0], bb[1], bb[2], bb[3], []).forEach(p => { if (p._deleted) return; const v = window.gisParts(p).reduce((s, c) => s + lineIn(c, ring, bb, k), 0); if (v) f(v, p); }); };
         if (at) r.use = 0;
         const main = m.mainPipe();
         add(main.ix, (v, p) => { r.lm += v; if (at && fe.attrsOf(p).saa === 'SAA005') r.use += v; });

@@ -781,7 +781,7 @@
             const key = Math.floor(c[0] * C) + ',' + Math.floor(c[1] * C);
             (leakGrid.get(key) || leakGrid.set(key, []).get(key)).push(c);
         });
-        const leaksNear = (cs) => {
+        const leaksNear = (cs, brk) => {
             let n = 0;
             const seen = new Set();
             cs.forEach(p => {
@@ -790,6 +790,7 @@
                     (leakGrid.get((gx + dx) + ',' + (gy + dy)) || []).forEach(q => {
                         if (seen.has(q)) return;
                         for (let i = 1; i < cs.length; i++) {
+                            if (brk && brk.includes(i)) continue;
                             if (m.distToSegmentMeters(q[0], q[1], cs[i - 1][0], cs[i - 1][1], cs[i][0], cs[i][1]) <= 10) { seen.add(q); n++; break; }
                         }
                     });
@@ -818,7 +819,7 @@
                     const mid = cs[Math.floor(cs.length / 2)];
                     if (!le.pointInRing(mid[0], mid[1], ring)) return;
                 }
-                const lk = leakGrid.size ? leaksNear(cs) : 0;
+                const lk = leakGrid.size ? leaksNear(cs, p.brk) : 0;
                 const score = agePts(age) + matPts(parts[1]) + Math.min(30, lk * 10);
                 out.push({ id: p.id, item: p, lbl, age, mat: parts[1] || '', dia: p.dia, len: p.len, leaks: lk, score });
             });
@@ -857,7 +858,7 @@
         if (!renderer) renderer = L.canvas({ padding: 0.3 });
         const S = sty.aging, lw = S.lw;
         aging.results.forEach(a => {
-            const cs = a.item.coordinates || a.item.c;
+            const cs = a.item.brk ? window.gisParts(a.item) : a.item.coordinates || a.item.c;
             const sel = a.id === aging.sel;
             L.polyline(cs, { renderer, interactive: false, color: sel ? '#FFEB00' : '#78350F', weight: sel ? lw + 6 : lw + 4, opacity: 0.55 }).addTo(aging.grp);
             L.polyline(cs, { renderer, interactive: false, color: a.score >= 70 ? S.col.hi : a.score >= 50 ? S.col.mid : S.col.lo, weight: lw, opacity: 1 }).addTo(aging.grp);
@@ -873,6 +874,7 @@
             let prev = mp.latLngToContainerPoint(cs[0]);
             for (let j = 1; j < cs.length; j++) {
                 const q = mp.latLngToContainerPoint(cs[j]);
+                if (a.item.brk && a.item.brk.includes(j)) { prev = q; continue; }
                 const dx = q.x - prev.x, dy = q.y - prev.y, L2 = dx * dx + dy * dy;
                 const t = L2 ? Math.max(0, Math.min(1, ((cp.x - prev.x) * dx + (cp.y - prev.y) * dy) / L2)) : 0;
                 const d = Math.hypot(prev.x + t * dx - cp.x, prev.y + t * dy - cp.y);
@@ -1059,7 +1061,7 @@
                 { name: 'DIA', label: '관경', type: 'N' }, { name: 'LEN', label: '연장(m)', type: 'N', dec: 1 }, { name: 'LEAKS', label: '10m 안 누수 건수', type: 'N' },
                 { name: 'SCORE', label: '점수', type: 'N' }
             ],
-            features: aging.results.map((a, i) => ({ g: a.item.coordinates || a.item.c, p: { RANK: i + 1, PIPE_ID: a.id, LABEL: a.lbl, BLOCK: a.blk, AGE: a.age, MAT: a.mat, DIA: a.dia, LEN: a.len, LEAKS: a.leaks, SCORE: a.score } }))
+            features: aging.results.map((a, i) => ({ g: a.item.coordinates || a.item.c, b: a.item.brk, p: { RANK: i + 1, PIPE_ID: a.id, LABEL: a.lbl, BLOCK: a.blk, AGE: a.age, MAT: a.mat, DIA: a.dia, LEN: a.len, LEAKS: a.leaks, SCORE: a.score } }))
         }]);
     }
 
@@ -1486,8 +1488,8 @@
             ctx.strokeStyle = color; ctx.lineWidth = w; ctx.stroke();
         };
         ctx.lineJoin = 'round'; ctx.lineCap = 'round';
-        (gd.servicePipes || []).forEach(p => { if (!p._deleted && inView(p)) line(p.coordinates, '#38BDF8', 1.6, 'rgba(255,255,255,.55)'); });
-        [...(gd.pipesLm2 || []), ...(gd.pipesLm || [])].forEach(p => { if (!p._deleted && inView(p)) line(p.coordinates, '#1D4ED8', 3, 'rgba(255,255,255,.75)'); });
+        (gd.servicePipes || []).forEach(p => { if (!p._deleted && inView(p)) window.gisParts(p).forEach(c => line(c, '#38BDF8', 1.6, 'rgba(255,255,255,.55)')); });
+        [...(gd.pipesLm2 || []), ...(gd.pipesLm || [])].forEach(p => { if (!p._deleted && inView(p)) window.gisParts(p).forEach(c => line(c, '#1D4ED8', 3, 'rgba(255,255,255,.75)')); });
         // 밸브: 관망도와 같은 심볼
         (gd.valves || []).forEach(v => {
             if (v._deleted || !inView(v)) return;
@@ -1897,7 +1899,7 @@
         if (!K) return;
         const it = (window.FacilityEditor && window.FacilityEditor.getAdded && f._added && window.FacilityEditor.getAdded(f.id))
             || (window.LayerEdit && window.LayerEdit.datasetItem && window.LayerEdit.datasetItem(f.id)) || f;
-        const cs = it.coordinates || it.c;
+        const cs = it.brk ? window.gisLongPart(it) : it.coordinates || it.c;      // 기록은 선 하나라 여러 토막이면 가장 긴 토막
         const g = cs && cs.length >= 2 ? { t: 'ln', c: cs.map(p => [r7(p[0]), r7(p[1])]) } : (it.lat ? { t: 'pt', lat: r7(it.lat), lng: r7(it.lng) } : null);
         if (!g) return;
         if (typeof window.switchMainView === 'function') window.switchMainView(K.view);
@@ -2485,8 +2487,8 @@
             if (halo) { ctx.strokeStyle = halo; ctx.lineWidth = w + 2.5; ctx.stroke(); }
             ctx.strokeStyle = color; ctx.lineWidth = w; ctx.stroke();
         };
-        (gd.servicePipes || []).forEach(p => { if (!p._deleted && inView(p)) line(p.coordinates, '#EF4444', 1.1); });
-        [...(gd.pipesLm2 || []), ...(gd.pipesLm || [])].forEach(p => { if (!p._deleted && inView(p)) line(p.coordinates, '#1D4ED8', 2.4, 'rgba(255,255,255,.7)'); });
+        (gd.servicePipes || []).forEach(p => { if (!p._deleted && inView(p)) window.gisParts(p).forEach(c => line(c, '#EF4444', 1.1)); });
+        [...(gd.pipesLm2 || []), ...(gd.pipesLm || [])].forEach(p => { if (!p._deleted && inView(p)) window.gisParts(p).forEach(c => line(c, '#1D4ED8', 2.4, 'rgba(255,255,255,.7)')); });
         if (cs) {   // 블록 경계: 흰 테두리 + 검정 일점쇄선
             ctx.beginPath(); ring(); ctx.setLineDash([]); ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.lineWidth = 6.5; ctx.stroke();
             ctx.beginPath(); ring(); ctx.setLineDash([18, 6, 3, 6]); ctx.strokeStyle = '#111'; ctx.lineWidth = 3; ctx.stroke(); ctx.setLineDash([]);
@@ -4445,7 +4447,7 @@
                 } else if (loc === 'ftr' && f.ref) {
                     const it = await ftrLookup(f.ref);
                     if (it) {
-                        const cs = it.coordinates || it.c;
+                        const cs = it.brk ? window.gisLongPart(it) : it.coordinates || it.c;
                         g = cs && cs.length >= 2 ? { t: 'ln', c: cs.map(p => [r7(p[0]), r7(p[1])]) } : { t: 'pt', lat: r7(it.lat), lng: r7(it.lng) };
                         const ri = refInfo(it);
                         ref = { id: ri.id, layer: ri.layer, code: ri.code };
