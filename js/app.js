@@ -1578,12 +1578,25 @@ function getCleanData(data, replaceWithZero = true, customMax = null) {
 }
 
 /**
+ * 블록의 누수 수리 현황 (2026-12-30): days = 수리한 날(겹침 없음), all = 수리 건마다 수리일(같은 날 2건이면 두 번), unrepaired = 미수리 건수
+ *  누수 대장의 블록 이름은 한림직결1·진례직결·명동산단·칠산1·대동5라 공급량 분석 이름(한림1·진례(직결)·명동산단(중블록)·칠산서부1·대동5+6)과 함께 찾음
+ */
+function leakOfBlock(blockName) {
+    const G = window.GlobalWaterData || {}, b = String(blockName || '');
+    const names = [...new Set([b, b.replace(/^한림([1-5])$/, '한림직결$1').replace('진례(직결)', '진례직결').replace('명동산단(중블록)', '명동산단').replace(/^칠산서부([1-3])$/, '칠산$1'), ...(b === '대동5+6' ? ['대동5', '대동6'] : [])])];
+    const iso = (d) => String(d).trim().replace(/\//g, '-');
+    const days = [...new Set(names.flatMap(n => ((G.repairData || {})[n] || []).map(iso)))];
+    const rec = (G.leakRecords || []).filter(r => names.includes(r.block) && r.isRepaired && r.cleanRepairDate).map(r => iso(r.cleanRepairDate));
+    return { days, all: rec.length >= days.length ? rec : days, unrepaired: names.reduce((s, n) => s + ((G.unrepairedData || {})[n] || 0), 0) };
+}
+
+/**
  * 누수수리 어노테이션 생성기 (generateRepairAnnotations)
  * - 기존 프로젝트와 100% 동일하게 특정 수리일자에 빨간 수직 점선과 하단 '수리' 뱃지 표출
  */
 function generateRepairAnnotations(blockName, availableDates) {
     if (!blockName || !availableDates || availableDates.length === 0) return {};
-    const repairs = (window.GlobalWaterData && window.GlobalWaterData.repairData && window.GlobalWaterData.repairData[blockName]) || [];
+    const repairs = leakOfBlock(blockName).days;
     const annotations = {};
 
     repairs.forEach((rDate, idx) => {
@@ -1715,11 +1728,14 @@ function applyAppTheme(theme) {
 // 그래프 색을 바꾸면 이미 그린 공급량 그래프를 그 자리에서 다시 그림 (보던 날짜 그대로)
 document.addEventListener('chart-style-change', () => {
     if (window.ModernManage) window.ModernManage.redraw();
+    redrawSupplyChart();
+});
+function redrawSupplyChart() {
     if (!supplyAnalyticsChartInstance) return;
     const vp = document.getElementById('chartViewportBox'), x = vp ? vp.scrollLeft : 0;
     renderSupplyAnalyticsChart(currentSelectedSupplyBlock, currentActiveSupplyDates);
     if (vp) vp.scrollLeft = x;
-});
+}
 
 function toggleAppTheme() {
     const isCurrentlyNavy = document.body.classList.contains('theme-navy');
@@ -1845,7 +1861,7 @@ function renderDashboardSupply() {
     const chkRepair = document.getElementById('chkFilterRepairOnly');
     if (chkRepair && chkRepair.checked && window.GlobalWaterData && window.GlobalWaterData.repairData) {
         blocks = blocks.filter(b => {
-            const repairs = window.GlobalWaterData.repairData[b] || [];
+            const repairs = leakOfBlock(b).days;
             return repairs.some(r => activeDates.includes(String(r).trim().replace(/\//g, '-')));
         });
     }
@@ -1853,7 +1869,7 @@ function renderDashboardSupply() {
     // 미수리 블록만 필터
     const chkUnrepaired = document.getElementById('chkFilterUnrepairedOnly');
     if (chkUnrepaired && chkUnrepaired.checked && window.GlobalWaterData && window.GlobalWaterData.unrepairedData) {
-        blocks = blocks.filter(b => (window.GlobalWaterData.unrepairedData[b] || 0) > 0);
+        blocks = blocks.filter(b => leakOfBlock(b).unrepaired > 0);
     }
 
     // 야간최소 증가(늘어난 뒤 유지 + 일공급량 증가) 블록만 필터 (js/mnfWatch.js)
@@ -2086,9 +2102,7 @@ function updateSupplySelectedBlockKpi(blockName, availableDates) {
     const avgPress = pCount > 0 ? (sumP / pCount) : 0;
 
     // 수리 이력 조회
-    const allRepairs = (window.GlobalWaterData && window.GlobalWaterData.repairData && window.GlobalWaterData.repairData[blockName]) || [];
-    const repairedCount = allRepairs.length;
-    const unrepairedCount = (window.GlobalWaterData && window.GlobalWaterData.unrepairedData && window.GlobalWaterData.unrepairedData[blockName]) || 0;
+    const leak = leakOfBlock(blockName), repairedCount = leak.all.length, unrepairedCount = leak.unrepaired;
     const totalDetectedCount = repairedCount + unrepairedCount;
 
     // 목표유수율 및 목표야간최소 조회
@@ -2222,44 +2236,10 @@ function renderSupplyAnalyticsChart(blockName, availableDates) {
     // 차트 가로 너비 자동 확장 (포인트당 36px 할당하여 날짜가 많아도 겹치지 않고 가로 스크롤)
     const viewportBox = document.getElementById('chartViewportBox');
     const innerContainer = document.getElementById('chartInnerCanvasContainer');
-    if (viewportBox && innerContainer) {
-        const boxWidth = viewportBox.clientWidth || 500;
-        const targetWidth = Math.max(boxWidth - 10, availableDates.length * 36);
-        innerContainer.style.width = targetWidth + 'px';
-    }
+    const chartW = Math.max(((viewportBox && viewportBox.clientWidth) || 500) - 10, availableDates.length * 36);
+    if (innerContainer) innerContainer.style.width = chartW + 'px';
 
-    // 데이터 추출 및 이상치 정제
-    const rawSupply = availableDates.map(d => {
-        const v = typeof getNetFlow === 'function' ? getNetFlow(d, blockName, 'totalSupply') : undefined;
-        return typeof v === 'number' ? v : 0;
-    });
-
-    const rawNightMin = availableDates.map(d => {
-        const v = typeof getNetFlow === 'function' ? getNetFlow(d, blockName, 'nightMin') : undefined;
-        return typeof v === 'number' ? v : 0;
-    });
-
-    const cleanSupply = getCleanData(rawSupply, true);
-    const cleanNightMin = getCleanData(rawNightMin, true, 10000);
-
-    // 어노테이션 구성 (누수수리 일자 + 목표 MNF 선)
-    const repairAnnotations = generateRepairAnnotations(blockName, availableDates);
     const targetData = getTargetNightMin(blockName, availableDates);
-
-    let annotations = { ...repairAnnotations };
-    const targetNmfVal = (targetData && typeof targetData.tNmf === 'number' && targetData.tNmf > 0) ? targetData.tNmf : null;
-
-    if (targetNmfVal !== null) {
-        annotations['targetNightMinLine'] = {
-            type: 'line',
-            yMin: targetNmfVal,
-            yMax: targetNmfVal,
-            yScaleID: 'y1',
-            borderColor: '#39FF14', // 형광 연두색 기준선 (기존 시스템 규격)
-            borderWidth: 2,
-            borderDash: [6, 6]
-        };
-    }
 
     // 차트 상단 헤더 뱃지 갱신 (목표유수율 달성/미달 & 미수리 건수)
     const chartTitle = document.getElementById('chartBlockTitleText');
@@ -2287,7 +2267,7 @@ function renderSupplyAnalyticsChart(blockName, availableDates) {
 
     const repairBadge = document.getElementById('chartRepairBadge');
     if (repairBadge) {
-        const unrepairedCount = (window.GlobalWaterData && window.GlobalWaterData.unrepairedData && window.GlobalWaterData.unrepairedData[blockName]) || 0;
+        const unrepairedCount = leakOfBlock(blockName).unrepaired;
         if (unrepairedCount > 0) {
             repairBadge.style.display = 'inline-block';
             repairBadge.textContent = `미수리 건수 : ${String(unrepairedCount).padStart(2, '0')}건`;
@@ -2302,24 +2282,6 @@ function renderSupplyAnalyticsChart(blockName, availableDates) {
     const cs = window.ChartStyle.get();   // 배경·라벨 색 (js/chartStyle.js, 보는 사람이 고름)
     if (viewportBox) viewportBox.style.background = cs.bg;
 
-    // 차트 우측 상단 플로팅 라벨 (목표야간최소유량 표기)
-    let targetLabelObj = innerContainer ? innerContainer.querySelector('.target-nmf-external-label') : null;
-    if (!targetLabelObj && innerContainer) {
-        targetLabelObj = document.createElement('div');
-        targetLabelObj.className = 'target-nmf-external-label';
-        innerContainer.appendChild(targetLabelObj);
-    }
-    if (targetLabelObj) {
-        targetLabelObj.style.cssText = cs.target;
-
-        if (targetNmfVal !== null) {
-            targetLabelObj.innerHTML = `목표야간최소유량: ${targetNmfVal.toFixed(1)} m³/h`;
-            targetLabelObj.style.display = 'block';
-        } else {
-            targetLabelObj.style.display = 'none';
-        }
-    }
-
     // 이전 차트 인스턴스 파괴
     if (supplyAnalyticsChartInstance) {
         supplyAnalyticsChartInstance.destroy();
@@ -2328,9 +2290,80 @@ function renderSupplyAnalyticsChart(blockName, availableDates) {
 
     const ctx = canvas.getContext('2d');
 
-    supplyAnalyticsChartInstance = new Chart(ctx, {
+    const cfg = supplyChartConfig(blockName, availableDates, chartW, targetData);
+    if (innerContainer) innerContainer.style.minHeight = 220 + cfg.options.layout.padding.top + 'px';   // 글상자가 늘어도 그래프가 눌리지 않게
+    supplyAnalyticsChartInstance = new Chart(ctx, cfg);
+}
+
+/**
+ * 그래프 표시 항목 (2026-12-30 사용자 요청: 그래프 위 체크 칸 → 화면 그래프와 저장하는 그림에 함께 적용, 이 기기에 기억)
+ */
+const SUPPLY_SHOW_KEY = 'supply_chart_show_v1';
+const SUPPLY_SHOW = [['name', '블록명', '그래프 위 가운데'], ['yield', '유수율·목표', '가장 최근 달 유수율과 목표유수율'], ['good', '달성 여부', '목표유수율 달성·미달'], ['mnf', '목표야간최소', '연두 점선과 값'], ['cut', '목표절감량', '목표유수율까지 줄일 양 (m³/h)'], ['leak', '누수수리', '수리일 빨간 점선과 건수']];
+const supplyShow = (() => { const d = { name: false, yield: false, good: false, mnf: true, cut: false, leak: true }; try { const v = JSON.parse(localStorage.getItem(SUPPLY_SHOW_KEY)) || {}; Object.keys(d).forEach(k => { if (typeof v[k] === 'boolean') d[k] = v[k]; }); } catch (e) {} return d; })();
+function initSupplyShow() {
+    const box = document.getElementById('supplyChartShow');
+    if (!box) return;
+    box.innerHTML = '<b>그래프 표시</b>' + SUPPLY_SHOW.map(([k, t, h]) => `<label title="${h}"><input type="checkbox" data-k="${k}" ${supplyShow[k] ? 'checked' : ''}> ${t}</label>`).join('');
+    box.addEventListener('change', (e) => {
+        supplyShow[e.target.dataset.k] = e.target.checked;
+        try { localStorage.setItem(SUPPLY_SHOW_KEY, JSON.stringify(supplyShow)); } catch (err) {}
+        redrawSupplyChart();
+        const vp = document.getElementById('chartViewportBox');
+        if (vp && e.target.checked && e.target.dataset.k !== 'name') vp.scrollLeft = vp.scrollWidth;   // 글상자는 그래프 오른쪽 끝에 있음 (좁은 화면)
+    });
+}
+
+/** 체크한 항목을 그래프 오른쪽 위에 쓸 글상자로. 모르는 값은 '-' */
+function supplyChartChips(blockName, dates, T) {
+    const t = T || {}, num = (v) => typeof v === 'number', out = [], pair = /^대동[56]$/.test(blockName) ? '(대동5+6)' : '';   // 대동5·6 유수율은 묶음 값
+    if (supplyShow.yield) out.push([`유수율${pair} ${num(t.currYield) ? t.currYield.toFixed(1) + '%' : '-'} / 목표 ${num(t.target) ? t.target.toFixed(1) + '%' : t.status ? `미정(${t.status})` : '-'}${t.month && num(t.currYield) ? ` (${t.month})` : ''}`, 'blue']);
+    if (supplyShow.good) out.push(typeof t.isGood !== 'boolean' ? ['목표유수율 달성 여부 -', 'gray'] : t.isGood ? ['목표유수율 달성', 'green'] : ['목표유수율 미달', 'red']);
+    if (supplyShow.mnf) out.push([`목표야간최소유량: ${num(t.tNmf) ? t.tNmf.toFixed(1) + ' m³/h' : '-'}`, num(t.tNmf) ? 'green' : 'gray']);
+    if (supplyShow.cut) out.push(!num(t.reduction) ? [`목표절감량${pair}: -`, 'gray'] : t.reduction > 0 ? [`목표절감량${pair}: ${t.reduction.toFixed(1)} m³/h`, 'orange'] : [`목표절감량${pair}: 없음`, 'green']);
+    if (supplyShow.leak) { const L = leakOfBlock(blockName), on = new Set(dates), n = L.all.filter(d => on.has(d)).length; out.push([`누수수리 ${n}건 · 미수리 ${L.unrepaired}건`, L.unrepaired > 0 ? 'red' : 'gray']); }
+    return out;
+}
+
+/** 공급량 그래프 한 장의 자료·모양. W = 그래프 폭(px). 화면 그래프와 그림 저장이 함께 씀 */
+function supplyChartConfig(blockName, availableDates, W, targetData) {
+    // 데이터 추출 및 이상치 정제
+    const rawSupply = availableDates.map(d => {
+        const v = typeof getNetFlow === 'function' ? getNetFlow(d, blockName, 'totalSupply') : undefined;
+        return typeof v === 'number' ? v : 0;
+    });
+
+    const rawNightMin = availableDates.map(d => {
+        const v = typeof getNetFlow === 'function' ? getNetFlow(d, blockName, 'nightMin') : undefined;
+        return typeof v === 'number' ? v : 0;
+    });
+
+    const cleanSupply = getCleanData(rawSupply, true);
+    const cleanNightMin = getCleanData(rawNightMin, true, 10000);
+
+    // 어노테이션 구성 (누수수리 일자 + 목표 MNF 선)
+    const repairAnnotations = supplyShow.leak ? generateRepairAnnotations(blockName, availableDates) : {};
+
+    let annotations = { ...repairAnnotations };
+    const targetNmfVal = (supplyShow.mnf && targetData && typeof targetData.tNmf === 'number' && targetData.tNmf > 0) ? targetData.tNmf : null;
+
+    if (targetNmfVal !== null) {
+        annotations['targetNightMinLine'] = {
+            type: 'line',
+            yMin: targetNmfVal,
+            yMax: targetNmfVal,
+            yScaleID: 'y1',
+            borderColor: '#39FF14', // 형광 연두색 기준선 (기존 시스템 규격)
+            borderWidth: 2,
+            borderDash: [6, 6]
+        };
+    }
+
+    const cs = window.ChartStyle.get();
+    const info = window.ChartStyle.info(supplyShow.name ? blockName : '', supplyChartChips(blockName, availableDates, targetData), W);
+    return {
         type: 'bar',
-        plugins: [window.ChartStyle.plugin],
+        plugins: [window.ChartStyle.plugin, info.plugin],
         data: {
             labels: availableDates, // 전체 날짜 (YYYY-MM-DD) 표기
             datasets: [
@@ -2383,7 +2416,7 @@ function renderSupplyAnalyticsChart(blockName, availableDates) {
             maintainAspectRatio: false,
             animation: { duration: 250 },
             layout: {
-                padding: { top: 40, bottom: 12, left: 8, right: 12 }
+                padding: { top: info.top, bottom: 12, left: 8, right: 12 }
             },
             interaction: {
                 mode: 'index',
@@ -2472,7 +2505,7 @@ function renderSupplyAnalyticsChart(blockName, availableDates) {
                 }
             }
         }
-    });
+    };
 }
 
 /**
@@ -2517,17 +2550,55 @@ function exportSupplyDailyExcel() {
  * 유량 분석 차트 이미지 다운로드
  */
 function exportSupplyChartImage() {
-    const canvas = document.getElementById('supplyAnalyticsChartCanvas');
-    if (!canvas) {
-        alert("저장할 차트가 없습니다.");
-        return;
-    }
-    // 블록명을 넣을지 고르는 창 (js/chartStyle.js)
-    window.ChartStyle.savePng(document.getElementById('btnExportSupplyChartImage'), {
-        canvas: () => document.getElementById('supplyAnalyticsChartCanvas'),
-        name: () => currentSelectedSupplyBlock,
-        file: () => `${currentSelectedSupplyBlock}_유량분석차트_${currentActiveSupplyDates[0] || ''}.png`
-    });
+    const canvas = document.getElementById('supplyAnalyticsChartCanvas'), dates = currentActiveSupplyDates;
+    if (!canvas || !supplyAnalyticsChartInstance || !dates.length) { alert('저장할 차트가 없습니다.'); return; }
+    const btn = document.getElementById('btnExportSupplyChartImage'), name = currentSelectedSupplyBlock;
+    const all = SUPPLY_BLOCKS_94.flatMap(b => [b, ...Object.keys(SUPPLY_EXTRA_METERS).filter(n => SUPPLY_EXTRA_METERS[n].after === b), ...(SUPPLY_SUB_METERS[b] || [])]);
+    const seen = currentSupplyTable.blocks, region = currentSupplyRegionFilter === 'all' ? '' : currentSupplyRegionFilter;
+    const items = [{ t: '이 블록만 저장', s: `${name} · 그림 1장`, run: () => saveSupplyCharts([name], '', btn) }];
+    if (seen.length > 1 && seen.length < all.length) items.push({ t: '표에 보이는 블록 저장', s: `${region ? region + ' ' : ''}그림 ${seen.length}장 · 압축파일(zip) 하나`, run: () => saveSupplyCharts(seen, region || '고른블록', btn) });
+    items.push({ t: '전체 블록 저장', s: `그림 ${all.length}장 · 압축파일(zip) 하나`, run: () => saveSupplyCharts(all, '전체', btn) });
+    window.ChartStyle.choose(btn, '차트 저장', items, '기간과 [그래프 표시]에 체크한 항목이 그대로 들어갑니다');
+}
+
+/** 그래프를 화면 밖에서 새로 그려 PNG 로 (화면 크기 그대로, 두 배 선명하게) */
+async function supplyChartPng(blockName, dates, W, H) {
+    const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+    const cfg = supplyChartConfig(blockName, dates, W, getTargetNightMin(blockName, dates));
+    Object.assign(cfg.options, { responsive: false, animation: false, events: [], devicePixelRatio: Math.min(2, 32000 / W) });   // 캔버스 폭 한도 32,767px
+    const ch = new Chart(cv.getContext('2d'), cfg);
+    try {
+        const blob = await new Promise(r => cv.toBlob(r, 'image/png'));
+        if (!blob) throw new Error('그림을 만들지 못했습니다');
+        return blob;
+    } finally { ch.destroy(); cv.width = cv.height = 0; }
+}
+
+let supplyChartSaving = false;
+async function saveSupplyCharts(blocks, label, btn) {
+    if (supplyChartSaving) return;
+    const dates = [...currentActiveSupplyDates], cv = document.getElementById('supplyAnalyticsChartCanvas'), old = btn.innerHTML;
+    const W = Math.max(900, Math.round(cv.clientWidth)), H = Math.max(420, Math.round(cv.clientHeight));
+    const safe = (t) => t.replace(/[\\/:*?"<>|]/g, '_'), range = `${dates[0]}_${dates[dates.length - 1]}`;
+    const down = (blob, file) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = file; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); };
+    supplyChartSaving = true; btn.disabled = true;
+    try {
+        if (!label) { down(await supplyChartPng(blocks[0], dates, W, H), `${safe(blocks[0])}_유량분석차트_${range}.png`); return; }
+        if (typeof JSZip === 'undefined') throw new Error('압축 도구를 불러오지 못했습니다. 새로고침한 뒤 다시 눌러 주세요');
+        const zip = new JSZip(), none = [];
+        for (let i = 0; i < blocks.length; i++) {
+            const b = blocks[i];
+            btn.textContent = `저장 중 ${i + 1}/${blocks.length}`;
+            if (!dates.some(d => getNetFlow(d, b, 'totalSupply') > 0 || getNetFlow(d, b, 'nightMin') > 0)) { none.push(b); continue; }
+            zip.file(`${String(i + 1).padStart(3, '0')}_${safe(b)}.png`, await supplyChartPng(b, dates, W, H));
+            await new Promise(r => setTimeout(r, 0));   // 화면이 멈추지 않게
+        }
+        if (none.length === blocks.length) throw new Error('고른 기간에 공급량 자료가 없습니다');
+        down(await zip.generateAsync({ type: 'blob' }), `공급량그래프_${safe(label)}_${range}.zip`);
+        if (none.length) alert(`이 기간에 자료가 없는 ${none.length}개는 뺐습니다: ${none.join(', ')}`);
+    } catch (e) {
+        console.error('[차트 저장]', e); alert(`그래프를 저장하지 못했습니다: ${e.message || e}`);
+    } finally { supplyChartSaving = false; btn.disabled = false; btn.innerHTML = old; }
 }
 
 // ==============================================================
@@ -6605,6 +6676,7 @@ function initUIEvents() {
         });
     }
 
+    initSupplyShow();
     const btnExportChart = document.getElementById('btnExportSupplyChartImage');
     if (btnExportChart) {
         btnExportChart.addEventListener('click', () => {

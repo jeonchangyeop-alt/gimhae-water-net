@@ -14795,6 +14795,12 @@ button.nm-ph-add { background: none; padding: 0; }
 .cs-save > button { display: block; width: 100%; box-sizing: border-box; margin-top: 6px; padding: 9px 11px; text-align: left; border: 1px solid #CBD5E1; border-radius: 8px; background: #FFFFFF; color: inherit; font-size: 13px; cursor: pointer; }
 .cs-save > button:hover { border-color: #2563EB; background: #EFF6FF; } .cs-save > button small { display: block; margin-top: 2px; color: #64748B; font-size: 11.5px; }
 body.theme-navy .cs-save > button { background: #0B1528; border-color: #334155; } body.theme-navy .cs-save > button:hover { background: #1E293B; border-color: #60A5FA; } body.theme-navy .cs-save > button small { color: #94A3B8; }
+.cs-save > p { margin: 8px 0 2px; color: #64748B; font-size: 11px; line-height: 1.4; } body.theme-navy .cs-save > p { color: #94A3B8; }
+/* 1.공급량 분석 그래프 표시 항목 체크 (2026-12-30) */
+.supply-chart-show { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; flex: 1 1 auto; justify-content: flex-end; font-size: 12px; color: #334155; min-width: 0; }
+.supply-chart-show b { font-size: 11.5px; color: #64748B; } .supply-chart-show label { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; cursor: pointer; font-weight: 600; } .supply-chart-show input { margin: 0; cursor: pointer; }
+@media (max-width: 1700px) { .supply-chart-show { order: 3; flex-basis: 100%; justify-content: flex-start; } }
+body.theme-navy .supply-chart-show { color: #E2E8F0; } body.theme-navy .supply-chart-show b { color: #94A3B8; }
 body.theme-navy .cs-pop { background: #0F1B33; border-color: #334155; color: #E2E8F0; }
 body.theme-navy .cs-row button:hover { background: #1E293B; } body.theme-navy .cs-row button.on { background: #1E3A8A; border-color: #60A5FA; }
 body.theme-navy .cs-foot { border-color: #1E293B; } body.theme-navy .cs-foot span, body.theme-navy .cs-row small, body.theme-navy .cs-x { color: #94A3B8; } body.theme-navy .cs-reset { background: #0B1528; border-color: #334155; color: #E2E8F0; }

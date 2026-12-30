@@ -75,18 +75,48 @@
         x.drawImage(cv, 0, H);
         return o;
     }
-    /** o = { canvas(), name(), file() } — 누르는 순간의 그래프·블록명을 씀 */
-    function savePng(btn, o) {
+    /** 단추 아래 고르는 창: items = [{t 이름, s 설명, run}] */
+    function choose(btn, title, items, foot) {
         popup(btn, () => {
             pop.classList.add('cs-save');
-            pop.innerHTML = '<div class="cs-head"><b>그래프 그림 저장</b><button type="button" class="cs-x" title="닫기">✕</button></div><button type="button" data-n="1"><b>블록명 넣어서 저장</b><small></small></button><button type="button" data-n=""><b>블록명 없이 저장</b><small>그래프만</small></button>';
-            pop.querySelector('[data-n="1"] small').textContent = `그래프 위에 '${o.name()}'`;
+            pop.innerHTML = `<div class="cs-head"><b>${title}</b><button type="button" class="cs-x" title="닫기">✕</button></div>${items.map((x, i) => `<button type="button" data-n="${i}"><b>${x.t}</b><small>${x.s}</small></button>`).join('')}${foot ? `<p>${foot}</p>` : ''}`;
             pop.querySelector('.cs-x').onclick = close;
-            pop.querySelectorAll('[data-n]').forEach((b) => { b.onclick = () => {
-                const cv = o.canvas(), a = document.createElement('a'); close(); if (!cv) return;
-                a.href = (b.dataset.n ? withName(cv, o.name()) : cv).toDataURL('image/png'); a.download = o.file(); a.click();
-            }; });
+            pop.querySelectorAll('[data-n]').forEach((b) => { b.onclick = () => { close(); items[+b.dataset.n].run(); }; });
         });
     }
-    window.ChartStyle = { get, plugin, open, close, savePng, state: () => ({ ...st }), set: (v) => { Object.assign(st, v); changed(); } };
+    /** o = { canvas(), name(), file() } — 누르는 순간의 그래프·블록명을 씀 */
+    function savePng(btn, o) {
+        const go = (withB) => () => { const cv = o.canvas(), a = document.createElement('a'); if (!cv) return; a.href = (withB ? withName(cv, o.name()) : cv).toDataURL('image/png'); a.download = o.file(); a.click(); };
+        choose(btn, '그래프 그림 저장', [{ t: '블록명 넣어서 저장', s: `그래프 위에 '${o.name()}'`, run: go(true) }, { t: '블록명 없이 저장', s: '그래프만', run: go(false) }]);
+    }
+
+    // ── 그래프 위쪽에 쓰는 블록명(가운데)·글상자(오른쪽 위) (2026-12-30, 1.공급량 분석) ──
+    const CHIP = { green: ['#16A34A', '#86EFAC', '#34D399', '#064E3B', '#059669'], red: ['#DC2626', '#FCA5A5', '#FCA5A5', '#7F1D1D', '#DC2626'], blue: ['#2563EB', '#93C5FD', '#BFDBFE', '#1E3A8A', '#3B82F6'], orange: ['#C2410C', '#FDBA74', '#FDBA74', '#7C2D12', '#EA580C'], gray: ['#475569', '#CBD5E1', '#E2E8F0', '#334155', '#64748B'] };
+    let meas = null;
+    /** chips = [[글, 색이름]], W = 그래프 폭. { plugin, top(그래프 위 여백) } — 첫 줄은 블록명 오른쪽에 들어가는 만큼, 넘치면 아랫줄 */
+    function info(name, chips, W) {
+        const fam = getComputedStyle(document.body).fontFamily, F = `bold 12px ${fam}`, FN = `bold 22px ${fam}`, H = 24, GAP = 6, R = 14;
+        meas = meas || document.createElement('canvas').getContext('2d');
+        meas.font = FN; const nw = name ? meas.measureText(name).width : 0;
+        meas.font = F; const list = chips.map(([t, c]) => ({ t, c, w: Math.ceil(meas.measureText(t).width) + 20 })), rows = [[]];
+        const room = (i) => (i === 0 && name ? W / 2 - nw / 2 - 24 : W - R * 2), len = (r) => r.reduce((s, x) => s + x.w + GAP, 0);
+        list.forEach((x) => { let i = rows.length - 1; while (len(rows[i]) + x.w > room(i) && (rows[i].length || i === 0)) { rows.push([]); i++; } rows[i].push(x); });
+        const top = Math.max(40, 8 + rows.length * (H + 5) + 4);
+        const draw = (ch) => {
+            const x = ch.ctx, cs = get(); x.save(); x.textBaseline = 'middle';
+            if (name) { x.font = FN; x.textAlign = 'center'; x.fillStyle = cs.dark ? '#F8FAFC' : '#0F172A'; x.fillText(name, ch.width / 2, 8 + H / 2 + 1, ch.width - 20); }
+            x.font = F; x.textAlign = 'left';
+            rows.forEach((r, i) => {
+                let left = ch.width - R - len(r) + GAP; const y = 8 + i * (H + 5);
+                r.forEach((c) => {
+                    const k = CHIP[c.c] || CHIP.gray; x.beginPath(); if (x.roundRect) x.roundRect(left, y, c.w, H, 6); else x.rect(left, y, c.w, H);
+                    x.fillStyle = cs.dark ? k[3] : '#FFFFFF'; x.fill(); x.lineWidth = 1.5; x.strokeStyle = cs.dark ? k[4] : k[1]; x.stroke();
+                    x.fillStyle = cs.dark ? k[2] : k[0]; x.fillText(c.t, left + 10, y + H / 2 + 1); left += c.w + GAP;
+                });
+            });
+            x.restore();
+        };
+        return { top, plugin: { id: 'csInfo', beforeDraw: draw } };
+    }
+    window.ChartStyle = { get, plugin, open, close, savePng, choose, info, state: () => ({ ...st }), set: (v) => { Object.assign(st, v); changed(); } };
 })();

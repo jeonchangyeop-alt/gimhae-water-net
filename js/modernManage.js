@@ -450,7 +450,7 @@
         // 누수 수리일: 소블록은 그 블록, 총괄은 소블록 모두(이름 함께)
         const ann = {};
         // 누수 대장의 블록 이름은 한림직결1·진례직결·대동5처럼 리포트 이름과 다름
-        const repBlocks = sel.kind !== 'block' ? g.blocks : [sel.name, ...({ '진례(직결)': ['진례직결'], '명동산단(중블록)': ['명동산단'], '대동5+6': ['대동5', '대동6'] }[sel.name] || [/^한림[1-5]$/.test(sel.name) ? sel.name.replace('한림', '한림직결') : ''])].filter(Boolean);
+        const repBlocks = sel.kind !== 'block' ? g.blocks : [sel.name, ...({ '진례(직결)': ['진례직결'], '명동산단(중블록)': ['명동산단'], '대동5+6': ['대동5', '대동6'] }[sel.name] || [/^한림[1-5]$/.test(sel.name) ? sel.name.replace('한림', '한림직결') : /^칠산서부[1-3]$/.test(sel.name) ? sel.name.replace('칠산서부', '칠산') : ''])].filter(Boolean);
         const rep = (window.GlobalWaterData && window.GlobalWaterData.repairData) || {};
         const byDay = {};
         repBlocks.forEach(b => (rep[b] || []).forEach(r => { const d = String(r).trim().replace(/\//g, '-'); if (dates.includes(d)) (byDay[d] = byDay[d] || []).push(b); }));
