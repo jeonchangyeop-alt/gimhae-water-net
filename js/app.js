@@ -1682,10 +1682,10 @@ function getTargetNightMin(blockName, availableDates) {
  * 블록별 실측 수압(최소수압 / 최대수압, kgf/cm²). 실측값이 없거나 0이면 null → 화면에는 '-'
  * (2026-12-16 사용자 요청: 예전에는 없는 칸에 2.1~2.6 / 3.2~3.8 사이 값을 만들어 실측처럼 보여 줬음)
  */
-function getBlockPressure(dateStr, blockName, field) {
+function getBlockPressure(dateStr, blockName, field, digits = 1) {
     let val = typeof getNetFlow === 'function' ? getNetFlow(dateStr, blockName, field) : undefined;
     if (typeof val === 'string') val = parseFloat(val);
-    return typeof val === 'number' && !isNaN(val) && val > 0 ? Number(val.toFixed(1)) : null;
+    return typeof val === 'number' && !isNaN(val) && val > 0 ? Number(val.toFixed(digits)) : null;
 }
 
 /**
@@ -2301,11 +2301,20 @@ function renderSupplyAnalyticsChart(blockName, availableDates) {
 const SUPPLY_SHOW_KEY = 'supply_chart_show_v1';
 const SUPPLY_SHOW = [['name', '블록명', '그래프 위 가운데'], ['yield', '유수율·목표', '가장 최근 달 유수율과 목표유수율'], ['good', '달성 여부', '목표유수율 달성·미달'], ['mnf', '목표야간최소', '연두 점선과 값'], ['cut', '목표절감량', '목표유수율까지 줄일 양 (m³/h)'], ['leak', '누수수리', '수리일 빨간 점선과 건수']];
 const supplyShow = (() => { const d = { name: false, yield: false, good: false, mnf: true, cut: false, leak: true }; try { const v = JSON.parse(localStorage.getItem(SUPPLY_SHOW_KEY)) || {}; Object.keys(d).forEach(k => { if (typeof v[k] === 'boolean') d[k] = v[k]; }); } catch (e) {} return d; })();
+// 오른쪽 눈금(보조축)에 야간최소유량 대신 수압 (2026-12-31 사용자 요청: 기본은 야간최소유량, 보고 싶을 때만 체크 → 기억하지 않음)
+let supplyPressOn = false;
 function initSupplyShow() {
     const box = document.getElementById('supplyChartShow');
     if (!box) return;
-    box.innerHTML = '<b>그래프 표시</b>' + SUPPLY_SHOW.map(([k, t, h]) => `<label title="${h}"><input type="checkbox" data-k="${k}" ${supplyShow[k] ? 'checked' : ''}> ${t}</label>`).join('');
+    const lockMnf = () => { const m = box.querySelector('[data-k="mnf"]'); m.disabled = supplyPressOn; m.closest('label').classList.toggle('off', supplyPressOn); };   // 목표야간최소 점선은 야간최소유량 눈금에만 그림
+    box.innerHTML = '<label class="sc-press" title="오른쪽 눈금을 야간최소유량 대신 수압(최소·최대, kgf/cm²)으로 바꿉니다"><input type="checkbox" data-press> 수압 보기</label><b>그래프 표시</b>' + SUPPLY_SHOW.map(([k, t, h]) => `<label title="${h}"><input type="checkbox" data-k="${k}" ${supplyShow[k] ? 'checked' : ''}> ${t}</label>`).join('');
     box.addEventListener('change', (e) => {
+        if (e.target.dataset.press !== undefined) {
+            supplyPressOn = e.target.checked; lockMnf();
+            const v = document.getElementById('chartViewportBox'), x = v ? v.scrollLeft : 0;
+            redrawSupplyChart(); if (v) v.scrollLeft = x;
+            return;
+        }
         supplyShow[e.target.dataset.k] = e.target.checked;
         try { localStorage.setItem(SUPPLY_SHOW_KEY, JSON.stringify(supplyShow)); } catch (err) {}
         redrawSupplyChart();
@@ -2319,7 +2328,8 @@ function supplyChartChips(blockName, dates, T) {
     const t = T || {}, num = (v) => typeof v === 'number', out = [], pair = /^대동[56]$/.test(blockName) ? '(대동5+6)' : '';   // 대동5·6 유수율은 묶음 값
     if (supplyShow.yield) out.push([`유수율${pair} ${num(t.currYield) ? t.currYield.toFixed(1) + '%' : '-'} / 목표 ${num(t.target) ? t.target.toFixed(1) + '%' : t.status ? `미정(${t.status})` : '-'}${t.month && num(t.currYield) ? ` (${t.month})` : ''}`, 'blue']);
     if (supplyShow.good) out.push(typeof t.isGood !== 'boolean' ? ['목표유수율 달성 여부 -', 'gray'] : t.isGood ? ['목표유수율 달성', 'green'] : ['목표유수율 미달', 'red']);
-    if (supplyShow.mnf) out.push([`목표야간최소유량: ${num(t.tNmf) ? t.tNmf.toFixed(1) + ' m³/h' : '-'}`, num(t.tNmf) ? 'green' : 'gray']);
+    if (supplyShow.mnf && !supplyPressOn) out.push([`목표야간최소유량: ${num(t.tNmf) ? t.tNmf.toFixed(1) + ' m³/h' : '-'}`, num(t.tNmf) ? 'green' : 'gray']);
+    if (supplyPressOn && !dates.some(d => getBlockPressure(d, blockName, 'minPress') !== null || getBlockPressure(d, blockName, 'maxPress') !== null)) out.push(['이 기간에 실측 수압 자료 없음', 'gray']);
     if (supplyShow.cut) out.push(!num(t.reduction) ? [`목표절감량${pair}: -`, 'gray'] : t.reduction > 0 ? [`목표절감량${pair}: ${t.reduction.toFixed(1)} m³/h`, 'orange'] : [`목표절감량${pair}: 없음`, 'green']);
     if (supplyShow.leak) { const L = leakOfBlock(blockName), on = new Set(dates), n = L.all.filter(d => on.has(d)).length; out.push([`누수수리 ${n}건 · 미수리 ${L.unrepaired}건`, L.unrepaired > 0 ? 'red' : 'gray']); }
     return out;
@@ -2345,7 +2355,7 @@ function supplyChartConfig(blockName, availableDates, W, targetData) {
     const repairAnnotations = supplyShow.leak ? generateRepairAnnotations(blockName, availableDates) : {};
 
     let annotations = { ...repairAnnotations };
-    const targetNmfVal = (supplyShow.mnf && targetData && typeof targetData.tNmf === 'number' && targetData.tNmf > 0) ? targetData.tNmf : null;
+    const targetNmfVal = (supplyShow.mnf && !supplyPressOn && targetData && typeof targetData.tNmf === 'number' && targetData.tNmf > 0) ? targetData.tNmf : null;
 
     if (targetNmfVal !== null) {
         annotations['targetNightMinLine'] = {
@@ -2360,6 +2370,38 @@ function supplyChartConfig(blockName, availableDates, W, targetData) {
     }
 
     const cs = window.ChartStyle.get();
+    // 보조축: 야간최소유량(기본) 또는 수압. 수압이 없는 날은 선을 끊어 둠(지어내지 않음)
+    const pCol = { minPress: cs.dark ? '#C4B5FD' : '#7C3AED', maxPress: cs.dark ? '#FDBA74' : '#C2410C' }, axisCol = supplyPressOn ? cs.title : cs.mnf;
+    const press = (field, label, align) => ({
+        label, type: 'line', data: availableDates.map(d => getBlockPressure(d, blockName, field, 2)),
+        borderColor: pCol[field], backgroundColor: pCol[field], borderWidth: 2, pointRadius: 4, pointHoverRadius: 6, fill: false, spanGaps: false, yAxisID: 'y1', order: 1,
+        datalabels: { display: true, color: pCol[field], backgroundColor: cs.bg, borderRadius: 3, padding: { top: 1, bottom: 0, left: 3, right: 3 }, anchor: align === 'top' ? 'end' : 'start', align, offset: 6, font: { weight: 'bold', size: 11 }, formatter: v => (typeof v === 'number' ? v.toFixed(1) : '') }
+    });
+    const second = supplyPressOn ? [press('maxPress', '최대수압', 'top'), press('minPress', '최소수압', 'bottom')] : [
+        {
+            label: '야간최소유량',
+            data: cleanNightMin,
+            type: 'line',
+            borderColor: cs.mnf,
+            backgroundColor: cs.mnf,
+            borderWidth: 2,
+            pointRadius: 4,
+            pointHoverRadius: 6,
+            fill: false,
+            yAxisID: 'y1',
+            order: 1,
+            // 야간최소유량 포인트 바로 위에 빨간색 숫자로 표출 (기존 규격)
+            datalabels: {
+                display: true,
+                color: cs.lab,
+                anchor: 'end',
+                align: 'top',
+                offset: 8,
+                font: { weight: 'bold', size: 11 },
+                formatter: v => (typeof v === 'number' && v > 0) ? v.toFixed(1) : ''
+            }
+        }
+    ];
     const info = window.ChartStyle.info(supplyShow.name ? blockName : '', supplyChartChips(blockName, availableDates, targetData), W);
     return {
         type: 'bar',
@@ -2386,29 +2428,7 @@ function supplyChartConfig(blockName, availableDates, W, targetData) {
                         formatter: v => (typeof v === 'number' && v > 0) ? Math.round(v).toLocaleString() : ''
                     }
                 },
-                {
-                    label: '야간최소유량',
-                    data: cleanNightMin,
-                    type: 'line',
-                    borderColor: cs.mnf,
-                    backgroundColor: cs.mnf,
-                    borderWidth: 2,
-                    pointRadius: 4,
-                    pointHoverRadius: 6,
-                    fill: false,
-                    yAxisID: 'y1',
-                    order: 1,
-                    // 야간최소유량 포인트 바로 위에 빨간색 숫자로 표출 (기존 규격)
-                    datalabels: {
-                        display: true,
-                        color: cs.lab,
-                        anchor: 'end',
-                        align: 'top',
-                        offset: 8,
-                        font: { weight: 'bold', size: 11 },
-                        formatter: v => (typeof v === 'number' && v > 0) ? v.toFixed(1) : ''
-                    }
-                }
+                ...second
             ]
         },
         options: {
@@ -2447,13 +2467,13 @@ function supplyChartConfig(blockName, availableDates, W, targetData) {
                     position: 'right',
                     title: {
                         display: true,
-                        text: '야간최소유량',
-                        color: cs.mnf,
+                        text: supplyPressOn ? '수압 (kgf/cm²)' : '야간최소유량',
+                        color: axisCol,
                         font: { size: 12, weight: 'bold' }
                     },
                     grid: { drawOnChartArea: false },
                     ticks: {
-                        color: cs.mnf,
+                        color: axisCol,
                         font: { size: 10 }
                     },
                     grace: '20%'
@@ -2497,6 +2517,8 @@ function supplyChartConfig(blockName, availableDates, W, targetData) {
                             const val = item.raw;
                             if (item.datasetIndex === 0) {
                                 return ` 일공급량: ${Math.round(val).toLocaleString()} m³/일`;
+                            } else if (supplyPressOn) {
+                                return typeof val === 'number' ? ` ${item.dataset.label}: ${val.toFixed(2)} kgf/cm²` : '';
                             } else {
                                 return ` 야간최소유량: ${val.toFixed(1)} m³/h`;
                             }
